@@ -2505,7 +2505,7 @@ function role_home_path(?array $user = null): string
     }
     if ($site === 'work') {
         return match ($role) {
-            'admin' => 'platform/work.php',
+            'admin' => site_url('admin') !== site_url('work') ? 'admin/workspace.php' : 'platform/work.php',
             'staff' => 'staff/index.php',
             default => 'dashboard.php',
         };

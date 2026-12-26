@@ -16,7 +16,7 @@ $ok = static function (bool $condition, string $label) use (&$failures): void {
     if (!$condition) { $failures++; }
 };
 
-$platformStart = strpos($header, '<?php if (!empty($platformShell)): ?>');
+$platformStart = strpos($header, 'if (!empty($platformShell)): ?>'); // also matches the elseif after the work portal menu
 $companyStart = strpos($header, '<?php elseif ($headerIsCustomer): ?>');
 $platformNav = $platformStart !== false && $companyStart !== false
     ? substr($header, $platformStart, $companyStart - $platformStart)

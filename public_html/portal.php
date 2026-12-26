@@ -16,7 +16,7 @@ if (user_is_super_admin() && site_url('admin') === site_url('account')) {
     redirect('platform/index.php');
 }
 
-if (current_company() && user_can_access_company(current_company_id())) {
+if (current_company() && user_can_access_company(current_company_id()) && !isset($_GET['choose'])) {
     redirect('admin/index.php');
 }
 
@@ -24,6 +24,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $companyId = (int) ($_POST['company_id'] ?? 0);
     handle_company_switch($companyId, 'portal.php');
+}
+
+// Signing in to accounting goes straight into the books: the admin's own
+// company, else the firm's, else the first one they may open. The list below
+// stays for switching ("All companies", portal.php?choose=1).
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' && !isset($_GET['choose']) && site_url('admin') !== site_url('account')) {
+    // The Super Admin starts in the firm's own books; everyone else in their company.
+    $homeOwn = (int) (current_user()['company_id'] ?? 0);
+    $homeFirm = (int) (company_by_code('MBAACA')['id'] ?? 0);
+    $homeCandidates = array_filter(user_is_super_admin() ? [$homeFirm, $homeOwn] : [$homeOwn, $homeFirm]);
+    foreach (authorized_companies() as $homeCompany) {
+        if ((int) ($homeCompany['is_client_company'] ?? 0) === 0) {
+            $homeCandidates[] = (int) $homeCompany['id'];
+        }
+    }
+    foreach (array_unique($homeCandidates) as $homeCompanyId) {
+        if (user_can_access_company($homeCompanyId)) {
+            handle_company_switch($homeCompanyId, 'portal.php?choose=1');
+        }
+    }
 }
 
 $authorizedCompanies = authorized_companies();

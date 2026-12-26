@@ -257,6 +257,15 @@ if ($headerJewellery) {
 }
 // A customer login inside its own books gets a reduced, books-only nav.
 $headerIsCustomer = (string) ($currentUser['role'] ?? '') === 'customer';
+// Each site shows only its own navigation once the sites have their own
+// addresses: the Platform menu lives on the admin site alone, the work
+// portal has a work-only menu, and accounting does not offer work screens.
+$headerWorkSplit = site_url('work') !== site_url('account');
+$headerWorkShell = current_site() === 'work' && $headerWorkSplit;
+if ($headerWorkShell || (current_site() === 'account' && site_url('admin') !== site_url('account'))) {
+    $platformShell = false;
+}
+$headerOnSplitAccount = current_site() === 'account' && $headerWorkSplit;
 $headerClientBooksOptions = [];
 if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') && column_exists('client_profiles', 'books_company_id')) {
     $headerClientsStmt = db()->query('SELECT id, organization_name, company_id, assigned_staff_user_id, books_company_id
@@ -318,7 +327,41 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             </div>
         <?php endif; ?>
         <nav class="admin-nav">
-            <?php if (!empty($platformShell)): ?>
+            <?php if ($headerWorkShell): ?>
+            <?php
+            // The work portal's own menu. Accounting screens live on the
+            // accounting site, the Platform on the admin site.
+            $headerWorkView = (string) ($_GET['view'] ?? '');
+            $headerWorkLink = static function (string $path, string $iconName, string $label, bool $active): string {
+                return '<a class="' . ($active ? 'is-active' : '') . '" href="' . e(url($path)) . '">' . icon($iconName) . e($label) . '</a>';
+            };
+            $headerOnWorkspace = $headerScript === 'workspace.php';
+            ?>
+            <?php if ($headerIsCustomer): ?>
+                <span class="admin-nav-group">My Portal</span>
+                <?= $headerWorkLink('dashboard.php', 'home', 'Dashboard', $headerScript === 'dashboard.php') ?>
+                <?= $headerWorkLink('my-profile.php', 'profile', 'My Profile', $headerScript === 'my-profile.php') ?>
+            <?php else: ?>
+                <span class="admin-nav-group">Work Portal</span>
+                <?php if (($currentUser['role'] ?? '') === 'admin'): ?>
+                    <?= $headerWorkLink('admin/workspace.php', 'dashboard', 'Overview', $headerOnWorkspace && in_array($headerWorkView, ['', 'home'], true)) ?>
+                    <?= $headerWorkLink('admin/workspace.php?view=clients', 'clients', 'Clients', ($headerOnWorkspace && $headerWorkView === 'clients') || $headerScript === 'manage-clients.php') ?>
+                    <?= $headerWorkLink('admin/workspace.php?view=tasks', 'tasks', 'Tasks', $headerOnWorkspace && $headerWorkView === 'tasks') ?>
+                    <?= $headerWorkLink('admin/workspace.php?view=teams', 'teams', 'Teams', $headerOnWorkspace && $headerWorkView === 'teams') ?>
+                    <?= $headerWorkLink('admin/workspace.php?view=contracts', 'handshake', 'Contracts & Agreements', ($headerOnWorkspace && $headerWorkView === 'contracts') || in_array($headerScript, ['service-agreements.php', 'agreement-builder.php', 'export-agreement.php'], true)) ?>
+                    <?= $headerWorkLink('admin/workspace.php?view=invoices', 'invoices', 'Task Invoices', $headerOnWorkspace && $headerWorkView === 'invoices') ?>
+                <?php else: ?>
+                    <?= $headerWorkLink('staff/index.php', 'dashboard', 'My Work', str_starts_with((string) ($_SERVER['SCRIPT_NAME'] ?? ''), '/staff/')) ?>
+                <?php endif; ?>
+                <span class="admin-nav-group">Communication</span>
+                <?php if (company_module_enabled('messages')): ?><?= $headerWorkLink('admin/messages.php', 'messages', 'Messages', $headerScript === 'messages.php') ?><?php endif; ?>
+                <?php if (company_module_enabled('tickets')): ?><?= $headerWorkLink('admin/tickets.php', 'tickets', 'Tickets', $headerScript === 'tickets.php') ?><?php endif; ?>
+                <?php if (company_module_enabled('hr')): ?><?= $headerWorkLink('admin/hr.php?view=attendance', 'attendance', 'HR & Attendance', $headerScript === 'hr.php') ?><?php endif; ?>
+            <?php endif; ?>
+            <span class="admin-nav-group">Account</span>
+            <?php if (!$headerIsCustomer): ?><?= $headerWorkLink('admin/profile.php', 'profile', 'My Profile', $headerScript === 'profile.php') ?><?php endif; ?>
+            <a href="<?= e(url('logout.php')) ?>"><?= icon('logout') ?>Sign out</a>
+            <?php elseif (!empty($platformShell)): ?>
             <?php
             // The Platform Admin's own navigation. It carries only screens that
             // exist: there is no package, licence or billing module in this
@@ -349,7 +392,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             <?php elseif ($headerIsCustomer): ?>
             <?php // Client login: books-only navigation — no admin surfaces. ?>
             <span class="admin-nav-group">My Portal</span>
-            <a href="<?= e(url('dashboard.php')) ?>"><?= icon('home') ?>Client Portal</a>
+            <?php if (!$headerOnSplitAccount): ?><a href="<?= e(url('dashboard.php')) ?>"><?= icon('home') ?>Client Portal</a><?php endif; ?>
             <a href="<?= e(url('my-profile.php')) ?>"><?= icon('profile') ?>My Profile &amp; Users</a>
             <div class="mbw-nav-parent is-open" data-nav-parent="accounting">
                 <a href="#" data-nav-toggle aria-expanded="true">
@@ -389,7 +432,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             <a href="<?= e(url('logout.php')) ?>"><?= icon('logout') ?>Logout</a>
             <?php else: ?>
             <?php if (user_is_super_admin() && !$headerIsClientBooks): ?>
-                <a class="admin-nav-priority" href="<?= e(url('platform/index.php')) ?>"><?= icon('companies') ?>All companies</a>
+                <a class="admin-nav-priority" href="<?= e(url(site_url('admin') !== site_url('account') ? 'portal.php?choose=1' : 'platform/index.php')) ?>"><?= icon('companies') ?>All companies</a>
             <?php endif; ?>
             <?php if ($headerCompanyCode === 'MBAACA'): ?>
                 <a class="<?= $headerScript === 'accounting-dashboard.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/accounting-dashboard.php')) ?>"><?= icon('dashboard') ?>Dashboard</a>
@@ -457,12 +500,16 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             <?php if (company_module_enabled('compliance')): ?><a class="<?= $headerScript === 'compliance.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/compliance.php?view=deadlines')) ?>"><?= icon('compliance') ?>Compliance</a><?php endif; ?>
 
             <span class="admin-nav-group">Operations</span>
-            <?php if (!$headerIsClientBooks): ?>
+            <?php if ($headerOnSplitAccount): ?>
+                <?php // Contracts, messages, tickets and attendance are work screens, on their own site. ?>
+                <a href="<?= e(site_url('work')) ?>" target="_blank" rel="noopener"><?= icon('tasks') ?>Work Portal &#8599;</a>
+            <?php endif; ?>
+            <?php if (!$headerIsClientBooks && !$headerOnSplitAccount): ?>
                 <a class="<?= in_array($headerScript, ['service-agreements.php', 'export-agreement.php'], true) ? 'is-active' : '' ?>" href="<?= e(url('admin/workspace.php?view=contracts')) ?>"><?= icon('handshake') ?>Contracts &amp; Agreements</a>
             <?php endif; ?>
-            <?php if (company_module_enabled('messages')): ?><a class="<?= $headerScript === 'messages.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/messages.php')) ?>"><?= icon('messages') ?>Messages</a><?php endif; ?>
-            <?php if (company_module_enabled('tickets')): ?><a class="<?= $headerScript === 'tickets.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/tickets.php')) ?>"><?= icon('tickets') ?>Tickets</a><?php endif; ?>
-            <?php if (company_module_enabled('hr')): ?><a class="<?= $headerScript === 'hr.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/hr.php?view=attendance')) ?>"><?= icon('attendance') ?>HR &amp; Attendance</a><?php endif; ?>
+            <?php if (!$headerOnSplitAccount && company_module_enabled('messages')): ?><a class="<?= $headerScript === 'messages.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/messages.php')) ?>"><?= icon('messages') ?>Messages</a><?php endif; ?>
+            <?php if (!$headerOnSplitAccount && company_module_enabled('tickets')): ?><a class="<?= $headerScript === 'tickets.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/tickets.php')) ?>"><?= icon('tickets') ?>Tickets</a><?php endif; ?>
+            <?php if (!$headerOnSplitAccount && company_module_enabled('hr')): ?><a class="<?= $headerScript === 'hr.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/hr.php?view=attendance')) ?>"><?= icon('attendance') ?>HR &amp; Attendance</a><?php endif; ?>
             <?php if (company_module_enabled('payroll')): ?>
             <div class="mbw-nav-parent<?= $headerPayrollActive ? ' is-open' : '' ?>" data-nav-parent="payroll">
                 <a href="#" data-nav-toggle aria-expanded="<?= $headerPayrollActive ? 'true' : 'false' ?>">
@@ -482,7 +529,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
 
             <?php endif; ?>
             <?php endif; ?>
-            <?php if (empty($platformShell)): ?>
+            <?php if (empty($platformShell) && !$headerWorkShell): ?>
                 <?php if (user_can_do('accounting', 'view')): ?>
                 <a class="<?= $headerScript === 'audit-trail.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/audit-trail.php')) ?>"><?= icon('admin') ?>Audit Trail</a>
                 <?php endif; ?>
@@ -677,7 +724,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                                     <a href="<?= e(site_url('website')) ?>" target="_blank" rel="noopener"><?= icon('home') ?><strong>Website</strong></a>
                                 <?php endif; ?>
                             <?php endif; ?>
-                            <?php if (empty($platformShell)): ?>
+                            <?php if (empty($platformShell) && !$headerWorkShell): ?>
                                 <a href="<?= e(url('admin/users.php')) ?>"><?= icon('users') ?><strong>Users</strong></a>
                                 <a href="<?= e(url('admin/settings.php')) ?>"><?= icon('settings') ?><strong>Settings</strong></a>
                             <?php endif; ?>
