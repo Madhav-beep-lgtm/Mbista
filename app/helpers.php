@@ -1064,8 +1064,11 @@ function site_url(string $site, string $path = ''): string
 function asset_url(string $path): string
 {
     $path = ltrim($path, '/');
-    // A sibling site serves its own assets from its own document root.
-    $webRoot = defined('MBCA_SITE') && ($_SERVER['DOCUMENT_ROOT'] ?? '') !== ''
+    // Every site serves its assets from its own document root. Accounting too:
+    // since the split its root is ~/account.mbca.com.np, while ../public_html
+    // is the website's, whose stamp never changes when accounting deploys,
+    // so browsers and Cloudflare kept an old stylesheet.
+    $webRoot = ($_SERVER['DOCUMENT_ROOT'] ?? '') !== ''
         ? rtrim((string) $_SERVER['DOCUMENT_ROOT'], '/\\')
         : __DIR__ . '/../public_html';
     $absolute = $webRoot . '/' . $path;
