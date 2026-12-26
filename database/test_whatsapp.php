@@ -10,6 +10,7 @@ $ok = 0; $bad = 0;
 function check($cond, $label) { global $ok, $bad; if ($cond) { $ok++; echo "  PASS  $label\n"; } else { $bad++; echo "  FAIL  $label\n"; } }
 $pdo = db();
 wa_ensure_schema();
+approval_ensure_schema();
 
 const ADMIN = '9779800000001';
 const CLIENT = '9779800000002';
@@ -45,7 +46,7 @@ function out_count(): int { return (int) db()->query("SELECT COUNT(*) FROM whats
 // --- keep what was there, to put it back ---
 $savedSettings = $pdo->query("SELECT setting_key, setting_value FROM settings WHERE company_id = 0 AND setting_key LIKE 'whatsapp\\_%'")->fetchAll(PDO::FETCH_KEY_PAIR);
 $max = [];
-foreach (['messages', 'message_threads', 'support_tickets', 'support_ticket_messages', 'contacts', 'activity_logs', 'task_assignment_events', 'client_tasks', 'vouchers', 'whatsapp_messages'] as $t) {
+foreach (['messages', 'message_threads', 'support_tickets', 'support_ticket_messages', 'contacts', 'activity_logs', 'task_assignment_events', 'client_tasks', 'vouchers', 'whatsapp_messages', 'approval_links'] as $t) {
     $max[$t] = (int) $pdo->query("SELECT COALESCE(MAX(id),0) FROM `$t`")->fetchColumn();
 }
 $cleanup = function () use ($pdo, $max, $savedSettings) {
@@ -227,7 +228,37 @@ try {
     $pdo->prepare('INSERT INTO messages (thread_id, sender_id, body) VALUES (?, ?, ?)')->execute([$thread, $clientUser, 'while off']);
     wa_dispatch();
     check(out_count() === $before, 'switched off: nothing is sent');
-} finally {
+
+    echo "11. Approvals by email (WhatsApp off)\n";
+    wa_setting_put('approval_email_on', '1');
+    wa_setting_put('approval_emails', 'zz-wa-approver@example.com, not-an-email');
+    check(approval_email_addresses() === ['zz-wa-approver@example.com'], 'only valid addresses are used');
+    $pdo->prepare("INSERT INTO vouchers (company_id, fiscal_year_id, voucher_no, voucher_date, voucher_type, total_amount, narration, status, approval_state) VALUES (?, ?, 'ZZ-JV-2', '2020-01-02', 'journal', 2500, 'Audit fee', 'draft', 'pending_approval')")->execute([$firm, $fy]);
+    $voucher2 = (int) $pdo->lastInsertId();
+    $before = out_count();
+    $sentNow = wa_dispatch();
+    $links = $pdo->query("SELECT * FROM approval_links WHERE voucher_id = $voucher2")->fetchAll();
+    check(count($links) === 1 && $links[0]['email'] === 'zz-wa-approver@example.com' && $links[0]['send_error'] === null, 'the voucher is emailed once to the approver');
+    check(strlen($links[0]['token_hash']) === 64 && strtotime($links[0]['expires_at']) > time() + 6 * 86400, 'only a hash of the link is kept, and it expires in 7 days');
+    check(out_count() === $before, 'WhatsApp is off: nothing went to WhatsApp');
+    check(($sentNow['approval_emails'] ?? 0) === 1, 'the send run reports one approval email');
+    wa_dispatch();
+    check((int) $pdo->query("SELECT COUNT(*) FROM approval_links WHERE voucher_id = $voucher2")->fetchColumn() === 1, 'not emailed twice');
+    check((int) $pdo->query("SELECT COUNT(*) FROM approval_links WHERE voucher_id = $voucher")->fetchColumn() === 0, 'a voucher already decided is not emailed');
+    $msgCursor = wa_cursor('messages');
+    $pdo->prepare('INSERT INTO messages (thread_id, sender_id, body) VALUES (?, ?, ?)')->execute([$thread, $clientUser, 'while whatsapp off']);
+    wa_dispatch();
+    check(wa_cursor('messages') > $msgCursor, 'with WhatsApp off its place moves on, so nothing old is sent when it is switched on');
+    check(approval_link_row('nothex') === null && approval_link_row(str_repeat('a', 64)) === null, 'a wrong token finds nothing');
+    $r = approval_decide($voucher2, $superAdmin, 'approve', '', 'email');
+    check(!$r['ok'] && str_contains($r['message'], 'Not approved'), 'email approval runs the same checks (locked year: refused)');
+    $r = approval_decide($voucher2, $superAdmin, 'reject', 'duplicate entry', 'email');
+    $v = $pdo->query("SELECT approval_state, rejection_reason FROM vouchers WHERE id = $voucher2")->fetch();
+    check($r['ok'] && $v['approval_state'] === 'rejected' && $v['rejection_reason'] === 'duplicate entry', 'email rejection with a reason');
+    check(str_contains(approval_decide($voucher2, $superAdmin, 'approve')['message'], 'no longer waiting'), 'a decided voucher cannot be decided again');
+    $html = approval_email_html(approval_voucher($voucher2), str_repeat('b', 64));
+    check(str_contains($html, 'approve.php?t=' . str_repeat('b', 64) . '&amp;do=approve') && str_contains($html, 'do=reject') && str_contains($html, 'ZZ-JV-2'), 'the email carries Approve and Reject links and the voucher');
+    wa_setting_put('approval_email_on', '0');} finally {
     $cleanup();
 }
 echo "\n$ok passed, $bad failed\n";

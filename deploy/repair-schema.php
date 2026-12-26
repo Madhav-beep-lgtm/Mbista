@@ -53,6 +53,7 @@ require_once $appBase . '/app/business_notes_schema.php';
 // WhatsApp's own message log. A new table only; nothing existing is touched.
 require_once $appBase . '/app/whatsapp.php';
 wa_ensure_schema();
+approval_ensure_schema();
 echo 'company names: cleaned ' . company_name_cleanup(db()) . " company(ies).\n";
 
 // Adopt on-hand jewellery stock into traced pieces, for shops that predate

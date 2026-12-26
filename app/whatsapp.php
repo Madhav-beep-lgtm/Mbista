@@ -36,6 +36,8 @@ declare(strict_types=1);
  * admin site's WhatsApp page holds the rest in the settings table.
  */
 
+require_once __DIR__ . '/approvals.php';
+
 const WA_GRAPH_VERSION = 'v21.0';
 const WA_SOURCES = ['messages', 'support_tickets', 'support_ticket_messages', 'contacts', 'activity_logs', 'task_assignment_events', 'vouchers'];
 
@@ -426,10 +428,12 @@ function wa_cursors_start(): void
  */
 function wa_dispatch(): array
 {
-    if (!wa_enabled()) {
+    $whatsappOn = wa_enabled();
+    if (!$whatsappOn && !approval_email_on()) {
         return [];
     }
     wa_ensure_schema();
+    approval_ensure_schema();
     $lock = db()->query("SELECT GET_LOCK('mbca_whatsapp_dispatch', 0)")->fetchColumn();
     if ((int) $lock !== 1) {
         return [];
@@ -437,19 +441,37 @@ function wa_dispatch(): array
     $sent = [];
     try {
         wa_cursors_start();
-        $sent['messages'] = wa_dispatch_messages();
-        $sent['support_tickets'] = wa_dispatch_new_tickets();
-        $sent['support_ticket_messages'] = wa_dispatch_ticket_messages();
-        $sent['contacts'] = wa_dispatch_contacts();
-        $sent['activity_logs'] = wa_dispatch_task_updates();
-        $sent['task_assignment_events'] = wa_dispatch_assignments();
-        $sent['vouchers'] = wa_dispatch_approvals();
+        if ($whatsappOn) {
+            $sent['messages'] = wa_dispatch_messages();
+            $sent['support_tickets'] = wa_dispatch_new_tickets();
+            $sent['support_ticket_messages'] = wa_dispatch_ticket_messages();
+            $sent['contacts'] = wa_dispatch_contacts();
+            $sent['activity_logs'] = wa_dispatch_task_updates();
+            $sent['task_assignment_events'] = wa_dispatch_assignments();
+            $sent['vouchers'] = wa_dispatch_approvals();
+        } else {
+            // Not sending on WhatsApp: keep its place at today, so switching it on
+            // later does not send everything that happened while it was off.
+            wa_cursors_skip_to_now();
+        }
+        $sent['approval_emails'] = approval_dispatch_email();
         wa_setting_put('whatsapp_last_dispatch', date('Y-m-d H:i:s'));
     } finally {
         db()->query("SELECT RELEASE_LOCK('mbca_whatsapp_dispatch')");
     }
 
     return $sent;
+}
+
+/** Every WhatsApp source but approvals moves to its newest row. */
+function wa_cursors_skip_to_now(): void
+{
+    foreach (WA_SOURCES as $source) {
+        if ($source === 'vouchers' || !table_exists($source)) {
+            continue;
+        }
+        wa_cursor_put($source, (int) db()->query("SELECT COALESCE(MAX(id), 0) FROM `$source`")->fetchColumn());
+    }
 }
 
 /** Rows after the cursor, oldest first; the cursor moves as each is handled. */
@@ -644,17 +666,7 @@ function wa_dispatch_approvals(): int
         return 0;
     }
     $count = 0;
-    $stmt = db()->prepare("SELECT v.*, c.name AS company_name FROM vouchers v
-        INNER JOIN companies c ON c.id = v.company_id
-        WHERE v.approval_state = 'pending_approval' AND v.status = 'draft' AND v.id > :after
-          AND NOT EXISTS (SELECT 1 FROM whatsapp_messages w WHERE w.related_type = 'voucher' AND w.related_id = v.id AND w.direction = 'out')
-        ORDER BY v.id LIMIT 50");
-    $stmt->execute(['after' => wa_cursor('vouchers')]);
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $voucher) {
-        // A client's own books wait for the client, not the firm: nothing to ask the admin.
-        if (function_exists('client_mirror_admin_approval_blocker') && client_mirror_admin_approval_blocker($voucher) !== null) {
-            continue;
-        }
+    foreach (approval_pending_for_firm('whatsapp') as $voucher) {
         $text = "Approval needed - {$voucher['company_name']}\n"
             . ucfirst(str_replace('_', ' ', (string) $voucher['voucher_type'])) . " {$voucher['voucher_no']}, {$voucher['voucher_date']}\n"
             . 'Amount: Rs ' . number_format((float) $voucher['total_amount'], 2) . "\n"
@@ -890,45 +902,18 @@ function wa_reply_contact(int $contactId, string $text): ?string
 function wa_decide_voucher(int $voucherId, int $adminId, string $text): string
 {
     $word = strtolower((string) preg_replace('/[^a-z]/i', '', strtok($text, " \n") ?: ''));
-    $stmt = db()->prepare("SELECT * FROM vouchers WHERE id = :id LIMIT 1");
-    $stmt->execute(['id' => $voucherId]);
-    $voucher = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$voucher) {
-        return 'That voucher no longer exists.';
+    $decision = match (true) {
+        in_array($word, ['approve', 'approved', 'ok', 'yes'], true) => 'approve',
+        in_array($word, ['reject', 'rejected', 'no'], true) => 'reject',
+        default => '',
+    };
+    $voucher = approval_voucher($voucherId);
+    if ($decision === '' && $voucher && $voucher['approval_state'] === 'pending_approval' && $voucher['status'] === 'draft') {
+        return 'Nothing done. Reply APPROVE, or REJECT and the reason.';
     }
-    if ($voucher['approval_state'] !== 'pending_approval' || $voucher['status'] !== 'draft') {
-        return 'Voucher ' . $voucher['voucher_no'] . ' is no longer waiting for approval (' . str_replace('_', ' ', (string) $voucher['approval_state']) . ').';
-    }
-    $companyId = (int) $voucher['company_id'];
+    $reason = $decision === 'reject' ? trim((string) preg_replace('/^\s*\S+\s*/u', '', $text)) : '';
 
-    if (in_array($word, ['approve', 'approved', 'ok', 'yes'], true)) {
-        try {
-            voucher_billing_approve($voucherId, $companyId, $adminId);
-        } catch (Throwable $exception) {
-            return 'Not approved: ' . ($exception instanceof PDOException ? 'posting failed; nothing was changed.' : $exception->getMessage());
-        }
-        if (function_exists('log_field_changes')) {
-            log_field_changes('voucher', $voucherId, ['approval_state' => 'pending_approval'], ['approval_state' => 'approved'], $companyId, $adminId);
-        }
-        wa_log_activity('voucher', $voucherId, 'approved', 'Voucher ' . $voucher['voucher_no'] . ' approved and posted (WhatsApp).', $adminId, $companyId);
-
-        return 'Approved and posted: ' . $voucher['voucher_no'] . '.';
-    }
-    if (in_array($word, ['reject', 'rejected', 'no'], true)) {
-        $reason = trim((string) preg_replace('/^\s*\S+\s*/u', '', $text));
-        $reason = $reason !== '' ? mb_substr($reason, 0, 250) : 'Rejected';
-        db()->prepare("UPDATE vouchers SET approval_state = 'rejected', status = 'cancelled', approved_by = :uid, approved_at = NOW(), rejection_reason = :reason
-            WHERE id = :id AND approval_state = 'pending_approval' AND status = 'draft'")
-            ->execute(['uid' => $adminId, 'reason' => $reason, 'id' => $voucherId]);
-        if (function_exists('log_field_changes')) {
-            log_field_changes('voucher', $voucherId, ['approval_state' => 'pending_approval'], ['approval_state' => 'rejected'], $companyId, $adminId);
-        }
-        wa_log_activity('voucher', $voucherId, 'rejected', 'Voucher ' . $voucher['voucher_no'] . ' rejected (WhatsApp): ' . $reason, $adminId, $companyId);
-
-        return 'Rejected: ' . $voucher['voucher_no'] . '.';
-    }
-
-    return 'Nothing done. Reply APPROVE, or REJECT and the reason.';
+    return approval_decide($voucherId, $adminId, $decision !== '' ? $decision : 'none', $reason, 'WhatsApp')['message'];
 }
 
 /** The admin answering a staff member's task update: it goes to the staff on the task. */
