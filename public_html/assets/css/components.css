@@ -414,6 +414,76 @@ body.admin-layout .vch-table, body.admin-layout .frm-entries { width: auto; min-
 .auth2-row { justify-content: space-between; }
 .auth2-foot { grid-column: 1 / -1; display: flex; min-height: 58px; padding: 12px clamp(20px, 5vw, 72px); align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); border-top: 1px solid var(--color-border); background: var(--color-surface); font-size: var(--font-size-xs); }
 .auth2-foot > span:first-child { display: none; }
+/* Sign-in page, one look per site (app/pages/login.php). The accent and panel
+   colours come from the site modifier; everything else is shared. */
+.auth3 { --a: #1676A3; --a-hover: #126287; --a-soft: #EAF6FD; --p1: #0B2E45; --p2: #135E85; display: grid; min-height: 100vh; grid-template-columns: minmax(0, 1fr) minmax(440px, 1fr); background: #F7F9FB; color: #0F172A; }
+.auth3--work { --a: #0F766E; --a-hover: #0B5E58; --a-soft: #E3F4F1; --p1: #052E2A; --p2: #0D6A62; }
+.auth3--admin { --a: #B45309; --a-hover: #92400E; --a-soft: #FDF1E1; --p1: #0B1220; --p2: #1F2A3D; }
+.auth3 .ui-icon { width: 18px; height: 18px; flex: 0 0 auto; }
+.auth3-panel { position: relative; display: flex; overflow: hidden; padding: clamp(32px, 5vw, 72px); flex-direction: column; gap: clamp(32px, 6vh, 56px); background: linear-gradient(155deg, var(--p1) 0%, var(--p2) 100%); color: #fff; }
+.auth3-panel::after { content: ""; position: absolute; right: -160px; bottom: -160px; width: 420px; height: 420px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, .10) 0%, rgba(255, 255, 255, 0) 70%); pointer-events: none; }
+.auth3--admin .auth3-panel::after { background: radial-gradient(circle, rgba(245, 158, 11, .16) 0%, rgba(245, 158, 11, 0) 70%); }
+.auth3-brand { display: inline-flex; align-items: center; gap: 12px; color: #fff; text-decoration: none; width: max-content; }
+.auth3-mark { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 10px; background: #fff; color: var(--p2); font-weight: 800; font-size: 15px; letter-spacing: .02em; }
+.auth3-brand-text { display: grid; gap: 2px; line-height: 1.2; }
+.auth3-brand-text strong { font-size: 15px; font-weight: 700; }
+.auth3-brand-text small { color: rgba(255, 255, 255, .7); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+.auth3-intro { display: grid; gap: 18px; max-width: 520px; }
+.auth3-eyebrow { display: inline-flex; width: max-content; margin: 0; padding: 6px 12px; align-items: center; gap: 8px; border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px; background: rgba(255, 255, 255, .08); font-size: 13px; font-weight: 600; letter-spacing: .02em; }
+.auth3--admin .auth3-eyebrow { border-color: rgba(245, 158, 11, .45); color: #FCD9A4; }
+.auth3-eyebrow .ui-icon { width: 16px; height: 16px; }
+.auth3-intro h1 { margin: 0; max-width: 18ch; color: #fff; font-size: clamp(28px, 3vw, 40px); font-weight: 700; line-height: 1.15; letter-spacing: -.02em; }
+.auth3-features { display: grid; margin: 0; padding: 0; gap: 22px; max-width: 460px; list-style: none; }
+.auth3-features li { display: flex; align-items: flex-start; gap: 14px; }
+.auth3-feature-icon { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border-radius: 10px; background: rgba(255, 255, 255, .12); color: #fff; }
+.auth3--admin .auth3-feature-icon { background: rgba(245, 158, 11, .16); color: #FCD9A4; }
+.auth3-features strong { display: block; margin-bottom: 3px; font-size: 15px; font-weight: 600; }
+.auth3-features small { display: block; color: rgba(255, 255, 255, .72); font-size: 13px; line-height: 1.5; }
+.auth3-panel-foot { display: flex; margin: auto 0 0; align-items: center; gap: 8px; color: rgba(255, 255, 255, .6); font-size: 12px; }
+.auth3-panel-foot .ui-icon { width: 14px; height: 14px; }
+.auth3-main { display: flex; padding: clamp(24px, 5vw, 64px) clamp(20px, 4vw, 48px); flex-direction: column; align-items: center; justify-content: center; gap: 24px; }
+.auth3-card { width: min(100%, 440px); padding: clamp(26px, 4vw, 40px); border: 1px solid #E2E8F0; border-radius: 16px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 12px 32px rgba(15, 23, 42, .06); }
+.auth3-chip { display: inline-flex; padding: 5px 11px; align-items: center; gap: 6px; border-radius: 999px; background: var(--a-soft); color: var(--a); font-size: 12px; font-weight: 700; letter-spacing: .02em; }
+.auth3-chip .ui-icon { width: 14px; height: 14px; }
+.auth3-card h2 { margin: 18px 0 6px; font-size: 26px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; }
+.auth3-hint { margin: 0 0 26px; color: #64748B; font-size: 14px; line-height: 1.5; }
+.auth3-form { display: grid; gap: 18px; }
+.auth3-alert { margin: -8px 0 20px; padding: 11px 14px; border: 1px solid; border-radius: 9px; font-size: 13px; line-height: 1.45; }
+.auth3-alert--error { border-color: #FBCFCF; background: #FEF2F2; color: #B42318; }
+.auth3-alert--ok { border-color: #BBE5D3; background: #ECFDF5; color: #05603A; }
+.auth3-field { display: grid; gap: 7px; margin: 0; }
+.auth3-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: #1E293B; font-size: 13px; font-weight: 600; }
+.auth3-label em { color: #94A3B8; font-size: 12px; font-style: normal; font-weight: 400; }
+.auth3-input { position: relative; display: block; }
+.auth3-input > .ui-icon { position: absolute; z-index: 1; top: 50%; left: 13px; color: #94A3B8; transform: translateY(-50%); pointer-events: none; }
+.auth3 .auth3-input > input { width: 100%; height: 46px; margin: 0; padding: 0 44px 0 42px !important; border: 1px solid #CBD5E1; border-radius: 9px; background: #fff; color: #0F172A; font-size: 14px; box-shadow: none; transition: border-color .15s, box-shadow .15s; }
+.auth3 .auth3-input > input::placeholder { color: #A8B3C2; }
+.auth3 .auth3-input > input:focus { border-color: var(--a); outline: 0; box-shadow: 0 0 0 3px var(--a-soft); }
+.auth3-input:focus-within > .ui-icon { color: var(--a); }
+.auth3-eye { position: absolute; top: 50%; right: 6px; display: grid; width: 34px; height: 34px; place-items: center; border: 0; border-radius: 7px; background: transparent; color: #94A3B8; transform: translateY(-50%); cursor: pointer; }
+.auth3-eye:hover, .auth3-eye.is-on { color: var(--a); background: var(--a-soft); }
+.auth3-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.auth3-row a, .auth3-other a, .auth3-foot a { color: var(--a); font-weight: 600; text-decoration: none; }
+.auth3-row a:hover, .auth3-other a:hover, .auth3-foot a:hover { text-decoration: underline; }
+.auth3-remember { display: inline-flex; margin: 0; align-items: center; gap: 8px; color: #334155; font-weight: 500; cursor: pointer; }
+.auth3-remember input { width: 16px; height: 16px; margin: 0; accent-color: var(--a); }
+.auth3-submit { display: inline-flex; width: 100%; height: 48px; margin-top: 4px; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 9px; background: var(--a); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; transition: background .15s; }
+.auth3-submit:hover { background: var(--a-hover); }
+.auth3-submit:focus-visible, .auth3-eye:focus-visible { outline: 3px solid var(--a-soft); outline-offset: 2px; }
+.auth3-other { margin: 26px 0 0; padding-top: 20px; border-top: 1px solid #EEF2F6; color: #64748B; font-size: 13px; text-align: center; }
+.auth3-foot { display: flex; width: min(100%, 440px); align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; color: #94A3B8; font-size: 12px; }
+.auth3-foot > span { display: inline-flex; align-items: center; gap: 6px; }
+.auth3-foot .ui-icon { width: 14px; height: 14px; }
+.auth3-foot .mbw-powered, .auth3-foot a { white-space: nowrap; }
+@media (max-width: 900px) {
+  .auth3 { grid-template-columns: 1fr; }
+  .auth3 > *, .auth3-card { min-width: 0; }
+  .auth3-panel { padding: 22px 20px 26px; gap: 18px; }
+  .auth3-panel::after, .auth3-features, .auth3-panel-foot { display: none; }
+  .auth3-intro { gap: 12px; }
+  .auth3-intro h1 { max-width: none; font-size: 20px; }
+  .auth3-main { justify-content: flex-start; padding-top: 24px; }
+}
 .rc-group-head { background: var(--color-primary-soft); font-weight: 700; }
 .rpt-note-body { color: var(--color-text-muted); font-size: var(--font-size-sm); }
 .rpt-foot-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); }

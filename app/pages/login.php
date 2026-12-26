@@ -80,86 +80,137 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $authSupportEmail = (string) setting('support_email', 'info@mbca.com.np');
+// Messages are shown inside the sign-in card, not in a strip above the page:
+// taken here, before the header would print (and use up) them.
+$authFlashError = flash('error');
+$authFlashSuccess = flash('success');
 include __DIR__ . '/../views/partials/header.php';
 ?>
-<section class="auth2">
-    <div class="auth2-left">
-        <a class="auth2-wordmark" href="<?= e(site_url('website')) ?>">
-            <span class="auth2-mark">MB</span>
-            <span class="auth2-wordmark-text">
-                <strong><?= e(strtoupper(setting('brand_name', 'M. Bista & Associates'))) ?></strong>
-                <small>CHARTERED ACCOUNTANTS</small>
+<?php
+// Each site has its own sign-in page: its own colour, name and description,
+// so nobody has to wonder where they are. The form itself is the same.
+$authSite = current_site() === 'website' ? 'account' : current_site();
+$authCopy = [
+    'account' => [
+        'title' => 'Accounting',
+        'tagline' => 'Your books, payroll and reports in one secure place.',
+        'features' => [
+            ['journal', 'Books & vouchers', 'Ledgers, vouchers and bank reconciliation, always in balance.'],
+            ['wallet', 'Payroll', 'Salaries, tax and payslips, month after month.'],
+            ['reports', 'Reports', 'Trial balance, profit & loss and balance sheet on demand.'],
+        ],
+        'hint' => 'Use your company code, email and password.',
+        'other' => ['work', 'Looking for the Work Portal?'],
+    ],
+    'work' => [
+        'title' => 'Work Portal',
+        'tagline' => 'Assignments, tickets and attendance for the firm and its clients.',
+        'features' => [
+            ['tasks', 'Tasks', 'Assign work and follow it through to done.'],
+            ['tickets', 'Tickets & messages', 'Every client request answered in one place.'],
+            ['attendance', 'Attendance', 'Check-ins and leave for every team member.'],
+        ],
+        'hint' => 'Staff and clients of M. Bista & Associates sign in here.',
+        'other' => ['account', 'Looking for your accounting books?'],
+    ],
+    'admin' => [
+        'title' => 'Super Admin',
+        'tagline' => 'The control centre for every M. Bista site.',
+        'features' => [
+            ['companies', 'Companies', 'Create companies and manage their licences and modules.'],
+            ['users', 'Users & staff', 'Decide who can sign in, and where.'],
+            ['insights', 'Website', 'Visitor insights and messages from mbca.com.np.'],
+        ],
+        'hint' => 'Restricted to Super Admins. Every sign-in is recorded.',
+        'other' => null,
+    ],
+][$authSite] ?? null;
+$authCopy ??= [
+    'title' => site_title(), 'tagline' => '', 'features' => [], 'hint' => '', 'other' => null,
+];
+$authOther = $authCopy['other'] && site_url($authCopy['other'][0]) !== site_url($authSite) ? $authCopy['other'] : null;
+$authAskCode = $authSite !== 'admin';
+?>
+<section class="auth3 auth3--<?= e($authSite) ?>">
+    <aside class="auth3-panel">
+        <a class="auth3-brand" href="<?= e(site_url('website')) ?>">
+            <span class="auth3-mark">MB</span>
+            <span class="auth3-brand-text">
+                <strong><?= e(setting('brand_name', 'M. Bista & Associates')) ?></strong>
+                <small>Chartered Accountants</small>
             </span>
         </a>
-        <div class="auth2-copy">
-            <h1>
-                <span>Professional Clarity.</span>
-                <span class="auth2-gold">Trusted Expertise.</span>
-                <span>Stronger Financial Futures.</span>
-            </h1>
-            <div class="auth2-rule"></div>
-        </div>
-        <div class="auth2-features">
-            <div class="auth2-feature">
-                <span class="auth2-feature-icon"><?= icon('admin') ?></span>
-                <strong>Secure Access</strong>
-            </div>
-            <div class="auth2-feature">
-                <span class="auth2-feature-icon"><?= icon('award') ?></span>
-                <strong>Trusted by Clients</strong>
-            </div>
-            <div class="auth2-feature">
-                <span class="auth2-feature-icon"><?= icon('reports') ?></span>
-                <strong>Expert Advisory</strong>
-            </div>
-            <div class="auth2-feature">
-                <span class="auth2-feature-icon"><?= icon('attendance') ?></span>
-                <strong>Always Available</strong>
-            </div>
-        </div>
-    </div>
 
-    <div class="auth2-right">
-        <div class="auth2-card">
-            <span class="auth2-badge"><?= icon('admin') ?></span>
-            <h2>Welcome back</h2>
-            <p class="auth2-site">Sign in to <strong><?= e(site_title()) ?></strong></p>
-            <form method="post" class="auth2-form">
+        <div class="auth3-intro">
+            <p class="auth3-eyebrow"><?= icon($authSite === 'admin' ? 'key' : ($authSite === 'work' ? 'tasks' : 'accounting')) ?><?= e($authCopy['title']) ?></p>
+            <h1><?= e($authCopy['tagline']) ?></h1>
+        </div>
+
+        <?php if ($authCopy['features'] !== []): ?>
+        <ul class="auth3-features">
+            <?php foreach ($authCopy['features'] as [$featureIcon, $featureTitle, $featureText]): ?>
+            <li>
+                <span class="auth3-feature-icon"><?= icon($featureIcon) ?></span>
+                <span><strong><?= e($featureTitle) ?></strong><small><?= e($featureText) ?></small></span>
+            </li>
+            <?php endforeach; ?>
+        </ul>
+        <?php endif; ?>
+
+        <p class="auth3-panel-foot"><?= icon('lock') ?>Secure, encrypted connection</p>
+    </aside>
+
+    <div class="auth3-main">
+        <div class="auth3-card">
+            <span class="auth3-chip"><?= icon($authSite === 'admin' ? 'key' : ($authSite === 'work' ? 'tasks' : 'accounting')) ?><?= e($authCopy['title']) ?></span>
+            <h2>Sign in</h2>
+            <?php if ($authCopy['hint'] !== ''): ?><p class="auth3-hint"><?= e($authCopy['hint']) ?></p><?php endif; ?>
+
+            <?php if ($authFlashError): ?><div class="auth3-alert auth3-alert--error" role="alert"><?= e((string) $authFlashError) ?></div><?php endif; ?>
+            <?php if ($authFlashSuccess): ?><div class="auth3-alert auth3-alert--ok" role="status"><?= e((string) $authFlashSuccess) ?></div><?php endif; ?>
+
+            <form method="post" class="auth3-form">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                <?php if (current_site() !== 'admin'): ?>
-                <label>Company code
-                    <span class="auth2-input">
+                <?php if ($authAskCode): ?>
+                <label class="auth3-field">
+                    <span class="auth3-label">Company code <em>Not needed for firm staff</em></span>
+                    <span class="auth3-input">
                         <?= icon('companies') ?>
-                        <input type="text" name="company_code" maxlength="30" autocomplete="organization" spellcheck="false">
+                        <input type="text" name="company_code" maxlength="30" autocomplete="organization" spellcheck="false" placeholder="e.g. MBAACA">
                     </span>
                 </label>
                 <?php endif; ?>
-                <label>Email address
-                    <span class="auth2-input">
+                <label class="auth3-field">
+                    <span class="auth3-label">Email address</span>
+                    <span class="auth3-input">
                         <?= icon('profile') ?>
-                        <input type="email" name="email" required autocomplete="email">
+                        <input type="email" name="email" required autocomplete="email" placeholder="you@example.com">
                     </span>
                 </label>
-                <label>Password
-                    <span class="auth2-input">
+                <label class="auth3-field">
+                    <span class="auth3-label">Password</span>
+                    <span class="auth3-input">
                         <?= icon('lock') ?>
                         <input type="password" name="password" id="auth2Password" required autocomplete="current-password">
-                        <button type="button" class="auth2-eye" id="auth2Eye" aria-label="Show password" title="Show password"><?= icon('eye') ?></button>
+                        <button type="button" class="auth3-eye" id="auth2Eye" aria-label="Show password" title="Show password"><?= icon('eye') ?></button>
                     </span>
                 </label>
-                <div class="auth2-row">
-                    <label class="auth2-remember"><input type="checkbox" name="remember" value="1">Remember me</label>
+                <div class="auth3-row">
+                    <label class="auth3-remember"><input type="checkbox" name="remember" value="1">Remember me</label>
                     <a href="<?= e(url('forgot-password.php')) ?>">Forgot password?</a>
                 </div>
-                <button type="submit" class="auth2-submit"><?= icon('login') ?>Sign in</button>
+                <button type="submit" class="auth3-submit"><?= icon('login') ?>Sign in to <?= e($authCopy['title']) ?></button>
             </form>
-        </div>
-    </div>
 
-    <div class="auth2-foot">
-        <span><?= brand_logo('light', 'mbw-logo mbw-logo-auth') ?></span>
-        <span>&copy; <?= e(date('Y')) ?> <?= e(setting('brand_name', 'M. Bista & Associates')) ?>. All rights reserved. &nbsp;<?= powered_by_mbworld() ?></span>
-        <span><?= icon('headset') ?>Need help? Contact <a href="mailto:<?= e($authSupportEmail) ?>"><?= e($authSupportEmail) ?></a></span>
+            <?php if ($authOther): ?>
+            <p class="auth3-other"><?= e($authOther[1]) ?> <a href="<?= e(site_url($authOther[0], 'login.php')) ?>"><?= e($authOther[0] === 'work' ? 'Go to the Work Portal' : 'Go to Accounting') ?> &rarr;</a></p>
+            <?php endif; ?>
+        </div>
+
+        <footer class="auth3-foot">
+            <span>&copy; <?= e(date('Y')) ?> <?= e(setting('brand_name', 'M. Bista & Associates')) ?> &middot; <?= powered_by_mbworld() ?></span>
+            <span><?= icon('headset') ?>Need help? <a href="mailto:<?= e($authSupportEmail) ?>"><?= e($authSupportEmail) ?></a></span>
+        </footer>
     </div>
 </section>
 <script>
