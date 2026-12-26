@@ -9,13 +9,18 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
         || (int) ($_SERVER['SERVER_PORT'] ?? 0) === 443
         || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https'
     );
-    session_set_cookie_params([
+    $cookieParams = [
         'lifetime' => 0,
         'path' => '/',
         'httponly' => true,
         'secure' => $cookieSecure,
         'samesite' => 'Lax',
-    ]);
+    ];
+    // Shared across the sibling sites only when configured; see config.php.
+    if (defined('SESSION_COOKIE_DOMAIN') && SESSION_COOKIE_DOMAIN !== '') {
+        $cookieParams['domain'] = SESSION_COOKIE_DOMAIN;
+    }
+    session_set_cookie_params($cookieParams);
     session_start();
 }
 
@@ -859,11 +864,156 @@ function url(string $path = ''): string
         $path = 'platform/settings.php' . substr($path, strlen('admin/settings.php'));
     }
 
+    // The public website links only to itself; its cross-site links use
+    // site_url() explicitly.
+    if (defined('MBCA_SITE') && MBCA_SITE === 'website') {
+        return '/' . $path;
+    }
+
+    // Accounting and the work portal share screens, menus and redirects, and
+    // the sign-in pages link to the public website. A link to a page ANOTHER
+    // site serves goes to that site; see site_for_path(). Until the sites are
+    // configured with their own addresses they are one site and nothing changes.
+    $currentSite = defined('MBCA_SITE') ? (string) MBCA_SITE : 'account';
+    $targetSite = site_for_path($path);
+    if ($targetSite !== $currentSite && site_url($targetSite) !== site_url($currentSite)) {
+        return site_url($targetSite, $path);
+    }
+    if (defined('MBCA_SITE')) {
+        return '/' . $path;
+    }
+
     if (APP_URL !== '') {
         return APP_URL . ($path !== '' ? '/' . $path : '');
     }
 
     return '/' . $path;
+}
+
+/**
+ * Which site serves a page: 'website' for the public pages, 'work' for the
+ * work portal's pages, otherwise 'account'. Paths are the same on both sites (admin/tickets.php is
+ * admin/tickets.php on work.mbca.com.np), so moving a page between the two is
+ * one line here.
+ */
+function site_for_path(string $path): string
+{
+    static $workPages = [
+        'admin/workspace.php' => true,
+        'platform/work.php' => true,
+        'admin/tickets.php' => true,
+        'admin/hr.php' => true,
+        'admin/messages.php' => true,
+        'admin/service-agreements.php' => true,
+        'admin/agreement-builder.php' => true,
+        'admin/export-agreement.php' => true,
+        'admin/export-contract.php' => true,
+        'admin/manage-clients.php' => true,
+        'dashboard.php' => true,
+        'attachment-download.php' => true,
+    ];
+    static $websitePages = [
+        'contact.php' => true,
+        'team.php' => true,
+        'privacy-policy.php' => true,
+        'terms-of-service.php' => true,
+    ];
+
+    $page = ltrim((string) preg_replace('/[?#].*$/s', '', $path), '/');
+    if ($page !== '' && !str_ends_with($page, '.php') && !str_ends_with($page, '/') && !str_contains(basename($page), '.')) {
+        $page .= '.php';
+    }
+    if (isset($workPages[$page]) || str_starts_with($page, 'staff/')) {
+        return 'work';
+    }
+    if (isset($websitePages[$page]) || preg_match('#^(about|services|insights|team|contact)(/|\.php$)#', $page)) {
+        return 'website';
+    }
+
+    return 'account';
+}
+
+/**
+ * What a page may load, and where its forms may post. Sent from here rather
+ * than .htaccess because only the core knows the three sites' addresses: the
+ * accounting and work sites post to each other (company switch, date mode,
+ * search, a forwarded form), and 'self' alone would make the browser block it.
+ * A site can send its own policy after bootstrap; header() replaces this one.
+ *
+ * 'unsafe-inline' stays for the inline <script> and style="" the pages carry.
+ */
+function send_content_security_policy(): void
+{
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+    $siblings = [];
+    foreach ([WEBSITE_URL, ACCOUNT_URL, WORK_URL] as $siteUrl) {
+        if (preg_match('#^https?://[^/]+#i', (string) $siteUrl, $originMatch)) {
+            $siblings[strtolower($originMatch[0])] = true;
+        }
+    }
+    $others = $siblings !== [] ? ' ' . implode(' ', array_keys($siblings)) : '';
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        . "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:" . $others . '; '
+        . "font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; "
+        . "form-action 'self'" . $others . "; frame-ancestors 'self'");
+}
+
+/**
+ * Old bookmarks and stray links: a page opened on the wrong site is sent on to
+ * the site that serves it, query string and all (an About page on the
+ * accounting address goes to the website, Tickets goes to the work portal, a
+ * ledger opened on the work portal goes to accounting). A form post keeps its
+ * method and body (307). Nothing happens while the sites share one address,
+ * which is how the live server runs until the switch-over.
+ *
+ * Runs on the accounting and work sites; the website handles its own.
+ */
+function forward_to_owning_site(): void
+{
+    if (PHP_SAPI === 'cli') {
+        return;
+    }
+    $currentSite = defined('MBCA_SITE') ? (string) MBCA_SITE : 'account';
+    if ($currentSite === 'website') {
+        return;
+    }
+    $page = ltrim((string) ($_SERVER['SCRIPT_NAME'] ?? ''), '/');
+    // .htaccess hands every address with no file of its own to index.php, so
+    // for index.php judge by the address that was actually asked for.
+    if ($page === 'index.php') {
+        $page = ltrim(rawurldecode((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH)), '/');
+    }
+    if ($page === '' || $page === 'index.php') {
+        return;
+    }
+    $targetSite = site_for_path($page);
+    if ($targetSite === $currentSite || site_url($targetSite) === site_url($currentSite)) {
+        return;
+    }
+    $query = (string) ($_SERVER['QUERY_STRING'] ?? '');
+    $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+    header('Location: ' . site_url($targetSite, $page . ($query !== '' ? '?' . $query : '')), true, in_array($method, ['GET', 'HEAD'], true) ? 302 : 307);
+    exit;
+}
+
+/**
+ * An absolute link into one of the three sites: 'website', 'account' or 'work'.
+ * Use it wherever a page on one site links to a page on another, such as the
+ * website's Login button or a team photo uploaded through the admin side.
+ */
+function site_url(string $site, string $path = ''): string
+{
+    $base = match ($site) {
+        'website' => WEBSITE_URL,
+        'account' => ACCOUNT_URL,
+        'work' => WORK_URL,
+        default => throw new InvalidArgumentException('Unknown site: ' . $site),
+    };
+    $path = ltrim($path, '/');
+
+    return $base . ($path !== '' ? '/' . $path : ($base === '' ? '/' : ''));
 }
 
 /**
@@ -882,7 +1032,11 @@ function url(string $path = ''): string
 function asset_url(string $path): string
 {
     $path = ltrim($path, '/');
-    $absolute = __DIR__ . '/../public_html/' . $path;
+    // A sibling site serves its own assets from its own document root.
+    $webRoot = defined('MBCA_SITE') && ($_SERVER['DOCUMENT_ROOT'] ?? '') !== ''
+        ? rtrim((string) $_SERVER['DOCUMENT_ROOT'], '/\\')
+        : __DIR__ . '/../public_html';
+    $absolute = $webRoot . '/' . $path;
     // Root-relative, exactly as the hand-stamped links were: an absolute URL
     // here would break every asset the moment APP_URL is wrong, and the stamp
     // is the only thing that needed fixing.
@@ -1959,8 +2113,14 @@ function handle_company_switch(int $companyId, string $failureUrl): never
     // to pending_approval and flagged for the client, so opening the workspace
     // itself is safe.
     if ((int) ($company['is_client_company'] ?? 0) === 1) {
-        $bookProfileStmt = db()->prepare('SELECT * FROM client_profiles WHERE books_company_id = :cid LIMIT 1');
-        $bookProfileStmt->execute(['cid' => $companyId]);
+        // Own books, or books connected by code to a work client. When both
+        // rows exist (the company's owner profile and the firm's work client),
+        // the firm's row decides the firm's access, so it is preferred.
+        $bookProfileWhere = work_connection_ready()
+            ? '(books_company_id = :cid OR linked_books_company_id = :cid2)'
+            : '(books_company_id = :cid OR :cid2 = 0)';
+        $bookProfileStmt = db()->prepare('SELECT * FROM client_profiles WHERE ' . $bookProfileWhere . ' ORDER BY (company_id IS NULL) ASC, id ASC LIMIT 1');
+        $bookProfileStmt->execute(['cid' => $companyId, 'cid2' => work_connection_ready() ? $companyId : -1]);
         $bookProfile = $bookProfileStmt->fetch();
         $bookAccessLevel = $bookProfile ? client_books_access_level($bookProfile) : '';
         if (!in_array($bookAccessLevel, ['direct', 'approval'], true)) {
@@ -2309,6 +2469,14 @@ function role_home_path(?array $user = null): string
     }
     if ($role === 'staff') {
         return 'staff/index.php';
+    }
+
+    // A client login whose profile is an accounting company's own (no serving
+    // firm, books attached) is an accounting client: straight into its books.
+    // A client of the firm lands on the work portal's client dashboard.
+    $profile = function_exists('client_profile_for_user') ? client_profile_for_user((int) ($user['id'] ?? 0)) : null;
+    if ($profile && (int) ($profile['company_id'] ?? 0) <= 0 && (int) ($profile['books_company_id'] ?? 0) > 0) {
+        return 'open-books.php';
     }
 
     return 'dashboard.php';
@@ -5180,7 +5348,8 @@ function client_mirror_target(array $invoice): ?array
     $stmt = db()->prepare('SELECT * FROM client_profiles WHERE id = :id AND is_active = 1 LIMIT 1');
     $stmt->execute(['id' => $clientId]);
     $profile = $stmt->fetch();
-    $booksCompanyId = (int) ($profile['books_company_id'] ?? 0);
+    // Own books, or the company connected by code (work_connection.php).
+    $booksCompanyId = $profile ? client_profile_books_company_id($profile) : 0;
     if (!$profile || $booksCompanyId <= 0) {
         return null;
     }

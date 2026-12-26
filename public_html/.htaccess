@@ -48,7 +48,9 @@ DirectoryIndex index.php
     #
     # frame-ancestors repeats X-Frame-Options for browsers that have dropped it;
     # form-action stops a hijacked page posting your session somewhere else.
-    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+    # Content-Security-Policy is sent by the shared core (send_content_security_policy()
+    # in app/helpers.php): only it knows the sister sites' addresses, which forms
+    # must be allowed to post to.
 
     # No browser feature here needs a camera, a microphone or a location.
     Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"

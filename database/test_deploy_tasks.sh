@@ -95,8 +95,18 @@ make_repo() {
 
 echo "== tasks.sh =="
 
+# ------------------------------------------- before the three-site switch-over
+# Without the marker nothing may be copied: this code would replace the live
+# home page of a server that still runs everything as one site.
+H="$ROOT/h0"; mkdir -p "$H/public_html"; echo '<?php // the live home page' > "$H/public_html/index.php"
+R="$ROOT/r0"; make_repo "$R"
+out="$(HOME="$H" bash "$R/deploy/tasks.sh" 2>&1)"; rc=$?
+check "$([ $rc -ne 0 ] && echo 1 || echo 0)" "Before the switch-over the deploy refuses to run"
+check "$(grep -q 'the live home page' "$H/public_html/index.php" && echo 1 || echo 0)" "and the live home page is untouched"
+check "$([ ! -e "$H/app" ] && echo 1 || echo 0)" "and nothing lands above the document root either"
+
 # ---------------------------------------------------------------- happy path
-H="$ROOT/h1"; mkdir -p "$H"
+H="$ROOT/h1"; mkdir -p "$H"; touch "$H/.mbca-three-sites-live"
 R="$ROOT/r1"; make_repo "$R"
 out="$(HOME="$H" bash "$R/deploy/tasks.sh" 2>&1)"; rc=$?
 
@@ -117,7 +127,7 @@ check "$([ "$n" -eq 1 ] && echo 1 || echo 0)" "Deploying twice leaves exactly on
 # ------------------------------------------------- a copy that cannot happen
 # THE CENTRAL CASE. Before the fix this printed rsync's complaint and then
 # "deploy: done", and exited 0.
-H="$ROOT/h2"; mkdir -p "$H"
+H="$ROOT/h2"; mkdir -p "$H"; touch "$H/.mbca-three-sites-live"
 : > "$H/public_html"          # a FILE where the document root should be
 R="$ROOT/r2"; make_repo "$R"
 out="$(HOME="$H" bash "$R/deploy/tasks.sh" 2>&1)"; rc=$?
@@ -131,7 +141,7 @@ check "$(printf '%s' "$out" | grep -q 'deploy: done' && echo 0 || echo 1)" "and 
 # ~/public_html that was actually being served, purely by existing, so every
 # stylesheet went to a directory no request ever reached while app/ kept
 # landing correctly — PHP live, assets frozen, rsync reporting success.
-H="$ROOT/h3"; mkdir -p "$H/public_html" "$H/mbca.com.np"
+H="$ROOT/h3"; mkdir -p "$H/public_html" "$H/mbca.com.np"; touch "$H/.mbca-three-sites-live"
 echo '<?php // the site Apache actually serves' > "$H/public_html/index.php"
 R="$ROOT/r3"; make_repo "$R"
 out="$(HOME="$H" bash "$R/deploy/tasks.sh" 2>&1)"
@@ -141,21 +151,21 @@ check "$(printf '%s' "$out" | grep -q "already holds the site" && echo 1 || echo
 
 # An addon domain that really is the site still wins — the fix must not
 # hard-code ~/public_html.
-H="$ROOT/h3b"; mkdir -p "$H/public_html" "$H/mbca.com.np"
+H="$ROOT/h3b"; mkdir -p "$H/public_html" "$H/mbca.com.np"; touch "$H/.mbca-three-sites-live"
 echo '<?php // addon domain is the real site here' > "$H/mbca.com.np/index.php"
 R="$ROOT/r3b"; make_repo "$R"
 out="$(HOME="$H" bash "$R/deploy/tasks.sh" 2>&1)"
 check "$([ -f "$H/mbca.com.np/assets/css/app.css" ] && echo 1 || echo 0)" "An addon-domain root that holds the site is still chosen"
 
 # Both hold a site: one is picked, the other is REPORTED rather than ignored.
-H="$ROOT/h3c"; mkdir -p "$H/public_html" "$H/mbca.com.np"
+H="$ROOT/h3c"; mkdir -p "$H/public_html" "$H/mbca.com.np"; touch "$H/.mbca-three-sites-live"
 echo '<?php' > "$H/public_html/index.php"; echo '<?php' > "$H/mbca.com.np/index.php"
 R="$ROOT/r3c"; make_repo "$R"
 out="$(HOME="$H" bash "$R/deploy/tasks.sh" 2>&1)"
 check "$(printf '%s' "$out" | grep -q "WARNING $H/mbca.com.np also holds a site" && echo 1 || echo 0)" "A second live candidate is reported, with the command to switch to it"
 
 # ~/.deploy-docroot overrides the guessing entirely.
-H="$ROOT/h3d"; mkdir -p "$H/public_html" "$H/webroot"
+H="$ROOT/h3d"; mkdir -p "$H/public_html" "$H/webroot"; touch "$H/.mbca-three-sites-live"
 echo '<?php' > "$H/public_html/index.php"
 echo "$H/webroot" > "$H/.deploy-docroot"
 R="$ROOT/r3d"; make_repo "$R"
@@ -185,7 +195,7 @@ else
     git -C "$W" remote add origin "$ROOT/origin.git"
     git -C "$W" push -q origin main
 
-    H="$ROOT/h4"; mkdir -p "$H"
+    H="$ROOT/h4"; mkdir -p "$H"; touch "$H/.mbca-three-sites-live"
     S="$ROOT/server"; git clone -q "$ROOT/origin.git" "$S" 2>/dev/null
     HASH="$(git -C "$S" rev-parse HEAD 2>/dev/null || echo none)"
 

@@ -414,7 +414,9 @@ function client_books_company_ids_for_servers(array $companyIds): array
     }
 
     $placeholders = implode(',', array_fill(0, count($companyIds), '?'));
-    $stmt = db()->prepare('SELECT books_company_id FROM client_profiles WHERE books_company_id IS NOT NULL AND is_active = 1 AND company_id IN (' . $placeholders . ')');
+    // Own books or books connected by code (work_connection.php).
+    $booksSql = client_books_company_sql();
+    $stmt = db()->prepare('SELECT ' . $booksSql . ' FROM client_profiles WHERE ' . $booksSql . ' IS NOT NULL AND is_active = 1 AND company_id IN (' . $placeholders . ')');
     $stmt->execute(array_values($companyIds));
 
     return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
@@ -660,7 +662,8 @@ function authorized_company_ids(?array $user = null): array
                 $clientWhere[] = 'id IN (' . implode(',', array_fill(0, count($grantedClientIds), '?')) . ')';
                 $clientBindings = array_merge($clientBindings, $grantedClientIds);
             }
-            $stmt = db()->prepare('SELECT books_company_id FROM client_profiles WHERE is_active = 1 AND books_company_id IS NOT NULL AND (' . implode(' OR ', $clientWhere) . ')');
+            $booksSql = client_books_company_sql();
+            $stmt = db()->prepare('SELECT ' . $booksSql . ' FROM client_profiles WHERE is_active = 1 AND ' . $booksSql . ' IS NOT NULL AND (' . implode(' OR ', $clientWhere) . ')');
             $stmt->execute($clientBindings);
             $ids = array_merge($ids, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
         }
@@ -692,7 +695,8 @@ function authorized_company_ids(?array $user = null): array
         $ids = array_merge($ids, client_books_company_ids_for_servers($ids));
     } elseif ($role === 'staff' && table_exists('client_profiles') && column_exists('client_profiles', 'books_company_id')) {
         // Staff reach only the clients assigned to them.
-        $stmt = db()->prepare('SELECT books_company_id FROM client_profiles WHERE assigned_staff_user_id = :uid AND books_company_id IS NOT NULL AND is_active = 1');
+        $booksSql = client_books_company_sql();
+        $stmt = db()->prepare('SELECT ' . $booksSql . ' FROM client_profiles WHERE assigned_staff_user_id = :uid AND ' . $booksSql . ' IS NOT NULL AND is_active = 1');
         $stmt->execute(['uid' => $userId]);
         $ids = array_merge($ids, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
 
@@ -701,7 +705,7 @@ function authorized_company_ids(?array $user = null): array
         $grantedClientIds = staff_accounting_client_ids($userId);
         if ($grantedClientIds !== []) {
             $placeholders = implode(',', array_fill(0, count($grantedClientIds), '?'));
-            $stmt = db()->prepare('SELECT books_company_id FROM client_profiles WHERE id IN (' . $placeholders . ') AND books_company_id IS NOT NULL AND is_active = 1');
+            $stmt = db()->prepare('SELECT ' . $booksSql . ' FROM client_profiles WHERE id IN (' . $placeholders . ') AND ' . $booksSql . ' IS NOT NULL AND is_active = 1');
             $stmt->execute($grantedClientIds);
             $ids = array_merge($ids, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
         }

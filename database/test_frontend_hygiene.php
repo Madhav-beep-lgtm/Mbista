@@ -55,7 +55,8 @@ $htaccess = (string) file_get_contents($root . '/public_html/.htaccess');
 ok(str_contains($htaccess, 'bak'), 'And .htaccess denies them even if one appears');
 ok(stripos($htaccess, 'RewriteCond %{HTTPS} !=on') !== false, 'HTTPS is forced');
 ok(stripos($htaccess, 'Strict-Transport-Security') !== false, 'HSTS is set');
-ok(stripos($htaccess, 'Content-Security-Policy') !== false, 'A content security policy is set');
+ok(str_contains((string) file_get_contents($root . '/app/helpers.php'), 'header("Content-Security-Policy: ')
+    && str_contains((string) file_get_contents($root . '/app/bootstrap.php'), 'send_content_security_policy();'), 'A content security policy is sent on every page');
 
 $deploy = (string) file_get_contents($root . '/deploy/tasks.sh');
 ok(str_contains($deploy, "--exclude='*.bak'"), 'And the deploy cannot copy one up');
@@ -255,6 +256,15 @@ foreach ($targets as $target) {
     $target = explode('#', $target, 2)[0];
     [$targetFile, $targetQuery] = array_pad(explode('?', $target, 2), 2, '');
     $targetPath = $root . '/public_html/' . $targetFile;
+    // Work pages live in the mbca-work repo, checked out next to this one.
+    // Without that checkout they cannot be verified here, so they are skipped.
+    if (site_for_path($targetFile) === 'work') {
+        $workRoot = dirname($root) . '/mbca-work';
+        if (!is_dir($workRoot . '/public_html')) {
+            continue;
+        }
+        $targetPath = $workRoot . '/public_html/' . $targetFile;
+    }
     if (!is_file($targetPath)) {
         $missingTargets[] = $target . ' (no such page)';
         continue;

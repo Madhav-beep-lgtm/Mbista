@@ -48,6 +48,10 @@ if (!$isFiscalSettings) {
     $ownerQuery->execute([$settingsCompanyId]);
     $detailOwner = $ownerQuery->fetch();
     include __DIR__ . '/../../app/views/partials/admin_header.php';
+    if (!$platformShell) {
+        echo '<div class="actions" style="margin-bottom:16px"><a class="button secondary" href="' . e(url('admin/work-connection.php')) . '">'
+            . icon('handshake') . 'Work portal connection</a></div>';
+    }
     include __DIR__ . '/../../app/views/partials/company_details_readonly.php';
     include __DIR__ . '/../../app/views/partials/admin_footer.php';
     return;

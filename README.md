@@ -1,5 +1,23 @@
 # M.Bista Altiora Complete Hosting
 
+> **Three sites, one database, one login.** This repo is the **accounting**
+> site (account.mbca.com.np) and also holds the **shared core** (`app/`,
+> `database/`) that the other two load:
+>
+> | Site | Repo | Address |
+> |---|---|---|
+> | Public website | [mbca-website](https://github.com/Madhav-beep-lgtm/mbca-website) | mbca.com.np |
+> | Accounting, payroll, sign-in, Platform | **Mbista** (this repo) | account.mbca.com.np |
+> | Work portal: clients, tasks, tickets, HR, messages | [mbca-work](https://github.com/Madhav-beep-lgtm/mbca-work) | work.mbca.com.np |
+>
+> The public pages (about, services, insights, team, contact) and the work
+> pages now live in those repos. `site_for_path()` in `app/helpers.php` says
+> which site serves a page; `url()` links there and `forward_to_owning_site()`
+> sends a page opened on the wrong site to the right one. Set `WEBSITE_URL`,
+> `ACCOUNT_URL`, `WORK_URL` and `SESSION_COOKIE_DOMAIN` in `.env`.
+>
+> Parts of the text below describe the older single-site layout.
+
 A cPanel-friendly PHP and MySQL starter for a hosting-package business site. It includes a public storefront, package/order flow, contact form, customer dashboard, and a lightweight admin panel.
 
 ## What is included

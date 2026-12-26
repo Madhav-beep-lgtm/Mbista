@@ -4118,5 +4118,41 @@ function accounting_module_repair_database(): array
         db()->exec('ALTER TABLE `settings` DROP PRIMARY KEY, ADD PRIMARY KEY (`setting_key`, `company_id`)');
     });
 
+    $run('Work portal clients connect to accounting by code (migration 137)', static function (): void {
+        // Accounting and the work portal are separate products. A company's
+        // owner hands the firm a one-time connection code; entering it on a
+        // work client links that client to the company's books, so the firm's
+        // billing can post into them. Only the code's SHA-256 is stored.
+        //
+        // The link is its own column, not books_company_id: books_company_id
+        // also grants the client profile's own login access to the books, and
+        // a work client's login must not gain that from a connection.
+        if (accounting_repair_table_exists('companies')) {
+            if (!accounting_repair_column_exists('companies', 'work_connect_code_hash')) {
+                db()->exec('ALTER TABLE `companies` ADD COLUMN `work_connect_code_hash` CHAR(64) DEFAULT NULL, '
+                    . 'ADD COLUMN `work_connect_code_created_at` DATETIME DEFAULT NULL');
+            }
+            if (!accounting_repair_index_exists('companies', 'uniq_work_connect_code')) {
+                db()->exec('ALTER TABLE `companies` ADD UNIQUE KEY `uniq_work_connect_code` (`work_connect_code_hash`)');
+            }
+        }
+        if (accounting_repair_table_exists('client_profiles')) {
+            if (!accounting_repair_column_exists('client_profiles', 'linked_books_company_id')) {
+                db()->exec('ALTER TABLE `client_profiles` ADD COLUMN `linked_books_company_id` INT UNSIGNED DEFAULT NULL AFTER `books_company_id`, '
+                    . 'ADD COLUMN `linked_books_at` DATETIME DEFAULT NULL AFTER `linked_books_company_id`, '
+                    . 'ADD COLUMN `linked_books_by` INT UNSIGNED DEFAULT NULL AFTER `linked_books_at`');
+            }
+            // One work client per company: a code connects one client, and a
+            // company cannot be billed into by two clients at once.
+            if (!accounting_repair_index_exists('client_profiles', 'uniq_linked_books_company')) {
+                db()->exec('ALTER TABLE `client_profiles` ADD UNIQUE KEY `uniq_linked_books_company` (`linked_books_company_id`)');
+            }
+            if (!accounting_repair_constraint_exists('client_profiles', 'fk_client_profiles_linked_books')) {
+                db()->exec('ALTER TABLE `client_profiles` ADD CONSTRAINT `fk_client_profiles_linked_books` '
+                    . 'FOREIGN KEY (`linked_books_company_id`) REFERENCES `companies` (`id`) ON DELETE SET NULL');
+            }
+        }
+    });
+
     return $errors;
 }

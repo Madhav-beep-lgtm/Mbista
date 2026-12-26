@@ -72,7 +72,7 @@ if ($navSection === '') {
 <?php endif; ?>
 <header class="site-header" data-site-header>
     <div class="container header-main">
-        <a class="brand" href="<?= e(url('index.php')) ?>">
+        <a class="brand" href="<?= e(site_url('website')) ?>">
             <span class="brand-mark">MB</span>
             <span class="brand-text">
                 <strong><?= e(setting('brand_name', 'M.Bista & Associates')) ?></strong>
@@ -106,7 +106,7 @@ if ($navSection === '') {
                     </button>
                 </div>
                 <?php if (!$currentUser): ?>
-                    <a href="<?= e(url('index.php')) ?>" class="<?= $navSection === 'home' ? 'is-active' : '' ?>"><?= icon('home') ?>Home</a>
+                    <a href="<?= e(site_url('website')) ?>" class="<?= $navSection === 'home' ? 'is-active' : '' ?>"><?= icon('home') ?>Home</a>
                     <div class="nav-item has-dropdown<?= $navSection === 'about' ? ' is-active' : '' ?>">
                         <a class="nav-main-link" href="<?= e(url('about/index.php')) ?>"><?= icon('about') ?>About Us</a>
                         <button type="button" class="dropdown-toggle" aria-label="Open About menu" aria-expanded="false">
