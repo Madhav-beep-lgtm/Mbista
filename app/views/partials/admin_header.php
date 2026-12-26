@@ -657,7 +657,21 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                             </div>
                             <a href="<?= e(url(!empty($platformShell) ? 'platform/profile.php' : 'admin/profile.php')) ?>"><?= icon('profile') ?><strong>My profile</strong></a>
                             <?php if (user_is_super_admin()): ?>
-                                <a href="<?= e(url('platform/index.php')) ?>"><?= icon('companies') ?><strong>Platform</strong></a>
+                                <?php if (!defined('MBCA_SITE') || MBCA_SITE === 'account'): ?>
+                                    <a href="<?= e(url('platform/index.php')) ?>"><?= icon('companies') ?><strong>Platform</strong></a>
+                                <?php endif; ?>
+                                <?php // One login runs all three sites: the Super Admin hops between them here.
+                                      // Shown only once the sites have their own addresses. ?>
+                                <?php if (WORK_URL !== ACCOUNT_URL): ?>
+                                    <?php $headerCurrentSite = defined('MBCA_SITE') ? MBCA_SITE : 'account'; ?>
+                                    <?php if ($headerCurrentSite !== 'account'): ?>
+                                        <a href="<?= e(site_url('account', 'platform/index.php')) ?>"><?= icon('accounting') ?><strong>Accounting</strong></a>
+                                    <?php endif; ?>
+                                    <?php if ($headerCurrentSite !== 'work'): ?>
+                                        <a href="<?= e(site_url('work', 'platform/work.php')) ?>"><?= icon('tasks') ?><strong>Work Portal</strong></a>
+                                    <?php endif; ?>
+                                    <a href="<?= e(site_url('website')) ?>" target="_blank" rel="noopener"><?= icon('home') ?><strong>Website</strong></a>
+                                <?php endif; ?>
                             <?php endif; ?>
                             <?php if (empty($platformShell)): ?>
                                 <a href="<?= e(url('admin/users.php')) ?>"><?= icon('users') ?><strong>Users</strong></a>

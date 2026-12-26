@@ -27,11 +27,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('error', 'You do not have access to that client.');
         redirect($clientDirectoryPath);
     }
-    if ($action === 'provision_books' && $role === 'admin') {
-        $booksId = provision_client_books($clientId);
-        $booksId > 0
-            ? flash('success', 'Accounting books provisioned for ' . $profile['organization_name'] . '.')
-            : flash('error', 'Could not provision books.');
+    // Accounting is a separate product: a client's books are connected with
+    // the code the company's owner issues in accounting, never created here.
+    if ($action === 'connect_books' && $role === 'admin') {
+        $result = work_client_connect($clientId, (string) ($_POST['connect_code'] ?? ''));
+        flash($result['ok'] ? 'success' : 'error', $result['message']);
+        redirect($clientDirectoryPath);
+    }
+    if ($action === 'disconnect_books' && $role === 'admin') {
+        work_client_disconnect($clientId)
+            ? flash('success', $profile['organization_name'] . ' was disconnected from accounting.')
+            : flash('error', 'Only a connection made with a code can be disconnected here.');
         redirect($clientDirectoryPath);
     }
     if ($action === 'toggle_hospitality') {
@@ -94,7 +100,7 @@ if ($role === 'admin') {
         ));
     }
 }
-$withBooks = count(array_filter($clients, static fn (array $c): bool => (int) ($c['books_company_id'] ?? 0) > 0));
+$withBooks = count(array_filter($clients, static fn (array $c): bool => client_profile_books_company_id($c) > 0));
 $assigned = count(array_filter($clients, static fn (array $c): bool => (int) ($c['assigned_staff_user_id'] ?? 0) > 0));
 
 $pageTitle = 'Manage Clients';
@@ -112,7 +118,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 
 <section class="mbw-kpi-grid" aria-label="Client overview">
     <article class="mbw-kpi"><div><span class="mbw-kpi-label">Clients in Scope</span><div class="mbw-kpi-value"><?= count($clients) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= $role === 'staff' ? 'Assigned to you' : 'Visible in this portal' ?></span></span></div><span class="mbw-chip tone-blue"><?= icon('clients') ?></span></article>
-    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Books Provisioned</span><div class="mbw-kpi-value"><?= $withBooks ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Active accounting spaces</span></span></div><span class="mbw-chip tone-green"><?= icon('journal') ?></span></article>
+    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Connected to Accounting</span><div class="mbw-kpi-value"><?= $withBooks ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Clients whose books receive billing</span></span></div><span class="mbw-chip tone-green"><?= icon('journal') ?></span></article>
     <article class="mbw-kpi"><div><span class="mbw-kpi-label">Staff Assigned</span><div class="mbw-kpi-value"><?= $assigned ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Clients with a staff owner</span></span></div><span class="mbw-chip tone-purple"><?= icon('staff') ?></span></article>
 </section>
 
@@ -155,7 +161,13 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <tbody>
             <?php if ($clients === []): ?><tr><td colspan="6" style="color:var(--mbw-muted)"><?= $role === 'staff' ? 'No clients are assigned to you yet.' : 'No active clients in this portal.' ?></td></tr><?php endif; ?>
             <?php foreach ($clients as $client): ?>
-                <?php $access = client_books_access_level($client); $hasBooks = (int) ($client['books_company_id'] ?? 0) > 0; ?>
+                <?php
+                $access = client_books_access_level($client);
+                $clientBooksId = client_profile_books_company_id($client);
+                $hasBooks = $clientBooksId > 0;
+                $linkedByCode = (int) ($client['linked_books_company_id'] ?? 0) > 0 && (int) ($client['books_company_id'] ?? 0) <= 0;
+                $client['books_company_id'] = $clientBooksId;
+                ?>
                 <tr>
                     <td><strong style="color:var(--mbw-heading)"><?= e($client['organization_name']) ?></strong> <span class="mbw-pill tone-gray"><?= e((string) ($client['client_code'] ?? '—')) ?></span></td>
                     <td><?= e((string) ($client['serving_company'] ?? '—')) ?></td>
@@ -177,7 +189,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                             <?= e((string) ($client['staff_name'] ?? 'Unassigned')) ?>
                         <?php endif; ?>
                     </td>
-                    <td><?= $hasBooks ? '<span class="mbw-pill tone-green">Provisioned</span>' : '<span class="mbw-pill tone-gray">Not set up</span>' ?></td>
+                    <td><?= $hasBooks ? '<span class="mbw-pill tone-green">Connected</span>' : '<span class="mbw-pill tone-gray">Not connected</span>' ?></td>
                     <td>
                         <?php $hospOn=$hasBooks && company_module_enabled('hospitality',(int)$client['books_company_id']); ?>
                         <span class="mbw-pill <?= $hospOn ? 'tone-green' : 'tone-gray' ?>"><?= $hospOn ? 'Active' : 'Off' ?></span>
@@ -197,15 +209,26 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                     <button type="submit" class="button" style="min-height:32px;padding:4px 12px"><?= icon('accounting') ?>Full Accounting</button>
                                 </form>
                             <?php endif; ?>
+                            <?php if ($linkedByCode && $role === 'admin'): ?>
+                                <form method="post" style="display:inline" onsubmit="return confirm('Disconnect this client from its accounting books? Billing will stop posting into them.');">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                    <input type="hidden" name="action" value="disconnect_books">
+                                    <input type="hidden" name="client_id" value="<?= (int) $client['id'] ?>">
+                                    <button type="submit" class="button secondary" style="min-height:32px;padding:4px 12px">Disconnect</button>
+                                </form>
+                            <?php endif; ?>
                         <?php elseif ($role === 'admin'): ?>
-                            <form method="post" style="display:inline">
+                            <form method="post" class="work-connect-form" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                <input type="hidden" name="action" value="provision_books">
+                                <input type="hidden" name="action" value="connect_books">
                                 <input type="hidden" name="client_id" value="<?= (int) $client['id'] ?>">
-                                <button type="submit" class="button secondary" style="min-height:32px;padding:4px 12px"><?= icon('tree') ?>Provision Books</button>
+                                <label class="sr-only" for="connect-code-<?= (int) $client['id'] ?>">Connection code</label>
+                                <input id="connect-code-<?= (int) $client['id'] ?>" name="connect_code" required maxlength="20" placeholder="WK-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" style="min-height:32px;width:170px;font-family:monospace">
+                                <button type="submit" class="button secondary" style="min-height:32px;padding:4px 12px"><?= icon('handshake') ?>Connect accounting</button>
                             </form>
+                            <span style="color:var(--mbw-muted);font-size:12px">The company's owner creates this code in accounting: Settings → Work portal connection.</span>
                         <?php else: ?>
-                            <span style="color:var(--mbw-muted);font-size:12px">Ask an admin to provision</span>
+                            <span style="color:var(--mbw-muted);font-size:12px">Ask an admin to connect accounting</span>
                         <?php endif; ?>
                     </td>
                 </tr>

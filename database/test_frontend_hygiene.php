@@ -55,7 +55,8 @@ $htaccess = (string) file_get_contents($root . '/public_html/.htaccess');
 ok(str_contains($htaccess, 'bak'), 'And .htaccess denies them even if one appears');
 ok(stripos($htaccess, 'RewriteCond %{HTTPS} !=on') !== false, 'HTTPS is forced');
 ok(stripos($htaccess, 'Strict-Transport-Security') !== false, 'HSTS is set');
-ok(stripos($htaccess, 'Content-Security-Policy') !== false, 'A content security policy is set');
+ok(str_contains((string) file_get_contents($root . '/app/helpers.php'), 'header("Content-Security-Policy: ')
+    && str_contains((string) file_get_contents($root . '/app/bootstrap.php'), 'send_content_security_policy();'), 'A content security policy is sent on every page');
 
 $deploy = (string) file_get_contents($root . '/deploy/tasks.sh');
 ok(str_contains($deploy, "--exclude='*.bak'"), 'And the deploy cannot copy one up');

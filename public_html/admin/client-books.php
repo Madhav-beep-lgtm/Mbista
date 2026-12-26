@@ -19,9 +19,9 @@ if (!$client || $access === '') {
     flash('error', 'You do not have access to that client\'s books.');
     redirect('admin/manage-clients.php');
 }
-$booksCompanyId = (int) ($client['books_company_id'] ?? 0);
+$booksCompanyId = client_profile_books_company_id($client);
 if ($booksCompanyId <= 0) {
-    flash('error', 'Books are not provisioned for this client yet.');
+    flash('error', 'This client is not connected to accounting yet.');
     redirect('admin/manage-clients.php');
 }
 

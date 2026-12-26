@@ -9,6 +9,7 @@ require_once __DIR__ . '/i18n.php';
 // before the first byte of output, or setcookie() warns mid-page.
 app_lang();
 require_once __DIR__ . '/access_control.php';
+require_once __DIR__ . '/work_connection.php';
 require_once __DIR__ . '/company_modules.php';
 require_once __DIR__ . '/company_business.php';
 require_once __DIR__ . '/login_company.php';
@@ -21,3 +22,7 @@ require_once __DIR__ . '/inventory_valuation.php';
 // release the stock it moved, and that happens deep inside helpers.php.
 require_once __DIR__ . '/voucher_stock.php';
 require_once __DIR__ . '/fixed_asset_journal.php';
+
+send_content_security_policy();
+// A work page reached on the accounting address moves to the work portal.
+forward_to_owning_site();
