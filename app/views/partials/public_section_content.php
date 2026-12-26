@@ -73,7 +73,7 @@ $renderIntroGrid = static function (array $items, string $currentPage): void {
     <?php elseif ($sectionKey === 'contact' && in_array($currentPage, ['general-enquiry', 'request-consultation'], true)): ?>
         <div class="form-card contact-section-form">
             <h2><?= $currentPage === 'request-consultation' ? 'Request a consultation' : 'General enquiry' ?></h2>
-            <form method="post" action="<?= e(url('contact.php')) ?>">
+            <form method="post" action="<?= e(url('contact/send')) ?>">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <label>Name<input type="text" name="name" required></label>
                 <label>Email<input type="email" name="email" required></label>
