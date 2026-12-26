@@ -33,12 +33,14 @@ function app_lang(bool $refresh = false): string
         // started, skip the cookie (the session already carries the choice)
         // instead of spraying a headers-already-sent warning into the page.
         if (!headers_sent()) {
-            setcookie('app_lang', $requested, [
+            setcookie('app_lang', $requested, array_filter([
                 'expires' => time() + 31536000,
                 'path' => '/',
+                // Follows the visitor across the sibling sites when configured.
+                'domain' => defined('SESSION_COOKIE_DOMAIN') ? SESSION_COOKIE_DOMAIN : '',
                 'httponly' => false,
                 'samesite' => 'Lax',
-            ]);
+            ], static fn ($v) => $v !== ''));
         }
         $lang = $requested;
         return $lang;

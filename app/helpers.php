@@ -9,13 +9,18 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
         || (int) ($_SERVER['SERVER_PORT'] ?? 0) === 443
         || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https'
     );
-    session_set_cookie_params([
+    $cookieParams = [
         'lifetime' => 0,
         'path' => '/',
         'httponly' => true,
         'secure' => $cookieSecure,
         'samesite' => 'Lax',
-    ]);
+    ];
+    // Shared across the sibling sites only when configured; see config.php.
+    if (defined('SESSION_COOKIE_DOMAIN') && SESSION_COOKIE_DOMAIN !== '') {
+        $cookieParams['domain'] = SESSION_COOKIE_DOMAIN;
+    }
+    session_set_cookie_params($cookieParams);
     session_start();
 }
 
@@ -859,11 +864,36 @@ function url(string $path = ''): string
         $path = 'platform/settings.php' . substr($path, strlen('admin/settings.php'));
     }
 
+    // A sibling site (the public website, the work portal) defines MBCA_SITE
+    // in its own bootstrap. Its links stay on whichever host served the page;
+    // APP_URL names the accounting site and would send them there.
+    if (defined('MBCA_SITE')) {
+        return '/' . $path;
+    }
+
     if (APP_URL !== '') {
         return APP_URL . ($path !== '' ? '/' . $path : '');
     }
 
     return '/' . $path;
+}
+
+/**
+ * An absolute link into one of the three sites: 'website', 'account' or 'work'.
+ * Use it wherever a page on one site links to a page on another, such as the
+ * website's Login button or a team photo uploaded through the admin side.
+ */
+function site_url(string $site, string $path = ''): string
+{
+    $base = match ($site) {
+        'website' => WEBSITE_URL,
+        'account' => ACCOUNT_URL,
+        'work' => WORK_URL,
+        default => throw new InvalidArgumentException('Unknown site: ' . $site),
+    };
+    $path = ltrim($path, '/');
+
+    return $base . ($path !== '' ? '/' . $path : ($base === '' ? '/' : ''));
 }
 
 /**
@@ -882,7 +912,11 @@ function url(string $path = ''): string
 function asset_url(string $path): string
 {
     $path = ltrim($path, '/');
-    $absolute = __DIR__ . '/../public_html/' . $path;
+    // A sibling site serves its own assets from its own document root.
+    $webRoot = defined('MBCA_SITE') && ($_SERVER['DOCUMENT_ROOT'] ?? '') !== ''
+        ? rtrim((string) $_SERVER['DOCUMENT_ROOT'], '/\\')
+        : __DIR__ . '/../public_html';
+    $absolute = $webRoot . '/' . $path;
     // Root-relative, exactly as the hand-stamped links were: an absolute URL
     // here would break every asset the moment APP_URL is wrong, and the stamp
     // is the only thing that needed fixing.
