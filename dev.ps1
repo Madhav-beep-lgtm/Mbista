@@ -9,8 +9,26 @@ $ErrorActionPreference = "Stop"
 
 $ProjectRoot = "C:\Mbista"
 $LaragonRoot = "C:\laragon"
-$PhpRoot = "$LaragonRoot\bin\php\php-8.3.30-Win32-vs16-x64"
-$MysqlRoot = "$LaragonRoot\bin\mysql\mariadb-10.11.18-winx64"
+
+# Use the pinned Laragon versions when present; otherwise fall back to the
+# newest PHP / MySQL-or-MariaDB that this machine's Laragon has installed.
+function Resolve-LaragonDir {
+    param([string]$Preferred, [string]$Parent)
+
+    if (Test-Path $Preferred) {
+        return $Preferred
+    }
+
+    $found = Get-ChildItem $Parent -Directory -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending |
+        Select-Object -First 1
+
+    if ($found) { return $found.FullName }
+    return $Preferred
+}
+
+$PhpRoot = Resolve-LaragonDir "$LaragonRoot\bin\php\php-8.3.30-Win32-vs16-x64" "$LaragonRoot\bin\php"
+$MysqlRoot = Resolve-LaragonDir "$LaragonRoot\bin\mysql\mariadb-10.11.18-winx64" "$LaragonRoot\bin\mysql"
 $Php = "$PhpRoot\php.exe"
 $Mysql = "$MysqlRoot\bin\mysql.exe"
 $MysqlAdmin = "$MysqlRoot\bin\mysqladmin.exe"
