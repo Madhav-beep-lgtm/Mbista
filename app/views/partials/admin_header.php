@@ -388,6 +388,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                   // is the only place the schedule means anything. ?>
             <span class="admin-nav-group">System</span>
             <a class="<?= $headerScript === 'settings.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/settings.php')) ?>"><?= icon('settings') ?>Settings</a>
+            <a class="<?= $headerScript === 'whatsapp.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/whatsapp.php')) ?>"><?= icon('messages') ?>WhatsApp</a>
             <a href="<?= e(url('logout.php')) ?>"><?= icon('logout') ?>Sign out</a>
             <?php elseif ($headerIsCustomer): ?>
             <?php // Client login: books-only navigation — no admin surfaces. ?>
