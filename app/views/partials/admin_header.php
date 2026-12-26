@@ -337,6 +337,8 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             <a class="<?= $headerScript === 'staff.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/staff.php')) ?>"><?= icon('users') ?>Staff</a>
             <a class="<?= $headerScript === 'work.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/work.php')) ?>"><?= icon('tasks') ?>Work Portal</a>
             <a class="<?= $headerScript === 'insights.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/insights.php')) ?>"><?= icon('insights') ?>Website Insights</a>
+            <?php $headerNewWebsiteMessages = table_exists('contacts') ? (int) db()->query("SELECT COUNT(*) FROM contacts WHERE status = 'new'")->fetchColumn() : 0; ?>
+            <a class="<?= $headerScript === 'website-messages.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/website-messages.php')) ?>"><?= icon('messages') ?>Website Messages<?php if ($headerNewWebsiteMessages > 0): ?> <span class="mbw-pill tone-blue"><?= $headerNewWebsiteMessages ?></span><?php endif; ?></a>
             <?php // Report emails are not a platform matter. A schedule belongs
                   // to the company whose figures it sends, so it lives in that
                   // company's Settings — reached by opening the company, which

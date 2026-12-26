@@ -24,5 +24,5 @@ require_once __DIR__ . '/voucher_stock.php';
 require_once __DIR__ . '/fixed_asset_journal.php';
 
 send_content_security_policy();
-// A work page reached on the accounting address moves to the work portal.
+// A page opened on the wrong site moves to the site that serves it.
 forward_to_owning_site();

@@ -870,13 +870,13 @@ function url(string $path = ''): string
         return '/' . $path;
     }
 
-    // Accounting and the work portal share screens, menus and redirects. A
-    // link to a page the OTHER site serves goes to that site; see
-    // site_for_path(). Until WORK_URL is configured as its own address the two
-    // are one site and nothing changes.
+    // Accounting and the work portal share screens, menus and redirects, and
+    // the sign-in pages link to the public website. A link to a page ANOTHER
+    // site serves goes to that site; see site_for_path(). Until the sites are
+    // configured with their own addresses they are one site and nothing changes.
     $currentSite = defined('MBCA_SITE') ? (string) MBCA_SITE : 'account';
     $targetSite = site_for_path($path);
-    if ($targetSite !== $currentSite && WORK_URL !== ACCOUNT_URL) {
+    if ($targetSite !== $currentSite && site_url($targetSite) !== site_url($currentSite)) {
         return site_url($targetSite, $path);
     }
     if (defined('MBCA_SITE')) {
@@ -891,8 +891,8 @@ function url(string $path = ''): string
 }
 
 /**
- * Which site serves a page: 'work' for the work portal's pages, otherwise
- * 'account'. Paths are the same on both sites (admin/tickets.php is
+ * Which site serves a page: 'website' for the public pages, 'work' for the
+ * work portal's pages, otherwise 'account'. Paths are the same on both sites (admin/tickets.php is
  * admin/tickets.php on work.mbca.com.np), so moving a page between the two is
  * one line here.
  */
@@ -912,6 +912,12 @@ function site_for_path(string $path): string
         'dashboard.php' => true,
         'attachment-download.php' => true,
     ];
+    static $websitePages = [
+        'contact.php' => true,
+        'team.php' => true,
+        'privacy-policy.php' => true,
+        'terms-of-service.php' => true,
+    ];
 
     $page = ltrim((string) preg_replace('/[?#].*$/s', '', $path), '/');
     if ($page !== '' && !str_ends_with($page, '.php') && !str_ends_with($page, '/') && !str_contains(basename($page), '.')) {
@@ -919,6 +925,9 @@ function site_for_path(string $path): string
     }
     if (isset($workPages[$page]) || str_starts_with($page, 'staff/')) {
         return 'work';
+    }
+    if (isset($websitePages[$page]) || preg_match('#^(about|services|insights|team|contact)(/|\.php$)#', $page)) {
+        return 'website';
     }
 
     return 'account';
@@ -952,26 +961,40 @@ function send_content_security_policy(): void
 }
 
 /**
- * Old bookmarks: a work page opened on the accounting address is sent on to the
- * same page on the work portal, query string and all. A form post keeps its
- * method and body (307). Nothing happens while both sites share one address,
+ * Old bookmarks and stray links: a page opened on the wrong site is sent on to
+ * the site that serves it, query string and all (an About page on the
+ * accounting address goes to the website, Tickets goes to the work portal, a
+ * ledger opened on the work portal goes to accounting). A form post keeps its
+ * method and body (307). Nothing happens while the sites share one address,
  * which is how the live server runs until the switch-over.
+ *
+ * Runs on the accounting and work sites; the website handles its own.
  */
 function forward_to_owning_site(): void
 {
-    if (PHP_SAPI === 'cli' || WORK_URL === ACCOUNT_URL) {
+    if (PHP_SAPI === 'cli') {
         return;
     }
-    if (defined('MBCA_SITE') && MBCA_SITE !== 'account') {
+    $currentSite = defined('MBCA_SITE') ? (string) MBCA_SITE : 'account';
+    if ($currentSite === 'website') {
         return;
     }
-    $script = ltrim((string) ($_SERVER['SCRIPT_NAME'] ?? ''), '/');
-    if ($script === '' || site_for_path($script) !== 'work') {
+    $page = ltrim((string) ($_SERVER['SCRIPT_NAME'] ?? ''), '/');
+    // .htaccess hands every address with no file of its own to index.php, so
+    // for index.php judge by the address that was actually asked for.
+    if ($page === 'index.php') {
+        $page = ltrim(rawurldecode((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH)), '/');
+    }
+    if ($page === '' || $page === 'index.php') {
+        return;
+    }
+    $targetSite = site_for_path($page);
+    if ($targetSite === $currentSite || site_url($targetSite) === site_url($currentSite)) {
         return;
     }
     $query = (string) ($_SERVER['QUERY_STRING'] ?? '');
     $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-    header('Location: ' . site_url('work', $script . ($query !== '' ? '?' . $query : '')), true, in_array($method, ['GET', 'HEAD'], true) ? 302 : 307);
+    header('Location: ' . site_url($targetSite, $page . ($query !== '' ? '?' . $query : '')), true, in_array($method, ['GET', 'HEAD'], true) ? 302 : 307);
     exit;
 }
 

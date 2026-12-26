@@ -256,6 +256,15 @@ foreach ($targets as $target) {
     $target = explode('#', $target, 2)[0];
     [$targetFile, $targetQuery] = array_pad(explode('?', $target, 2), 2, '');
     $targetPath = $root . '/public_html/' . $targetFile;
+    // Work pages live in the mbca-work repo, checked out next to this one.
+    // Without that checkout they cannot be verified here, so they are skipped.
+    if (site_for_path($targetFile) === 'work') {
+        $workRoot = dirname($root) . '/mbca-work';
+        if (!is_dir($workRoot . '/public_html')) {
+            continue;
+        }
+        $targetPath = $workRoot . '/public_html/' . $targetFile;
+    }
     if (!is_file($targetPath)) {
         $missingTargets[] = $target . ' (no such page)';
         continue;

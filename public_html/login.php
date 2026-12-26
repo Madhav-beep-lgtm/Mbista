@@ -73,7 +73,7 @@ include __DIR__ . '/../app/views/partials/header.php';
 ?>
 <section class="auth2">
     <div class="auth2-left">
-        <a class="auth2-wordmark" href="<?= e(url('index.php')) ?>">
+        <a class="auth2-wordmark" href="<?= e(site_url('website')) ?>">
             <span class="auth2-mark">MB</span>
             <span class="auth2-wordmark-text">
                 <strong><?= e(strtoupper(setting('brand_name', 'M. Bista & Associates'))) ?></strong>

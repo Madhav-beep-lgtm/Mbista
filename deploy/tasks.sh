@@ -28,6 +28,15 @@ die() {
     exit 1
 }
 
+# This code is the ACCOUNTING site of the three-site split: its public pages
+# moved to the mbca-website repo and its work pages to mbca-work, and its home
+# page only signs people in. Copied over a server that still runs everything
+# from one site, it would replace the firm's home page and drop those pages.
+# The switch-over creates this marker once the three sites have their own
+# addresses (see the README).
+[ -f "$HOME/.mbca-three-sites-live" ] \
+    || die "the three-site switch-over has not happened yet (no ~/.mbca-three-sites-live). Nothing was copied."
+
 # Compile the order-sensitive source styles into the bundle pages actually
 # request. The build script leaves an unchanged bundle untouched, preserving the
 # asset mtime used for browser cache busting.
