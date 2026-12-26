@@ -258,7 +258,52 @@ try {
     check(str_contains(approval_decide($voucher2, $superAdmin, 'approve')['message'], 'no longer waiting'), 'a decided voucher cannot be decided again');
     $html = approval_email_html(approval_voucher($voucher2), str_repeat('b', 64));
     check(str_contains($html, 'approve.php?t=' . str_repeat('b', 64) . '&amp;do=approve') && str_contains($html, 'do=reject') && str_contains($html, 'ZZ-JV-2'), 'the email carries Approve and Reject links and the voucher');
-    wa_setting_put('approval_email_on', '0');} finally {
+    wa_setting_put('approval_email_on', '0');
+
+    echo "12. Clients and their staff member; labels; auto reply\n";
+    wa_setting_put('whatsapp_enabled', '1');
+    wa_cursors_skip_to_now();
+    $pdo->prepare('UPDATE client_profiles SET assigned_staff_user_id = ? WHERE id = ?')->execute([$staffUser, $profile]);
+    $pdo->prepare('INSERT INTO messages (thread_id, sender_id, body) VALUES (?, ?, ?)')->execute([$thread, $clientUser, 'When is my audit?']);
+    wa_dispatch();
+    $toStaff = last_out(STAFF);
+    check($toStaff && $toStaff['related_type'] === 'thread' && str_contains($toStaff['body'], 'When is my audit?'), "a client's message also reaches the staff member who looks after them");
+    check(str_contains((string) last_out(ADMIN)['body'], '*CLIENT*'), 'notices start with their kind (CLIENT)');
+    inbound(STAFF, 'Next Sunday, I will bring the checklist.', $toStaff['wa_message_id']);
+    $last = $pdo->query("SELECT * FROM messages WHERE thread_id = $thread ORDER BY id DESC LIMIT 1")->fetch();
+    check((int) $last['sender_id'] === $staffUser && str_starts_with($last['body'], 'Next Sunday'), "the staff member's swipe-reply is posted in the portal as them");
+    check(str_contains((string) last_out(STAFF)['body'], 'Sent to the client'), 'and they get a confirmation');
+    wa_dispatch();
+    check(str_contains((string) last_out(CLIENT)['body'], 'Next Sunday'), 'the client gets the staff reply on WhatsApp');
+    check(str_contains((string) last_out(ADMIN)['body'], '*STAFF*') && str_contains((string) last_out(ADMIN)['body'], 'Next Sunday'), 'and the admin sees it, labelled STAFF');
+    $pdo->prepare('UPDATE client_profiles SET assigned_staff_user_id = NULL WHERE id = ?')->execute([$profile]);
+    $pdo->prepare('DELETE FROM message_thread_participants WHERE thread_id = ? AND user_id = ?')->execute([$thread, $staffUser]);
+    $count = (int) $pdo->query("SELECT COUNT(*) FROM messages WHERE thread_id = $thread")->fetchColumn();
+    inbound(STAFF, 'sneaky reply', $toStaff['wa_message_id']);
+    check((int) $pdo->query("SELECT COUNT(*) FROM messages WHERE thread_id = $thread")->fetchColumn() === $count && str_contains((string) last_out(STAFF)['body'], 'not on this client'), 'staff no longer on the client cannot answer them');
+    $pdo->prepare('UPDATE support_tickets SET assigned_staff_user_id = ? WHERE id = ?')->execute([$staffUser, $ticket]);
+    $pdo->prepare('INSERT INTO support_ticket_messages (ticket_id, sender_id, body) VALUES (?, ?, ?)')->execute([$ticket, $clientUser, 'Any update on PAN?']);
+    wa_dispatch();
+    $toStaff = last_out(STAFF);
+    check($toStaff['related_type'] === 'ticket' && str_contains($toStaff['body'], '*TICKET*'), 'the staff member on a ticket gets the client reply');
+    inbound(STAFF, 'Applied today.', $toStaff['wa_message_id']);
+    $tm = $pdo->query("SELECT * FROM support_ticket_messages WHERE ticket_id = $ticket ORDER BY id DESC LIMIT 1")->fetch();
+    check((int) $tm['sender_id'] === $staffUser && $tm['body'] === 'Applied today.', 'and can answer it in the ticket');
+
+    wa_setting_put('whatsapp_autoreply_on', '1');
+    $pdo->exec("DELETE FROM whatsapp_messages WHERE kind LIKE 'autoreply%'");
+    inbound(STRANGER, 'Hello, are you open on Saturday?');
+    $auto = (int) $pdo->query("SELECT COUNT(*) FROM whatsapp_messages WHERE phone = '" . STRANGER . "' AND kind LIKE 'autoreply%'")->fetchColumn();
+    check($auto === 1 && str_contains((string) last_out(STRANGER)['body'], 'We have received your message'), 'someone new gets the automatic reply');
+    inbound(STRANGER, 'And Sunday?');
+    check((int) $pdo->query("SELECT COUNT(*) FROM whatsapp_messages WHERE phone = '" . STRANGER . "' AND kind LIKE 'autoreply%'")->fetchColumn() === 1, 'only once a day');
+    inbound(STAFF, 'T1 hello');
+    inbound(ADMIN, 'hi');
+    check((int) $pdo->query("SELECT COUNT(*) FROM whatsapp_messages WHERE phone IN ('" . STAFF . "','" . ADMIN . "') AND kind LIKE 'autoreply%'")->fetchColumn() === 0, 'staff and the admin never get it');
+    wa_setting_put('whatsapp_autoreply_text', 'Namaste! We will call you back.');
+    inbound(CLIENT, 'Hi again');
+    check(str_contains((string) $pdo->query("SELECT body FROM whatsapp_messages WHERE phone = '" . CLIENT . "' AND kind LIKE 'autoreply%' ORDER BY id DESC LIMIT 1")->fetchColumn(), 'Namaste'), 'the reply text can be changed');
+} finally {
     $cleanup();
 }
 echo "\n$ok passed, $bad failed\n";

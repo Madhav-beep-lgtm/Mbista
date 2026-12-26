@@ -376,12 +376,50 @@ function wa_send_admins(string $text, string $relatedType, int $relatedId, ?stri
     }
 }
 
+/**
+ * A client's message to the staff member who looks after that client, when
+ * switched on. Not to a staff member who is also on the admin list: they
+ * already have it.
+ */
+function wa_send_staff(int $staffId, string $text, string $relatedType, int $relatedId): int
+{
+    if ($staffId <= 0 || !wa_notify_on('staffchat')) {
+        return 0;
+    }
+    $phone = wa_user_phone($staffId);
+    if ($phone === '' || in_array($phone, wa_admin_numbers(), true)) {
+        return 0;
+    }
+    wa_send($phone, $text, $relatedType, $relatedId, $staffId, 'notice');
+
+    return 1;
+}
+
 function wa_send_user(int $userId, string $text, string $relatedType, int $relatedId): void
 {
     $phone = wa_user_phone($userId);
     if ($phone !== '') {
         wa_send($phone, $text, $relatedType, $relatedId, $userId, 'notice');
     }
+}
+
+/**
+ * Every notice opens with its kind, so one chat still reads at a glance and
+ * WhatsApp's search finds them all: search APPROVAL, ENQUIRY, CLIENT...
+ * (WhatsApp shows *word* in bold.)
+ */
+function wa_tag(string $kind): string
+{
+    return match ($kind) {
+        'approval' => "\u{2705} *APPROVAL*",
+        'enquiry' => "\u{1F310} *ENQUIRY*",
+        'client' => "\u{1F4AC} *CLIENT*",
+        'ticket' => "\u{1F3AB} *TICKET*",
+        'staff' => "\u{1F477} *STAFF*",
+        'task' => "\u{1F4CB} *TASK*",
+        'number' => "\u{1F4F1} *NEW NUMBER*",
+        default => '',
+    } . "\n";
 }
 
 function wa_clip(string $text, int $max = 1200): string
@@ -489,7 +527,7 @@ function wa_dispatch_messages(): int
     $count = 0;
     $rows = wa_new_rows('messages', 'SELECT m.id, m.thread_id, m.sender_id, m.body, m.attachment_name,
             t.subject, t.client_id, u.name AS sender_name, u.role AS sender_role,
-            cp.organization_name
+            cp.organization_name, cp.assigned_staff_user_id
         FROM messages m
         INNER JOIN message_threads t ON t.id = m.thread_id
         LEFT JOIN users u ON u.id = m.sender_id
@@ -500,9 +538,10 @@ function wa_dispatch_messages(): int
         $who = trim((string) ($row['organization_name'] ?: $row['sender_name']));
         if ($row['sender_role'] === 'customer') {
             if (wa_notify_on('messages')) {
-                wa_send_admins("Message from {$who}\n({$row['subject']})\n\n{$body}\n\nSwipe-reply to answer.", 'thread', (int) $row['thread_id']);
+                wa_send_admins(wa_tag('client') . "Message from {$who}\n({$row['subject']})\n\n{$body}\n\nSwipe-reply to answer.", 'thread', (int) $row['thread_id']);
                 $count++;
             }
+            $count += wa_send_staff((int) $row['assigned_staff_user_id'], wa_tag('client') . "Message from {$who}\n({$row['subject']})\n\n{$body}\n\nSwipe-reply to answer the client.", 'thread', (int) $row['thread_id']);
         } else {
             if (wa_notify_on('clients')) {
                 // To the client people in the conversation, never back to the sender.
@@ -517,7 +556,7 @@ function wa_dispatch_messages(): int
             }
             // Staff writing to a client: the admin sees it too.
             if ($row['sender_role'] === 'staff' && wa_notify_on('messages')) {
-                wa_send_admins("{$row['sender_name']} wrote to {$who}\n({$row['subject']})\n\n{$body}", 'thread', (int) $row['thread_id']);
+                wa_send_admins(wa_tag('staff') . "{$row['sender_name']} wrote to {$who}\n({$row['subject']})\n\n{$body}", 'thread', (int) $row['thread_id']);
             }
         }
         wa_cursor_put('messages', (int) $row['id']);
@@ -532,7 +571,7 @@ function wa_dispatch_new_tickets(): int
         return 0;
     }
     $count = 0;
-    $rows = wa_new_rows('support_tickets', 'SELECT st.id, st.ticket_no, st.subject, st.description, st.priority,
+    $rows = wa_new_rows('support_tickets', 'SELECT st.id, st.ticket_no, st.subject, st.description, st.priority, st.assigned_staff_user_id,
             cp.organization_name, u.name AS client_name
         FROM support_tickets st
         LEFT JOIN client_profiles cp ON cp.id = st.client_id
@@ -542,8 +581,10 @@ function wa_dispatch_new_tickets(): int
         if (wa_notify_on('tickets')) {
             $who = trim((string) ($row['organization_name'] ?: $row['client_name']));
             $priority = in_array($row['priority'], ['high', 'urgent'], true) ? ' [' . strtoupper((string) $row['priority']) . ']' : '';
-            wa_send_admins("New ticket {$row['ticket_no']}{$priority} from {$who}\n{$row['subject']}\n\n" . wa_clip((string) $row['description']) . "\n\nSwipe-reply to answer.", 'ticket', (int) $row['id']);
+            $text = "New ticket {$row['ticket_no']}{$priority} from {$who}\n{$row['subject']}\n\n" . wa_clip((string) $row['description']) . "\n\nSwipe-reply to answer.";
+            wa_send_admins(wa_tag('ticket') . $text, 'ticket', (int) $row['id']);
             $count++;
+            $count += wa_send_staff((int) $row['assigned_staff_user_id'], wa_tag('ticket') . $text, 'ticket', (int) $row['id']);
         }
         wa_cursor_put('support_tickets', (int) $row['id']);
     }
@@ -558,7 +599,7 @@ function wa_dispatch_ticket_messages(): int
     }
     $count = 0;
     $rows = wa_new_rows('support_ticket_messages', 'SELECT sm.id, sm.ticket_id, sm.sender_id, sm.body, sm.attachment_name,
-            st.ticket_no, st.subject, cp.user_id AS client_user_id, cp.organization_name,
+            st.ticket_no, st.subject, st.assigned_staff_user_id, cp.user_id AS client_user_id, cp.organization_name,
             u.name AS sender_name, u.role AS sender_role
         FROM support_ticket_messages sm
         INNER JOIN support_tickets st ON st.id = sm.ticket_id
@@ -570,9 +611,10 @@ function wa_dispatch_ticket_messages(): int
         if ($row['sender_role'] === 'customer') {
             if (wa_notify_on('tickets')) {
                 $who = trim((string) ($row['organization_name'] ?: $row['sender_name']));
-                wa_send_admins("Ticket {$row['ticket_no']} - {$who}\n{$row['subject']}\n\n{$body}\n\nSwipe-reply to answer.", 'ticket', (int) $row['ticket_id']);
+                wa_send_admins(wa_tag('ticket') . "Ticket {$row['ticket_no']} - {$who}\n{$row['subject']}\n\n{$body}\n\nSwipe-reply to answer.", 'ticket', (int) $row['ticket_id']);
                 $count++;
             }
+            $count += wa_send_staff((int) $row['assigned_staff_user_id'], wa_tag('ticket') . "Ticket {$row['ticket_no']} - {$who}\n{$row['subject']}\n\n{$body}\n\nSwipe-reply to answer the client.", 'ticket', (int) $row['ticket_id']);
         } elseif (wa_notify_on('clients') && (int) $row['client_user_id'] > 0 && (int) $row['client_user_id'] !== (int) $row['sender_id']) {
             wa_send_user((int) $row['client_user_id'], wa_firm_name() . " - ticket {$row['ticket_no']}\n{$row['subject']}\n\n{$body}", 'ticket', (int) $row['ticket_id']);
             $count++;
@@ -589,7 +631,7 @@ function wa_dispatch_contacts(): int
     $rows = wa_new_rows('contacts', 'SELECT id, name, email, subject, message FROM contacts WHERE id > :after ORDER BY id LIMIT 100');
     foreach ($rows as $row) {
         if (wa_notify_on('contacts')) {
-            wa_send_admins("Website enquiry from {$row['name']} <{$row['email']}>\n{$row['subject']}\n\n" . wa_clip((string) $row['message']) . "\n\nSwipe-reply to answer by email.", 'contact', (int) $row['id']);
+            wa_send_admins(wa_tag('enquiry') . "Website enquiry from {$row['name']} <{$row['email']}>\n{$row['subject']}\n\n" . wa_clip((string) $row['message']) . "\n\nSwipe-reply to answer by email.", 'contact', (int) $row['id']);
             $count++;
         }
         wa_cursor_put('contacts', (int) $row['id']);
@@ -614,7 +656,7 @@ function wa_dispatch_task_updates(): int
         $isUpdate = in_array($row['action'], ['progress_updated', 'completed', 'whatsapp_note', 'started'], true);
         if ($isUpdate && $row['title'] !== null) {
             if ($row['actor_role'] === 'staff' && wa_notify_on('tasks')) {
-                wa_send_admins("Task update - {$row['title']} ({$row['organization_name']})\n{$row['actor_name']}: " . wa_clip((string) $row['details'], 800) . "\n\nSwipe-reply to answer {$row['actor_name']}.", 'task', (int) $row['task_id']);
+                wa_send_admins(wa_tag('staff') . "Task update - {$row['title']} ({$row['organization_name']})\n{$row['actor_name']}: " . wa_clip((string) $row['details'], 800) . "\n\nSwipe-reply to answer {$row['actor_name']}.", 'task', (int) $row['task_id']);
                 $count++;
             }
             if ($row['action'] === 'completed' && wa_notify_on('clients') && (int) $row['client_user_id'] > 0) {
@@ -645,7 +687,7 @@ function wa_dispatch_assignments(): int
         if (wa_notify_on('staff') && (int) $row['to_user_id'] > 0) {
             $due = !empty($row['due_date']) ? "\nDue: " . $row['due_date'] : '';
             $note = trim((string) ($row['note'] ?? '')) !== '' ? "\nNote: " . wa_clip((string) $row['note'], 400) : '';
-            $text = "New task for you (T{$row['task_id']})\n{$row['title']} - {$row['organization_name']}{$due}{$note}\n\n"
+            $text = wa_tag('task') . "New task for you (T{$row['task_id']})\n{$row['title']} - {$row['organization_name']}{$due}{$note}\n\n"
                 . "Swipe-reply to this message:\nSTARTED - when you begin\n50% - progress\nDONE - when finished\nor type a note.";
             wa_send_user((int) $row['to_user_id'], $text, 'task', (int) $row['task_id']);
             $count++;
@@ -667,7 +709,7 @@ function wa_dispatch_approvals(): int
     }
     $count = 0;
     foreach (approval_pending_for_firm('whatsapp') as $voucher) {
-        $text = "Approval needed - {$voucher['company_name']}\n"
+        $text = wa_tag('approval') . "Approval needed - {$voucher['company_name']}\n"
             . ucfirst(str_replace('_', ' ', (string) $voucher['voucher_type'])) . " {$voucher['voucher_no']}, {$voucher['voucher_date']}\n"
             . 'Amount: Rs ' . number_format((float) $voucher['total_amount'], 2) . "\n"
             . wa_clip((string) ($voucher['narration'] ?? ''), 300) . "\n\n"
@@ -807,6 +849,35 @@ function wa_handle_inbound(array $message, string $profileName): void
 
     db()->prepare('UPDATE whatsapp_messages SET related_type = :t, related_id = :r, status = \'handled\' WHERE id = :id')
         ->execute(['t' => $relatedType, 'r' => $relatedId, 'id' => $inboundId]);
+
+    if (!wa_is_admin_phone($phone) && !($user && $user['role'] === 'staff')) {
+        wa_auto_reply($phone, $user ? (int) $user['id'] : null);
+    }
+}
+
+/**
+ * Anyone outside the firm who writes gets a quick "received" - once a day,
+ * so a conversation is not answered by a robot after every line.
+ */
+function wa_auto_reply(string $phone, ?int $userId): void
+{
+    if (wa_setting('whatsapp_autoreply_on', '0') !== '1') {
+        return;
+    }
+    $recent = db()->prepare("SELECT 1 FROM whatsapp_messages WHERE phone = :p AND direction = 'out' AND kind LIKE 'autoreply%'
+        AND created_at >= (NOW() - INTERVAL 1 DAY) LIMIT 1");
+    $recent->execute(['p' => $phone]);
+    if ($recent->fetchColumn()) {
+        return;
+    }
+    wa_send($phone, wa_autoreply_text(), null, null, $userId, 'autoreply');
+}
+
+function wa_autoreply_text(): string
+{
+    $text = trim(wa_setting('whatsapp_autoreply_text', ''));
+
+    return $text !== '' ? $text : 'Thank you for contacting ' . wa_firm_name() . '. We have received your message and will reply shortly.';
 }
 
 /** Admin: a reply to a notice is sent where that notice came from. */
@@ -940,6 +1011,9 @@ function wa_admin_task_reply(int $taskId, int $adminId, string $text): string
 function wa_route_staff(string $phone, array $user, string $text, ?array $original): array
 {
     $staffId = (int) $user['id'];
+    if ($original !== null && in_array($original['related_type'], ['thread', 'ticket'], true)) {
+        return wa_staff_answer_client($phone, $staffId, $text, (string) $original['related_type'], (int) $original['related_id']);
+    }
     $taskId = 0;
     if ($original !== null && $original['related_type'] === 'task') {
         $taskId = (int) $original['related_id'];
@@ -956,6 +1030,46 @@ function wa_route_staff(string $phone, array $user, string $text, ?array $origin
     wa_send($phone, wa_staff_task_update($taskId, $staffId, $text), 'task', $taskId, $staffId, 'ack');
 
     return ['task', $taskId];
+}
+
+/**
+ * Staff swipe-replying to a client's message: posted in the portal as the
+ * staff member, and from there sent on to the client (and the admin sees it).
+ * Only the staff member who looks after that client, or is in the
+ * conversation or on the ticket, may answer.
+ */
+function wa_staff_answer_client(string $phone, int $staffId, string $text, string $type, int $id): array
+{
+    if ($type === 'thread') {
+        $stmt = db()->prepare('SELECT t.id FROM message_threads t
+            LEFT JOIN client_profiles cp ON cp.id = t.client_id
+            LEFT JOIN message_thread_participants p ON p.thread_id = t.id AND p.user_id = :s1
+            WHERE t.id = :id AND (cp.assigned_staff_user_id = :s2 OR p.id IS NOT NULL) LIMIT 1');
+        $stmt->execute(['id' => $id, 's1' => $staffId, 's2' => $staffId]);
+        if (!$stmt->fetchColumn()) {
+            wa_send($phone, 'You are not on this client\'s conversation, so your reply was not sent.', $type, $id, $staffId, 'ack');
+
+            return [$type, $id];
+        }
+        wa_post_thread_message($id, $staffId, $text);
+    } else {
+        $stmt = db()->prepare('SELECT st.id FROM support_tickets st
+            LEFT JOIN client_profiles cp ON cp.id = st.client_id
+            WHERE st.id = :id AND (st.assigned_staff_user_id = :s1 OR cp.assigned_staff_user_id = :s2) LIMIT 1');
+        $stmt->execute(['id' => $id, 's1' => $staffId, 's2' => $staffId]);
+        if (!$stmt->fetchColumn()) {
+            wa_send($phone, 'This ticket is not assigned to you, so your reply was not sent.', $type, $id, $staffId, 'ack');
+
+            return [$type, $id];
+        }
+        db()->prepare('INSERT INTO support_ticket_messages (ticket_id, sender_id, body) VALUES (:t, :s, :b)')
+            ->execute(['t' => $id, 's' => $staffId, 'b' => $text]);
+        db()->prepare("UPDATE support_tickets SET status = 'waiting_for_client' WHERE id = :id AND status IN ('open', 'assigned', 'in_progress')")
+            ->execute(['id' => $id]);
+    }
+    wa_send($phone, 'Sent to the client.', $type, $id, $staffId, 'ack');
+
+    return [$type, $id];
 }
 
 function wa_task(int $taskId): ?array
@@ -1094,7 +1208,7 @@ function wa_route_unknown(string $phone, string $text, int $inboundId, string $p
 {
     if (wa_notify_on('messages')) {
         $who = $user ? $user['name'] : ($profileName !== '' ? $profileName : 'Unknown');
-        wa_send_admins("WhatsApp from {$who} (+{$phone})\n\n" . wa_clip($text) . "\n\nSwipe-reply to answer them.", 'phone', $inboundId);
+        wa_send_admins(wa_tag('number') . "WhatsApp from {$who} (+{$phone})\n\n" . wa_clip($text) . "\n\nSwipe-reply to answer them.", 'phone', $inboundId);
     }
 
     return ['phone', $inboundId];
