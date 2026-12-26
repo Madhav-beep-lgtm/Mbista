@@ -403,15 +403,36 @@ ship_offsite "$ARTIFACT"
 # A full archive each night, because these are small. If it ever grows past a
 # few hundred MB, switch to rsync against a remote that keeps its own history
 # rather than making the tarball nightly.
+#
+# WHERE they are matters. The nightly cron runs this script out of the git
+# clone (~/repositories/Mbista), and this used to archive the clone's own
+# uploads folder: two placeholder files, the same 432 bytes every night, while
+# the real uploads in ~/public_html/uploads and ~/secure_uploads were never
+# copied. The live files sit beside the live app/ (the core writes them to
+# app/../public_html/uploads and app/../secure_uploads), and the .env the core
+# reads is in that same folder, so that is where to look first.
+# BACKUP_FILES_FROM in .env overrides the search.
+FILES_FROM="$(env_value BACKUP_FILES_FROM)"
+if [ -z "$FILES_FROM" ]; then
+    for base in "$(dirname "$ENV_FILE")" "$HOME" "$REPO_DIR"; do
+        if [ -f "$base/app/bootstrap.php" ] && { [ -d "$base/public_html/uploads" ] || [ -d "$base/secure_uploads" ]; }; then
+            FILES_FROM="$base"
+            break
+        fi
+    done
+fi
+FILES_FROM="${FILES_FROM:-$REPO_DIR}"
+
 FILE_ROOTS=()
-[ -d "$REPO_DIR/public_html/uploads" ] && FILE_ROOTS+=("public_html/uploads")
-[ -d "$REPO_DIR/secure_uploads" ] && FILE_ROOTS+=("secure_uploads")
+[ -d "$FILES_FROM/public_html/uploads" ] && FILE_ROOTS+=("public_html/uploads")
+[ -d "$FILES_FROM/secure_uploads" ] && FILE_ROOTS+=("secure_uploads")
 
 if [ ${#FILE_ROOTS[@]} -eq 0 ]; then
     log "NOTE: no upload directories found to back up"
 else
     FILES_BASE="$BACKUP_DIR/${DB_NAME}_files_$STAMP.tar.gz"
-    if tar -czf "$FILES_BASE" -C "$REPO_DIR" "${FILE_ROOTS[@]}" 2>>"$LOG"; then
+    log "backing up uploaded files from $FILES_FROM (${FILE_ROOTS[*]})"
+    if tar -czf "$FILES_BASE" -C "$FILES_FROM" "${FILE_ROOTS[@]}" 2>>"$LOG"; then
         # tar exits 0 on an empty archive too, so the contents are counted.
         FILE_COUNT="$(tar -tzf "$FILES_BASE" 2>/dev/null | wc -l | tr -d ' ')"
         if [ "${FILE_COUNT:-0}" -lt 1 ]; then
