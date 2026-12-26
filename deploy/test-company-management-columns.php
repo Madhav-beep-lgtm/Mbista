@@ -6,7 +6,7 @@ function csrf_token(): string { return 'test-token'; }
 function app_date(string $value): string { return $value; }
 function company_license_state(array $value): string { return 'Not issued'; }
 function check_column(bool $value,string $message): void { if (!$value) throw new RuntimeException($message); }
-$source = file_get_contents(__DIR__ . '/../public_html/platform/company-management.php');
+$source = file_get_contents(dirname(__DIR__, 2) . '/mbca-admin/public_html/platform/company-management.php');
 $start = strpos($source,"\n<section class=\"mbw-card\">");
 $end = strpos($source,"<?php include __DIR__ . '/../../app/views/partials/admin_footer.php';");
 check_column($start !== false && $end !== false,'Table template found');

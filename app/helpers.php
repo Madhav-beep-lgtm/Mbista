@@ -21,6 +21,11 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
         $cookieParams['domain'] = SESSION_COOKIE_DOMAIN;
     }
     session_set_cookie_params($cookieParams);
+    // Each site signs people in on its own: accounting, the work portal and the
+    // admin site keep separate sessions under separate cookie names, so signing
+    // in (or out) on one does not touch the others, and an old cookie shared
+    // across subdomains cannot be mistaken for one of them.
+    session_name('mbca_' . (defined('MBCA_SITE') ? preg_replace('/[^a-z]/', '', (string) MBCA_SITE) : 'account') . '_session');
     session_start();
 }
 
@@ -912,6 +917,24 @@ function site_for_path(string $path): string
         'dashboard.php' => true,
         'attachment-download.php' => true,
     ];
+    // Sign-in and the small pages around it. Each portal site has its own
+    // session, so each serves these itself: a link to one stays on the site.
+    static $everySitePages = [
+        'login.php' => true,
+        'logout.php' => true,
+        'admin/logout.php' => true,
+        'two-factor.php' => true,
+        'forgot-password.php' => true,
+        'reset-password.php' => true,
+        'change-password.php' => true,
+        'set-date-mode.php' => true,
+        'i18n-dict.php' => true,
+        'my-profile.php' => true,
+        'my-payslips.php' => true,
+        'search.php' => true,
+        'admin/profile.php' => true,
+        'activate-company.php' => true,
+    ];
     static $websitePages = [
         'contact.php' => true,
         'team.php' => true,
@@ -923,8 +946,16 @@ function site_for_path(string $path): string
     if ($page !== '' && !str_ends_with($page, '.php') && !str_ends_with($page, '/') && !str_contains(basename($page), '.')) {
         $page .= '.php';
     }
+    if (isset($everySitePages[$page])) {
+        $here = current_site();
+        return $here === 'website' ? 'account' : $here;
+    }
     if (isset($workPages[$page]) || str_starts_with($page, 'staff/')) {
         return 'work';
+    }
+    // The Super Admin's control panel: every platform screen but the Work Portal.
+    if (str_starts_with($page, 'platform/') || $page === 'admin/companies.php' || $page === 'admin/insights.php') {
+        return 'admin';
     }
     if (isset($websitePages[$page]) || preg_match('#^(about|services|insights|team|contact)(/|\.php$)#', $page)) {
         return 'website';
@@ -1009,6 +1040,7 @@ function site_url(string $site, string $path = ''): string
         'website' => WEBSITE_URL,
         'account' => ACCOUNT_URL,
         'work' => WORK_URL,
+        'admin' => ADMIN_URL,
         default => throw new InvalidArgumentException('Unknown site: ' . $site),
     };
     $path = ltrim($path, '/');
@@ -2464,22 +2496,92 @@ function role_home_path(?array $user = null): string
     if ($role === 'customer' && !empty($user['must_change_password'])) {
         return 'change-password.php';
     }
+
+    // Each site has its own start page for each role (see site_sign_in_refusal()
+    // for who may sign in where).
+    $site = current_site();
+    if ($site === 'admin') {
+        return 'platform/index.php';
+    }
+    if ($site === 'work') {
+        return match ($role) {
+            'admin' => 'platform/work.php',
+            'staff' => 'staff/index.php',
+            default => 'dashboard.php',
+        };
+    }
     if ($role === 'admin') {
         return 'portal.php';
     }
     if ($role === 'staff') {
-        return 'staff/index.php';
+        return site_url('work') !== site_url('account') ? 'staff-books.php' : 'staff/index.php';
     }
 
     // A client login whose profile is an accounting company's own (no serving
     // firm, books attached) is an accounting client: straight into its books.
     // A client of the firm lands on the work portal's client dashboard.
+    // With the work portal on its own site (own sign-in), every client on the
+    // accounting site starts in its books: clients sign in with their books
+    // company's code, so each one here has books.
     $profile = function_exists('client_profile_for_user') ? client_profile_for_user((int) ($user['id'] ?? 0)) : null;
-    if ($profile && (int) ($profile['company_id'] ?? 0) <= 0 && (int) ($profile['books_company_id'] ?? 0) > 0) {
+    $hasBooks = $profile && (int) ($profile['books_company_id'] ?? 0) > 0;
+    if ($hasBooks && ((int) ($profile['company_id'] ?? 0) <= 0 || site_url('work') !== site_url('account'))) {
         return 'open-books.php';
     }
 
     return 'dashboard.php';
+}
+
+/** Which site is serving this request: 'account', 'work', 'admin' or 'website'. */
+function current_site(): string
+{
+    return defined('MBCA_SITE') ? (string) MBCA_SITE : 'account';
+}
+
+/** The name people see for a site, as on its login page. */
+function site_title(?string $site = null): string
+{
+    return match ($site ?? current_site()) {
+        'work' => 'Work Portal',
+        'admin' => 'Super Admin',
+        'website' => 'Website',
+        default => 'Accounting',
+    };
+}
+
+/**
+ * Why $user may NOT sign in on this site, or null when they may. One account
+ * works everywhere it belongs; the site decides who that is:
+ *
+ *   admin.mbca.com.np    Super Admins only
+ *   work.mbca.com.np     admins, staff, and the firm's work clients
+ *   account.mbca.com.np  admins, staff, and companies keeping their books
+ *
+ * A client login can be both a work client and a books keeper; it may then
+ * sign in on both. (Clients sign in with their books company's code.)
+ *
+ * While the sites share one address (before the switch-over) nobody is refused.
+ */
+function site_sign_in_refusal(array $user): ?string
+{
+    $site = current_site();
+    if (site_url($site) === site_url('account') && $site !== 'account') {
+        return null;
+    }
+    $role = (string) ($user['role'] ?? '');
+    if ($site === 'admin') {
+        return user_is_super_admin($user) ? null : 'This site is for the Super Admin only. Sign in at ' . site_url('account') . ' instead.';
+    }
+    if ($role !== 'customer') {
+        return null;
+    }
+    $profile = function_exists('client_profile_for_user') ? client_profile_for_user((int) ($user['id'] ?? 0)) : null;
+    $isWorkClient = $profile && (int) ($profile['company_id'] ?? 0) > 0;
+    if ($site === 'work' && !$isWorkClient) {
+        return 'This login is for accounting. Sign in at ' . site_url('account') . ' instead.';
+    }
+
+    return null;
 }
 
 function create_user(array $data): int
@@ -2543,6 +2645,20 @@ function destroy_session(): void
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_destroy();
     }
+}
+
+/**
+ * After destroy_session(): a new, empty session under a NEW id, so a flash
+ * message can reach the next page. Restarting under the old id would reuse the
+ * cookie destroy_session() just deleted, and the message would be lost.
+ */
+function start_fresh_session(): void
+{
+    if (PHP_SAPI === 'cli' || session_status() === PHP_SESSION_ACTIVE || headers_sent()) {
+        return;
+    }
+    session_id(session_create_id());
+    session_start();
 }
 
 function request_password_reset(string $email, ?string $requestIp = null): ?string

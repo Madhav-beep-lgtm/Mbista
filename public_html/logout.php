@@ -1,7 +1,6 @@
 <?php
 declare(strict_types=1);
-require_once __DIR__ . '/../app/bootstrap.php';
 
-logout_user();
-flash('success', 'You have been logged out.');
-redirect('index.php');
+// Shared by the sites: the page itself is app/pages/logout.php in the core.
+require_once __DIR__ . '/../app/bootstrap.php';
+require __DIR__ . '/../app/pages/logout.php';

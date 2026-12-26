@@ -45,6 +45,6 @@ check($_SESSION['login_company_id'] === 11 && !isset($_SESSION['company_id'],$_S
 $header = file_get_contents(__DIR__ . '/../app/views/partials/admin_header.php');
 check(strpos($header,"url('admin/audit-trail.php')") < strpos($header,"url('admin/company-settings.php')"),'Bottom links ordered Audit Trail then Settings');
 check(substr_count($header,"url('admin/audit-trail.php')") === 1,'No duplicate audit navigation');
-$twoFactor = file_get_contents(__DIR__ . '/../public_html/two-factor.php');
+$twoFactor = file_get_contents(__DIR__ . '/../app/pages/two-factor.php');
 check(strpos($twoFactor,'two_factor_complete_pending($pendingUserId)') < strpos($twoFactor,'finish_login_company_context($user)'),'Company activation follows MFA');
 echo "Company login: code, password, company isolation, exemptions, pre-MFA session and sidebar checks passed.\n";

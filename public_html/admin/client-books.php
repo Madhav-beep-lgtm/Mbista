@@ -10,6 +10,11 @@ if ((string) (current_user()['role'] ?? '') === 'admin') {
 }
 accounting_module_repair_database();
 
+// Where "back to the client list" goes: the Work Portal list, or the staff
+// member's own list on the accounting site when the Work Portal is separate.
+$clientListPath = (current_site() === 'account' && site_url('work') !== site_url('account') && (string) (current_user()['role'] ?? '') === 'staff')
+    ? 'staff-books.php'
+    : 'admin/manage-clients.php';
 $clientId = (int) ($_GET['client'] ?? ($_POST['client_id'] ?? 0));
 $profileStmt = db()->prepare('SELECT * FROM client_profiles WHERE id = :id LIMIT 1');
 $profileStmt->execute(['id' => $clientId]);
@@ -17,12 +22,12 @@ $client = $profileStmt->fetch();
 $access = $client ? client_books_access_level($client) : '';
 if (!$client || $access === '') {
     flash('error', 'You do not have access to that client\'s books.');
-    redirect('admin/manage-clients.php');
+    redirect($clientListPath);
 }
 $booksCompanyId = client_profile_books_company_id($client);
 if ($booksCompanyId <= 0) {
     flash('error', 'This client is not connected to accounting yet.');
-    redirect('admin/manage-clients.php');
+    redirect($clientListPath);
 }
 
 $fyStmt = db()->prepare('SELECT * FROM fiscal_years WHERE company_id = :cid ORDER BY is_default DESC, is_active DESC, id DESC LIMIT 1');
@@ -173,7 +178,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     <a class="mbw-tab <?= $tab === 'overview' ? 'is-active' : '' ?>" href="<?= e($booksUrl('overview')) ?>"><?= icon('dashboard') ?>Overview</a>
     <a class="mbw-tab <?= $tab === 'vouchers' ? 'is-active' : '' ?>" href="<?= e($booksUrl('vouchers')) ?>"><?= icon('journal') ?>Vouchers</a>
     <a class="mbw-tab <?= $tab === 'reports' ? 'is-active' : '' ?>" href="<?= e($booksUrl('reports')) ?>"><?= icon('reports') ?>Reports</a>
-    <a class="mbw-tab" href="<?= e(url('admin/manage-clients.php')) ?>"><?= icon('chevron-right') ?>All Clients</a>
+    <a class="mbw-tab" href="<?= e(url($clientListPath)) ?>"><?= icon('chevron-right') ?>All Clients</a>
     <?php if (in_array($access, ['direct', 'approval'], true)): ?>
         <form method="post" action="<?= e(url('admin/switch-company.php')) ?>" style="margin-left:auto">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">

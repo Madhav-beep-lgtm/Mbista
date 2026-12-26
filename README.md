@@ -1,20 +1,29 @@
 # M.Bista Altiora Complete Hosting
 
-> **Three sites, one database, one login.** This repo is the **accounting**
-> site (account.mbca.com.np) and also holds the **shared core** (`app/`,
-> `database/`) that the other two load:
+> **Four sites, one database, one set of accounts, a sign-in per site.** This
+> repo is the **accounting** site (account.mbca.com.np) and also holds the
+> **shared core** (`app/`, `database/`) that the other three load:
 >
 > | Site | Repo | Address |
 > |---|---|---|
 > | Public website | [mbca-website](https://github.com/Madhav-beep-lgtm/mbca-website) | mbca.com.np |
-> | Accounting, payroll, sign-in, Platform | **Mbista** (this repo) | account.mbca.com.np |
+> | Accounting, payroll | **Mbista** (this repo) | account.mbca.com.np |
 > | Work portal: clients, tasks, tickets, HR, messages | [mbca-work](https://github.com/Madhav-beep-lgtm/mbca-work) | work.mbca.com.np |
+> | Super Admin: companies, users, staff, settings, website messages | [mbca-admin](https://github.com/Madhav-beep-lgtm/mbca-admin) | admin.mbca.com.np |
 >
-> The public pages (about, services, insights, team, contact) and the work
-> pages now live in those repos. `site_for_path()` in `app/helpers.php` says
-> which site serves a page; `url()` links there and `forward_to_owning_site()`
-> sends a page opened on the wrong site to the right one. Set `WEBSITE_URL`,
-> `ACCOUNT_URL`, `WORK_URL` and `SESSION_COOKIE_DOMAIN` in `.env`.
+> The public pages, the work pages and the platform pages live in those repos.
+> `site_for_path()` in `app/helpers.php` says which site serves a page; `url()`
+> links there and `forward_to_owning_site()` sends a page opened on the wrong
+> site to the right one.
+>
+> Each portal site has its **own sign-in and session** (cookie
+> `mbca_<site>_session`). `site_sign_in_refusal()` decides who may sign in
+> where: the admin site takes Super Admins only; the work portal refuses client
+> logins that are not work clients. The sign-in pages and the few screens every
+> site needs live in `app/pages/`; each site's `public_html` has two-line
+> doorways to them. Staff signing in here start on `staff-books.php` (their
+> client books). Set `WEBSITE_URL`, `ACCOUNT_URL`, `WORK_URL` and `ADMIN_URL`
+> in `.env`, and leave `SESSION_COOKIE_DOMAIN` **empty**.
 >
 > Parts of the text below describe the older single-site layout.
 

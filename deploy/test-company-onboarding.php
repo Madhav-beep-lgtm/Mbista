@@ -32,6 +32,6 @@ $pdo->rollBack();
 check((int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn() === 0,'Owner rolls back with company');
 $view = file_get_contents(__DIR__ . '/../app/views/partials/company_details_readonly.php');
 check(!str_contains($view,'<form') && !str_contains($view,'password'),'Details contain no edit form or password');
-$controller = file_get_contents(__DIR__ . '/../public_html/admin/company-settings.php');
+$controller = file_get_contents(__DIR__ . '/../app/pages/admin/company-settings.php');
 check(str_contains($controller,"if (!\$isFiscalSettings) deny_access('Company details are read-only.');"),'Read-only enforced on POST');
 echo "Onboarding validation, owner isolation, password hashing, rollback and read-only details passed.\n";

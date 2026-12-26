@@ -3,12 +3,12 @@ declare(strict_types=1);
 
 $root = dirname(__DIR__);
 $header = (string) file_get_contents($root . '/app/views/partials/admin_header.php');
-$clients = (string) file_get_contents($root . '/public_html/platform/clients.php');
-$companies = (string) file_get_contents($root . '/public_html/admin/companies.php');
-$platformCompanies = (string) file_get_contents($root . '/public_html/platform/companies.php');
+$clients = (string) file_get_contents(dirname($root) . '/mbca-admin/public_html/platform/clients.php');
+$companies = (string) file_get_contents(dirname($root) . '/mbca-admin/public_html/admin/companies.php');
+$platformCompanies = (string) file_get_contents(dirname($root) . '/mbca-admin/public_html/platform/companies.php');
 $helpers = (string) file_get_contents($root . '/app/helpers.php');
-$platformWork = (string) file_get_contents($root . '/public_html/platform/work.php');
-$platformInsights = (string) file_get_contents($root . '/public_html/platform/insights.php');
+$platformWork = (string) file_get_contents(dirname($root) . '/mbca-work/public_html/platform/work.php');
+$platformInsights = (string) file_get_contents(dirname($root) . '/mbca-admin/public_html/platform/insights.php');
 $failures = 0;
 
 $ok = static function (bool $condition, string $label) use (&$failures): void {

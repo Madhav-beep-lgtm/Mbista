@@ -528,7 +528,8 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             // company default. The endpoint re-validates ownership server-side.
             $headerFyOptions = $headerCompanyId > 0 && table_exists('fiscal_years') ? fiscal_years_for_company($headerCompanyId, true) : [];
             ?>
-            <?php if ($headerFyOptions !== [] && $headerFiscalYear): ?>
+            <?php // The fiscal-year switch posts to accounting: not offered where that is another sign-in. ?>
+            <?php if ($headerFyOptions !== [] && $headerFiscalYear && (current_site() !== 'work' || site_url('work') === site_url('account'))): ?>
                 <?php
                 $headerFyStatus = fiscal_year_status($headerFiscalYear);
                 $headerFyStatusTone = ['upcoming' => 'blue', 'open' => 'green', 'closed' => 'amber', 'locked' => 'red'][$headerFyStatus] ?? 'gray';
@@ -606,7 +607,8 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                     </button>
                 </form>
 
-                <?php if (!$headerIsCustomer && empty($platformShell)): ?>
+                <?php // Company switching posts to accounting: not offered on the work portal. ?>
+                <?php if (!$headerIsCustomer && empty($platformShell) && current_site() !== 'work'): ?>
                 <?php if ($headerAltioraCompany): ?>
                     <form method="post" action="<?= e(url('admin/switch-company.php')) ?>" class="topbar-icon-form">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -659,18 +661,18 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                             </div>
                             <a href="<?= e(url(!empty($platformShell) ? 'platform/profile.php' : 'admin/profile.php')) ?>"><?= icon('profile') ?><strong>My profile</strong></a>
                             <?php if (user_is_super_admin()): ?>
-                                <?php if (!defined('MBCA_SITE') || MBCA_SITE === 'account'): ?>
-                                    <a href="<?= e(url('platform/index.php')) ?>"><?= icon('companies') ?><strong>Platform</strong></a>
+                                <?php // The Super Admin moves between the sites here. Each site has its own
+                                      // sign-in, so the others open in a new tab and may ask to sign in. ?>
+                                <?php $headerCurrentSite = current_site(); ?>
+                                <?php if ($headerCurrentSite !== 'admin'): ?>
+                                    <a href="<?= e(url('platform/index.php')) ?>"<?= site_url('admin') !== site_url($headerCurrentSite) ? ' target="_blank" rel="noopener"' : '' ?>><?= icon('companies') ?><strong>Super Admin</strong></a>
                                 <?php endif; ?>
-                                <?php // One login runs all three sites: the Super Admin hops between them here.
-                                      // Shown only once the sites have their own addresses. ?>
                                 <?php if (WORK_URL !== ACCOUNT_URL): ?>
-                                    <?php $headerCurrentSite = defined('MBCA_SITE') ? MBCA_SITE : 'account'; ?>
                                     <?php if ($headerCurrentSite !== 'account'): ?>
-                                        <a href="<?= e(site_url('account', 'platform/index.php')) ?>"><?= icon('accounting') ?><strong>Accounting</strong></a>
+                                        <a href="<?= e(site_url('account', 'portal.php')) ?>" target="_blank" rel="noopener"><?= icon('accounting') ?><strong>Accounting</strong></a>
                                     <?php endif; ?>
                                     <?php if ($headerCurrentSite !== 'work'): ?>
-                                        <a href="<?= e(site_url('work', 'platform/work.php')) ?>"><?= icon('tasks') ?><strong>Work Portal</strong></a>
+                                        <a href="<?= e(site_url('work', 'platform/work.php')) ?>" target="_blank" rel="noopener"><?= icon('tasks') ?><strong>Work Portal</strong></a>
                                     <?php endif; ?>
                                     <a href="<?= e(site_url('website')) ?>" target="_blank" rel="noopener"><?= icon('home') ?><strong>Website</strong></a>
                                 <?php endif; ?>

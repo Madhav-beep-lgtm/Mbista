@@ -10,7 +10,9 @@ require_admin();
 // redirects all point at this file, and they should all keep working.
 //
 // Every other admin keeps this screen — for them it is still the only way in.
-if (user_is_super_admin()) {
+// Once the Platform has its own site (admin.mbca.com.np) the Super Admin stays
+// here and picks a company like everyone else, client companies included.
+if (user_is_super_admin() && site_url('admin') === site_url('account')) {
     redirect('platform/index.php');
 }
 
@@ -32,6 +34,11 @@ foreach ($authorizedCompanies as $authorizedCompany) {
 $canOpen = static fn (?array $company): bool => $company !== null && isset($authorizedById[(int) $company['id']]);
 
 $companies = array_values(array_filter($authorizedCompanies, static fn (array $c): bool => (int) ($c['is_client_company'] ?? 0) === 0));
+// Client companies keeping their books here. The Super Admin reaches them from
+// this list now that the Platform's company list lives on the admin site.
+$clientCompanies = user_is_super_admin()
+    ? array_values(array_filter($authorizedCompanies, static fn (array $c): bool => (int) ($c['is_client_company'] ?? 0) === 1))
+    : [];
 
 $mbistaCompany = company_by_code('MBAACA');
 $altioraCompany = company_by_code('AGHPL');
@@ -166,7 +173,41 @@ include __DIR__ . '/../app/views/partials/header.php';
             </section>
         <?php endif; ?>
 
-        <?php if (!$mbistaCompany && !$altioraCompany && empty($companies)): ?>
+        <?php if ($clientCompanies !== []): ?>
+            <section class="portal-company-section" aria-labelledby="client-workspaces-title">
+                <div class="portal-section-heading">
+                    <div>
+                        <span class="portal-section-label">Client books</span>
+                        <h2 id="client-workspaces-title">Client companies</h2>
+                    </div>
+                    <p><?= count($clientCompanies) ?> client <?= count($clientCompanies) === 1 ? 'company keeps' : 'companies keep' ?> their books here.</p>
+                </div>
+                <div class="portal-company-grid">
+                    <?php foreach ($clientCompanies as $company): ?>
+                        <form method="post" class="card portal-company-card">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="company_id" value="<?= e((int) $company['id']) ?>">
+                            <div class="portal-card-topline">
+                                <span class="portal-icon-shell portal-icon-shell-neutral" aria-hidden="true"><?= icon('companies') ?></span>
+                                <span class="portal-type-pill">Client</span>
+                            </div>
+                            <div class="portal-card-content">
+                                <p class="portal-company-code"><?= e((string) $company['code']) ?></p>
+                                <h3><?= e((string) $company['name']) ?></h3>
+                            </div>
+                            <div class="portal-card-footer">
+                                <button type="submit" class="button portal-company-action portal-company-action-secondary">
+                                    <span>Open books</span>
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                                </button>
+                            </div>
+                        </form>
+                    <?php endforeach; ?>
+                </div>
+            </section>
+        <?php endif; ?>
+
+        <?php if (!$mbistaCompany && !$altioraCompany && empty($companies) && $clientCompanies === []): ?>
             <div class="portal-empty-state">
                 <span class="portal-icon-shell portal-icon-shell-neutral" aria-hidden="true"><?= icon('companies') ?></span>
                 <h2>No organizations assigned yet</h2>

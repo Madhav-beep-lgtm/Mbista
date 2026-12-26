@@ -62,21 +62,24 @@ define('APP_ENV', env('APP_ENV', 'production'));
 define('APP_URL', rtrim(env('APP_URL', ''), '/'));
 
 /**
- * The three sites that share this core and this database:
+ * The sites that share this core and this database:
  *   WEBSITE_URL  the public website          (mbca.com.np)
- *   ACCOUNT_URL  accounting, payroll, login  (account.mbca.com.np)
+ *   ACCOUNT_URL  accounting and payroll      (account.mbca.com.np)
  *   WORK_URL     tasks, tickets, attendance  (work.mbca.com.np)
+ *   ADMIN_URL    the Super Admin's platform  (admin.mbca.com.np)
  * Each falls back to APP_URL, so an installation that sets none of them keeps
  * working as the single site it always was.
  */
 define('WEBSITE_URL', rtrim(env('WEBSITE_URL', APP_URL) ?? '', '/'));
 define('ACCOUNT_URL', rtrim(env('ACCOUNT_URL', APP_URL) ?? '', '/'));
 define('WORK_URL', rtrim(env('WORK_URL', APP_URL) ?? '', '/'));
+define('ADMIN_URL', rtrim(env('ADMIN_URL', ACCOUNT_URL) ?? '', '/'));
 
 /**
- * Cookie domain for the login session, e.g. ".mbca.com.np" so one sign-in is
- * shared by account.mbca.com.np and work.mbca.com.np. Empty keeps the cookie
- * on the exact host that set it, which is the old behaviour.
+ * Cookie domain for the login session. Leave it EMPTY: each site keeps its own
+ * sign-in, on its own host, under its own cookie name (see helpers.php). A
+ * domain such as ".mbca.com.np" only makes browsers send every site's cookie
+ * to every subdomain; the sessions stay separate either way.
  */
 define('SESSION_COOKIE_DOMAIN', (string) env('SESSION_COOKIE_DOMAIN', ''));
 

@@ -148,7 +148,7 @@ ok(password_reset_user_by_token($realToken) !== null, 'While the real one still 
 echo "\n6. What the page tells a stranger\n";
 // Answering "no such account" turns the form into a way of testing whether an
 // address is a customer of yours. The page must say the same thing either way.
-$src = (string) file_get_contents(dirname(__DIR__) . '/public_html/forgot-password.php');
+$src = (string) file_get_contents(dirname(__DIR__) . '/app/pages/forgot-password.php');
 ok(substr_count($src, 'request_password_reset') === 1, 'The page asks for a reset in exactly one place');
 $revealing = preg_match('~(no account|not found|does not exist|no such user|unknown email)~i', $src) === 1;
 ok(!$revealing, 'And never says whether the address is one of yours');
