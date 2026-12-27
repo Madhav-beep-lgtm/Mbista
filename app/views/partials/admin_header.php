@@ -379,6 +379,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             <a class="<?= in_array($headerScript,['clients.php','company-management.php'],true) ? 'is-active' : '' ?>" href="<?= e(url('platform/company-management.php')) ?>"><?= icon('companies') ?>Company Management</a>
             <a class="<?= $headerScript === 'staff.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/staff.php')) ?>"><?= icon('users') ?>Staff</a>
             <a class="<?= $headerScript === 'work.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/work.php')) ?>"><?= icon('tasks') ?>Work Portal</a>
+            <a class="<?= $headerScript === 'website-content.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/website-content.php')) ?>"><?= icon('documents') ?>Website Content</a>
             <a class="<?= $headerScript === 'insights.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/insights.php')) ?>"><?= icon('insights') ?>Website Insights</a>
             <?php $headerNewWebsiteMessages = table_exists('contacts') ? (int) db()->query("SELECT COUNT(*) FROM contacts WHERE status = 'new'")->fetchColumn() : 0; ?>
             <a class="<?= $headerScript === 'website-messages.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/website-messages.php')) ?>"><?= icon('messages') ?>Website Messages<?php if ($headerNewWebsiteMessages > 0): ?> <span class="mbw-pill tone-blue"><?= $headerNewWebsiteMessages ?></span><?php endif; ?></a>
