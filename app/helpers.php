@@ -732,7 +732,7 @@ function icon(string $name): string
         'paths' => ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20'],
     ];
 
-    $svg = '<svg class="ui-icon" aria-hidden="true" viewBox="' . e($icon['viewBox']) . '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">';
+    $svg = '<svg class="ui-icon" data-icon="' . e($name) . '" aria-hidden="true" viewBox="' . e($icon['viewBox']) . '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">';
     foreach ($icon['paths'] as $path) {
         $svg .= '<path d="' . e($path) . '"></path>';
     }

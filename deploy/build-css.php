@@ -23,6 +23,7 @@ $commonSources = [
     'components.css',
     'layout.css',
     'themes.css',
+    'depth.css',
     'print.css',
 ];
 
