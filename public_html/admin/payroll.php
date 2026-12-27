@@ -503,36 +503,282 @@ $kpi = [
 $statusFlow = ['draft' => 1, 'calculated' => 2, 'approved' => 3, 'posted' => 4, 'paid' => 5];
 $runStage = $statusFlow[(string) ($run['status'] ?? 'draft')] ?? 0;
 
+// ---------------------------------------------------------------------------
+// View. Laid out as one flow, top to bottom: pick a run, see where it stands
+// and the one next step, read the totals as a sum, work the sheet, then check
+// the journal, the tax working and the components in tabs underneath.
+// Every action posts the same form fields the handlers above have always read.
+// ---------------------------------------------------------------------------
+$fmt = static fn (float $amount): string => number_format($amount, 2);
+$csrf = csrf_token();
+$runStatus = $run ? (string) $run['status'] : '';
+$runIdView = $run ? (int) $run['id'] : 0;
+$runMonth = $run ? payroll_bs_month_name((int) $run['period_no']) : '';
+$runLabel = $run ? trim((string) $run['period_label']) : '';
+$runName = $runMonth . (($runLabel !== '' && $runLabel !== $runMonth) ? ' (' . $runLabel . ')' : '');
+$isEditable = in_array($runStatus, ['draft', 'calculated'], true);
+$canDelete = (string) ($currentUser['role'] ?? '') === 'admin' && in_array($runStatus, ['draft', 'calculated', 'cancelled'], true);
+$hasErrors = $validation['errors'] !== [];
+$accrualMissing = in_array($runStatus, ['approved', 'posted', 'paid'], true) && !(int) ($run['accrual_voucher_id'] ?? 0);
+
+// Journal totals, worked out once so the status message and the journal tab
+// can never disagree about whether it balances.
+$journalDr = 0.0;
+$journalCr = 0.0;
+foreach ($journalPreview as $entry) {
+    if ($entry['entry_type'] === 'debit') { $journalDr += (float) $entry['amount']; } else { $journalCr += (float) $entry['amount']; }
+}
+$journalDr = round($journalDr, 2);
+$journalCr = round($journalCr, 2);
+$journalOut = round($journalDr - $journalCr, 2);
+
+// Deductions that have no ledger of their own stay inside Salary payable until
+// they are settled - the engine does that on purpose (unpaid leave never gets
+// here at all: it lowers the pay itself). Named here so nobody mistakes the
+// larger Salary payable figure for a mistake.
+$heldInPayable = [];
+if ($run) {
+    $heldDays = payroll_run_line_days($runIdView);
+    foreach ($runComponentsByEmployee as $heldEmployeeId => $heldRows) {
+        [$heldWorked, $heldPeriod] = $heldDays[(int) $heldEmployeeId] ?? [null, null];
+        foreach ($heldRows as $heldRow) {
+            if (payroll_row_behaviour($heldRow) !== 'deduction_liability'
+                || (int) ($heldRow['include_in_net'] ?? 1) !== 1
+                || (int) ($heldRow['credit_ledger_id'] ?? 0) > 0
+                || (string) $heldRow['category'] === 'tax') {
+                continue;
+            }
+            $heldAmount = payroll_component_effective_amount($heldRow, $heldWorked, $heldPeriod);
+            if ($heldAmount > 0.004) {
+                $heldName = (string) $heldRow['component_name'];
+                $heldInPayable[$heldName] = round(($heldInPayable[$heldName] ?? 0.0) + $heldAmount, 2);
+            }
+        }
+    }
+    $heldManual = 0.0;
+    foreach (payroll_run_lines($runIdView) as $heldLine) {
+        $heldManual += (float) ($heldLine['adj_deduction'] ?? 0);
+    }
+    if ($heldManual > 0.004) {
+        $heldInPayable['Extra deductions (Adjust)'] = round($heldManual, 2);
+    }
+}
+$heldText = implode(', ', array_map(
+    static fn (string $name, float $amount): string => $name . ' ' . number_format($amount, 2),
+    array_keys($heldInPayable),
+    array_values($heldInPayable)
+));
+
+// The sum, as the stored run totals give it. Anything paid on top of gross
+// (a reimbursement kept outside it) shows as its own term, so the line always
+// adds up to the net it claims.
+$sumOther = round($kpi['net'] - ($kpi['gross'] - $kpi['deductions'] - $kpi['tax']), 2);
+
 $pageTitle = 'Payroll Processing';
-$pageSubtitle = 'Monthly payroll runs: calculate, review, approve with automatic voucher posting, and pay.';
+$pageSubtitle = 'Calculate, check, approve and pay the monthly salary run.';
 $pageHero = ['icon' => 'wallet'];
 $bodyClass = 'admin-layout accounting-module-page payroll-page';
 include __DIR__ . '/../../app/views/partials/admin_header.php';
 ?>
+<style>
+/* Payroll processing. Scoped to .prx-* so nothing leaks to other pages; the
+   buttons and fields keep the app's shared 3D look. */
+.prx-links { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-4); }
+.prx-links nav { display: flex; gap: var(--space-1); flex-wrap: wrap; flex: 1; min-width: 0; }
+.prx-links nav a { padding: 8px 12px; border-radius: var(--radius-control); color: var(--color-text-muted); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.prx-links nav a:hover { background: var(--color-surface-muted); color: var(--color-text); }
+.prx-links nav a[aria-current] { background: var(--color-surface); color: var(--color-primary); box-shadow: inset 0 1px 0 var(--color-surface), 0 2px 0 var(--color-border), 0 6px 12px -8px rgba(15, 40, 60, .35); }
+.prx-run { padding: 0; overflow: visible; }
+.prx-pick { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3) var(--space-4); padding: var(--space-4) var(--space-5); }
+.prx-pick > form { display: contents; }
+.prx-pick label { display: grid; gap: 6px; font-weight: 600; font-size: var(--font-size-sm); }
+.prx-pick select { min-width: 220px; }
+.prx-count { display: grid; gap: 2px; padding-bottom: 6px; font-size: var(--font-size-sm); }
+.prx-count span { color: var(--color-text-muted); }
+.prx-count b { font-size: 18px; }
+.prx-menu { position: relative; margin-left: auto; }
+.prx-menu > summary { list-style: none; }
+.prx-menu > summary::-webkit-details-marker { display: none; }
+.prx-menu-list { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; display: grid; width: 270px; padding: 6px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-panel); box-shadow: var(--shadow-menu); }
+.prx-menu-list form { margin: 0; }
+.prx-menu-list .prx-menu-item { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 40px; padding: 8px 12px; border: 0; border-radius: var(--radius-control); background: none; box-shadow: none; color: var(--color-text); font: inherit; font-weight: 500; text-align: left; text-decoration: none; cursor: pointer; transform: none; }
+.prx-menu-list .prx-menu-item:hover { background: var(--color-surface-muted); }
+.prx-menu-list .prx-menu-item.is-danger { color: var(--color-danger); }
+.prx-menu-list .prx-menu-item .ui-icon { width: 16px; height: 16px; }
+.prx-flow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-6); padding: var(--space-4) var(--space-5); border-top: 1px solid var(--color-border); background: linear-gradient(180deg, var(--color-surface-muted), var(--color-surface)); border-radius: 0 0 var(--radius-panel) var(--radius-panel); }
+.prx-steps { list-style: none; display: flex; flex: 1 1 520px; max-width: 760px; margin: 0; padding: 0; counter-reset: prx; }
+.prx-steps li { flex: 1; display: flex; align-items: center; gap: 9px; color: var(--color-text-muted); font-size: var(--font-size-sm); font-weight: 600; counter-increment: prx; }
+.prx-steps li:last-child { flex: none; }
+.prx-steps li::before { content: counter(prx); display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 8px; background: linear-gradient(180deg, var(--color-surface), var(--color-surface-muted)); box-shadow: inset 0 1px 0 var(--color-surface), 0 2px 0 var(--color-border), 0 4px 8px -5px rgba(15, 40, 60, .35); color: var(--color-text-muted); font-weight: 750; font-size: 13px; }
+.prx-steps li:not(:last-child)::after { content: ""; flex: 1; min-width: 12px; height: 3px; margin-right: 10px; border-radius: 3px; background: var(--color-border); }
+.prx-steps li.is-done { color: var(--color-text); }
+.prx-steps li.is-done::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"), linear-gradient(180deg, color-mix(in srgb, var(--color-success) 72%, white), var(--color-success)); background-size: 16px 16px, 100% 100%; background-position: center; background-repeat: no-repeat; }
+.prx-steps li.is-done:not(:last-child)::after { background: var(--color-success); }
+.prx-steps li.is-now { color: var(--color-text); }
+.prx-steps li.is-now::before { background: linear-gradient(180deg, color-mix(in srgb, var(--color-primary) 72%, white), var(--color-primary)); color: white; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 2px 0 color-mix(in srgb, var(--color-primary) 60%, black), 0 0 0 4px var(--color-primary-soft); }
+.prx-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-left: auto; }
+.prx-act form { margin: 0; }
+.prx-act button[aria-disabled="true"] { opacity: .55; cursor: not-allowed; filter: grayscale(.4); }
+.prx-done { display: inline-flex; align-items: center; gap: 8px; color: var(--color-success); font-weight: 700; }
+.prx-alert { display: flex; align-items: flex-start; gap: var(--space-3); margin-top: var(--space-4); padding: var(--space-4) var(--space-5); border: 1px solid; border-radius: var(--radius-panel); }
+.prx-alert > div { flex: 1; min-width: 0; }
+.prx-alert h2 { margin: 0 0 2px; font-size: 16px; }
+.prx-alert p, .prx-alert ul { margin: 0; }
+.prx-alert ul { padding-left: 18px; }
+.prx-alert form { margin: var(--space-3) 0 0; }
+.prx-alert-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; color: white; }
+.prx-alert-icon .ui-icon { width: 18px; height: 18px; stroke: white; }
+.prx-alert.is-ok { background: var(--color-success-soft); border-color: color-mix(in srgb, var(--color-success) 35%, transparent); }
+.prx-alert.is-ok h2 { color: var(--color-success); }
+.prx-alert.is-ok .prx-alert-icon { background: linear-gradient(180deg, color-mix(in srgb, var(--color-success) 72%, white), var(--color-success)); box-shadow: 0 2px 0 color-mix(in srgb, var(--color-success) 60%, black); }
+.prx-alert.is-warn { background: var(--color-warning-soft); border-color: color-mix(in srgb, var(--color-warning) 40%, transparent); }
+.prx-alert.is-warn h2 { color: color-mix(in srgb, var(--color-warning) 70%, black); }
+.prx-alert.is-warn .prx-alert-icon { background: linear-gradient(180deg, color-mix(in srgb, var(--color-warning) 72%, white), var(--color-warning)); box-shadow: 0 2px 0 color-mix(in srgb, var(--color-warning) 60%, black); }
+.prx-alert.is-bad { background: var(--color-danger-soft); border-color: color-mix(in srgb, var(--color-danger) 35%, transparent); }
+.prx-alert.is-bad h2 { color: var(--color-danger); }
+.prx-alert.is-bad .prx-alert-icon { background: linear-gradient(180deg, color-mix(in srgb, var(--color-danger) 72%, white), var(--color-danger)); box-shadow: 0 2px 0 color-mix(in srgb, var(--color-danger) 60%, black); }
+.prx-alert.is-info { background: var(--color-info-soft); border-color: color-mix(in srgb, var(--color-info) 30%, transparent); }
+.prx-alert.is-info h2 { color: var(--color-info); }
+.prx-alert.is-info .prx-alert-icon { background: linear-gradient(180deg, color-mix(in srgb, var(--color-info) 72%, white), var(--color-info)); box-shadow: 0 2px 0 color-mix(in srgb, var(--color-info) 60%, black); }
+.prx-review { margin-top: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-panel); background: var(--color-surface); }
+.prx-review > summary { padding: var(--space-3) var(--space-4); cursor: pointer; font-weight: 600; color: color-mix(in srgb, var(--color-warning) 70%, black); }
+.prx-review ul { margin: 0; padding: 0 var(--space-5) var(--space-4) calc(var(--space-5) + 14px); color: var(--color-text-muted); }
+.prx-sum { margin-top: var(--space-5); padding: var(--space-5); }
+.prx-sum dl { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--space-3) var(--space-4); margin: 0; }
+.prx-sum dl > div { position: relative; }
+.prx-sum dt { color: var(--color-text-muted); font-size: var(--font-size-sm); font-weight: 600; }
+.prx-sum dd { margin: 0; font-size: clamp(20px, 2.2vw, 30px); font-weight: 700; letter-spacing: -.02em; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.prx-sum .prx-op { padding-left: clamp(26px, 3.4vw, 54px); }
+.prx-sum .prx-op::before { content: attr(data-op); position: absolute; left: 0; bottom: 0; font-size: clamp(20px, 2.2vw, 30px); line-height: 1.25; color: var(--color-text-muted); font-weight: 400; }
+.prx-sum .prx-net dd { color: var(--color-primary); }
+.prx-sum .prx-net { padding: 6px 14px 6px clamp(26px, 3.4vw, 54px); border-radius: 12px; background: var(--color-primary-soft); }
+.prx-sum .prx-net::before { left: 6px; bottom: 6px; }
+.prx-sum-foot { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin: var(--space-4) 0 0; padding-top: var(--space-3); border-top: 1px solid var(--color-border); color: var(--color-text-muted); }
+.prx-sum-foot b { color: var(--color-text); }
+.prx-held { display: flex; gap: 8px; align-items: flex-start; margin: var(--space-2) 0 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
+.prx-held .ui-icon { width: 16px; height: 16px; flex: none; margin-top: 2px; }
+.prx-panel { margin-top: var(--space-5); padding: 0; overflow: hidden; }
+.prx-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-5); }
+.prx-panel-head h2 { margin: 0; font-size: 18px; }
+.prx-panel-head p { margin: 2px 0 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
+.prx-switch { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.prx-scroll { overflow-x: auto; }
+.prx-sheet .pr-table { width: 100%; }
+.prx-sheet .pr-table th, .prx-sheet .pr-table td { white-space: nowrap; }
+.prx-sheet .pr-table th:first-child, .prx-sheet .pr-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-surface); box-shadow: 1px 0 0 var(--color-border); }
+.prx-sheet .pr-table thead th:first-child { background: var(--color-surface-muted); }
+.prx-sheet .pr-table .yr { display: none; }
+.prx-sheet.is-wide .pr-table .yr { display: table-cell; background: color-mix(in srgb, var(--color-info-soft) 55%, var(--color-surface)); }
+.prx-sheet .pr-line { cursor: pointer; }
+.prx-sheet .pr-line:hover td { background: color-mix(in srgb, var(--color-primary-soft) 40%, var(--color-surface)); }
+.prx-sheet .pr-line.is-selected td { background: var(--color-primary-soft); }
+.prx-sheet .pr-line-warning td:first-child { box-shadow: inset 3px 0 0 var(--color-warning), 1px 0 0 var(--color-border); }
+.prx-sheet .pr-line-error td:first-child { box-shadow: inset 3px 0 0 var(--color-danger), 1px 0 0 var(--color-border); }
+.prx-days { display: inline-flex; align-items: center; gap: 6px; }
+.prx-sheet input[type=number] { flex: 0 0 76px; width: 76px; min-width: 76px; min-height: 36px; text-align: right; }
+.prx-emp { display: grid; gap: 1px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; transform: none; min-height: 0; }
+.prx-emp b { color: var(--color-primary); font-weight: 700; }
+.prx-emp:hover b { text-decoration: underline; }
+.prx-emp small, .prx-muted { color: var(--color-text-muted); font-size: 12.5px; }
+.prx-sheet-note { margin: 0; padding: var(--space-3) var(--space-5) var(--space-4); color: var(--color-text-muted); font-size: 12.5px; }
+.pr-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.pr-actions .button, .pr-actions summary.button { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+.pr-adjust { position: relative; display: inline-block; }
+.pr-adjust > summary { list-style: none; cursor: pointer; }
+.pr-adjust > summary::-webkit-details-marker { display: none; }
+.pr-adjust-form { position: absolute; right: 0; z-index: 40; margin-top: 6px; width: 260px; display: grid; gap: 10px; padding: 14px; text-align: left; background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-border); border-radius: var(--radius-panel); box-shadow: var(--shadow-menu); white-space: normal; }
+.pr-adjust-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+.pr-adjust-form textarea { width: 100%; min-height: 64px; font: inherit; resize: vertical; }
+.pr-adjust-form small { color: var(--color-text-muted); font-weight: 400; font-size: 12px; }
+.pr-comp-row { display: grid; gap: 6px; padding: 0 0 10px; margin: 0; border-bottom: 1px dashed var(--color-border); }
+.pr-comp-row .pr-comp-name { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; }
+.pr-comp-row .pr-comp-fields { display: flex; gap: 6px; align-items: center; }
+.pr-comp-row .pr-comp-fields input[type=number] { max-width: 110px; }
+.pr-comp-row .pr-comp-fields input[type=text], .pr-comp-row .pr-comp-fields select { flex: 1; min-width: 0; }
+.pr-total td { background: var(--color-surface-muted); border-top: 2px solid var(--color-text); }
+.pr-total td small { display: block; font-weight: 400; color: var(--color-text-muted); }
+.prx-tabs { display: flex; gap: var(--space-1); padding: var(--space-2) var(--space-4) 0; border-bottom: 1px solid var(--color-border); overflow-x: auto; }
+.prx-tabs button[role=tab] { min-height: 44px; padding: 10px 14px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; box-shadow: none; color: var(--color-text-muted); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; transform: none; }
+.prx-tabs button[role=tab]:hover { color: var(--color-text); }
+.prx-tabs button[role=tab][aria-selected="true"] { color: var(--color-primary); border-bottom-color: var(--color-primary); }
+.prx-tabpanel { padding: var(--space-4) var(--space-5) var(--space-5); }
+.prx-tabpanel-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
+.prx-tabpanel-tools h3 { margin: 0; font-size: 16px; }
+.prx-tabpanel-tools form { margin: 0; }
+.prx-journal { width: 100%; }
+.prx-journal td:nth-child(2) { color: var(--color-text-muted); white-space: normal; }
+.prx-journal tr.is-credit td:first-child { padding-left: 36px; }
+.prx-journal tfoot td { font-weight: 700; border-top: 2px solid var(--color-text); }
+.prx-journal-bad td { color: var(--color-danger); font-weight: 600; background: var(--color-danger-soft); }
+.prx-empty { margin: 0; padding: var(--space-5); border: 1px dashed var(--color-border); border-radius: var(--radius-panel); color: var(--color-text-muted); text-align: center; }
+.prx-calc { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--space-5); }
+.prx-calc-side h3 { margin: 0; font-size: 16px; }
+.prx-calc-side p { margin: 4px 0 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
+.pr-ins-name { font-size: 16px; font-weight: 700; margin-bottom: var(--space-2); }
+.pr-ins-sub { margin: var(--space-3) 0 4px; padding-bottom: 4px; border-bottom: 1px solid var(--color-border); color: var(--color-text-muted); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.pr-ins-row { display: flex; justify-content: space-between; gap: var(--space-3); padding: 5px 0; border-bottom: 1px dashed color-mix(in srgb, var(--color-border) 70%, transparent); font-size: 13.5px; }
+.pr-ins-row b { font-variant-numeric: tabular-nums; }
+.pr-ins-note { color: var(--color-text-muted); font-size: 12.5px; }
+.prx-dlg { width: min(560px, calc(100vw - 32px)); padding: 0; }
+.prx-dlg::backdrop { background: rgba(12, 30, 48, .55); }
+.prx-dlg > form, .prx-dlg > .prx-dlg-body { display: grid; gap: var(--space-3); padding: var(--space-5); }
+.prx-dlg h2 { margin: 0; font-size: 19px; }
+.prx-dlg p { margin: 0; color: var(--color-text-muted); }
+.prx-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.prx-grid label { display: grid; gap: 6px; font-weight: 600; font-size: var(--font-size-sm); }
+.prx-grid label i { font-style: normal; font-weight: 400; color: var(--color-text-muted); }
+.prx-grid .prx-wide { grid-column: 1 / -1; }
+.prx-pickemp { max-height: 220px; overflow: auto; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); }
+.prx-pickemp label { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-weight: 500; }
+.prx-facts { display: grid; margin: 0; }
+.prx-facts > div { display: flex; justify-content: space-between; padding: 9px 0; border-top: 1px solid var(--color-border); }
+.prx-facts dt { color: var(--color-text-muted); }
+.prx-facts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.prx-dlg-foot { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
+.prx-pop-slot > .pr-adjust-form { position: static; width: auto; margin: 0; padding: 0; border: 0; box-shadow: none; max-height: none !important; }
+.prx-run, .prx-sum, .prx-panel, .prx-links, .prx-alert, .prx-review { min-width: 0; max-width: 100%; box-sizing: border-box; }
+@media (max-width: 900px) {
+    .prx-steps { flex: 1 1 100%; min-width: 0; }
+    .prx-steps li { min-width: 0; }
+    .prx-pick select { min-width: 0; width: 100%; }
+    .prx-pick label { flex: 1 1 100%; }
+    .prx-calc { grid-template-columns: 1fr; }
+    .prx-steps li b { display: none; }
+    .prx-steps li.is-now b { display: inline; }
+    .prx-act { margin-left: 0; width: 100%; }
+    .prx-grid { grid-template-columns: 1fr; }
+    .prx-sum dl { display: grid; grid-template-columns: 1fr; }
+    .prx-sum dl > div { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0 6px 26px !important; border-top: 1px solid var(--color-border); }
+    .prx-sum .prx-op::before { bottom: auto; top: 6px; }
+    .prx-menu { margin-left: 0; }
+}
+</style>
 
 <?php if (!$taxVersion): ?>
     <div class="notice error">No published income tax configuration for <?= e($fiscalYear['label'] ?? 'this fiscal year') ?>.
         <a href="<?= e(url('admin/payroll-settings.php#tax')) ?>">Set the tax slabs in Payroll Settings</a> before calculating payroll.</div>
 <?php endif; ?>
 
-<section class="mbw-card" aria-label="Payroll run selection">
-    <div class="mbw-card-head">
-        <h2>Payroll Run</h2>
-        <div class="mbw-card-tools">
-            <a class="mbw-view-all" href="<?= e(url('admin/payroll-employees.php')) ?>">Employees &#8594;</a>
-            <a class="mbw-view-all" href="<?= e(url('admin/payroll-overtime.php' . ($run ? '?run=' . (int) $run['id'] : ''))) ?>">Overtime Review &#8594;</a>
-            <a class="mbw-view-all" href="<?= e(url('admin/payroll-service-charge.php' . ($run ? '?run=' . (int) $run['id'] : ''))) ?>">Service Charge &#8594;</a>
-            <a class="mbw-view-all" href="<?= e(url('admin/payroll-settings.php')) ?>">Settings &#8594;</a>
-            <a class="mbw-view-all" href="<?= e(url('admin/reports-center.php?report=salary-sheet' . ($run ? '&payroll_run=' . (int) $run['id'] : ''))) ?>">Salary Sheet report &#8594;</a>
-        </div>
-    </div>
-    <div class="pr-runbar">
-        <form method="get" class="pr-runpick">
+<div class="prx-links">
+    <nav aria-label="Payroll pages">
+        <a href="<?= e(url('admin/payroll.php')) ?>" aria-current="page">Payroll run</a>
+        <a href="<?= e(url('admin/payroll-employees.php')) ?>">Employees</a>
+        <a href="<?= e(url('admin/payroll-overtime.php' . ($run ? '?run=' . $runIdView : ''))) ?>">Overtime review</a>
+        <a href="<?= e(url('admin/payroll-service-charge.php' . ($run ? '?run=' . $runIdView : ''))) ?>">Service charge</a>
+        <a href="<?= e(url('admin/reports-center.php?report=salary-sheet' . ($run ? '&payroll_run=' . $runIdView : ''))) ?>">Salary sheet</a>
+        <a href="<?= e(url('admin/payroll-settings.php')) ?>">Settings</a>
+    </nav>
+    <button type="button" data-open="prx-new"><?= icon('plus') ?>New run</button>
+</div>
+
+<section class="mbw-card prx-run" aria-label="Selected payroll run">
+    <div class="prx-pick">
+        <form method="get">
             <label>Run
                 <select name="run" onchange="this.form.submit()">
                     <?php if ($runs === []): ?><option value="">No runs yet</option><?php endif; ?>
                     <?php foreach ($runs as $runOption): ?>
-                        <option value="<?= e((int) $runOption['id']) ?>" <?= $run && (int) $runOption['id'] === (int) $run['id'] ? 'selected' : '' ?>>
+                        <option value="<?= e((int) $runOption['id']) ?>" <?= $run && (int) $runOption['id'] === $runIdView ? 'selected' : '' ?>>
                             <?= e(payroll_bs_month_name((int) $runOption['period_no']) . ' — ' . str_replace('_', ' ', ucfirst((string) $runOption['status'])) . ' (' . $runOption['fy_label'] . ')') ?>
                         </option>
                     <?php endforeach; ?>
@@ -549,204 +795,204 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 </label>
             <?php endif; ?>
         </form>
-        <form method="post" class="pr-newrun">
-            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-            <input type="hidden" name="action" value="create_run">
-            <label>Period month<select name="period_no"><?php for ($m = 1; $m <= 12; $m++): ?><option value="<?= $m ?>"><?= e(payroll_bs_month_name($m)) ?></option><?php endfor; ?></select></label>
-            <label>Label <span class="pr-hint">(optional)</span><input type="text" name="period_label" placeholder="defaults to month name" maxlength="60"></label>
-            <label>Pay date<input type="date" name="pay_date" value="<?= e(date('Y-m-d')) ?>"></label>
-            <label>Voucher date <span class="pr-hint">(optional)</span><input type="date" name="voucher_date" title="Accounting date for the payroll postings. Leave blank to use the pay date."></label>
-            <details class="pr-adjust">
-                <summary class="button secondary" style="min-height:38px;display:inline-flex;align-items:center">Employees: all</summary>
-                <div class="pr-adjust-form" style="width:280px;max-height:280px;overflow:auto">
-                    
-                    <?php foreach ($rosterForRun as $rosterEmp): ?>
-                        <label style="display:flex;gap:8px;align-items:center;font-weight:500">
-                            <input type="checkbox" name="employee_ids[]" value="<?= (int) $rosterEmp['id'] ?>" onchange="var d=this.closest('details'),n=d.querySelectorAll('input:checked').length;d.querySelector('summary').textContent='Employees: '+(n===0?'all':n+' selected');">
-                            <?= e($rosterEmp['employee_code'] . ' — ' . ($rosterEmp['person_name'] ?? $rosterEmp['name'] ?? '')) ?>
-                        </label>
-                    <?php endforeach; ?>
+        <?php if ($run): ?>
+            <div class="prx-count"><span>Employees</span><b><?= (int) $kpi['employees'] ?></b></div>
+            <?php $wsScope = payroll_run_scope_ids($run); ?>
+            <?php if ($wsScope !== []): ?><span class="mbw-pill tone-blue" title="This run pays only the selected employees"><?= count($wsScope) ?> selected employee<?= count($wsScope) === 1 ? '' : 's' ?></span><?php endif; ?>
+            <details class="prx-menu">
+                <summary class="button secondary">More actions <?= icon('chevron') ?></summary>
+                <div class="prx-menu-list">
+                    <?php if ($isEditable): ?>
+                        <form method="post">
+                            <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+                            <input type="hidden" name="action" value="sync_overtime">
+                            <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+                            <button type="submit" class="prx-menu-item" title="Scan attendance for Sunday-Saturday weeks over the threshold"><?= icon('reconcile') ?>Scan attendance for overtime</button>
+                        </form>
+                    <?php endif; ?>
+                    <a class="prx-menu-item" href="<?= e(url('admin/reports-center.php?report=salary-sheet&payroll_run=' . $runIdView)) ?>"><?= icon('reports') ?>Open salary sheet report</a>
+                    <?php if ($isEditable): ?>
+                        <button type="button" class="prx-menu-item" data-open="prx-cancel"><?= icon('close') ?>Cancel run</button>
+                    <?php endif; ?>
+                    <?php if ($canDelete): ?>
+                        <button type="button" class="prx-menu-item is-danger" data-open="prx-delete"><?= icon('trash') ?>Delete sheet</button>
+                    <?php endif; ?>
                 </div>
             </details>
-            <button type="submit"><?= icon('plus') ?>New Run + Calculate</button>
-        </form>
+        <?php endif; ?>
     </div>
     <?php if ($run): ?>
-        <div class="pr-flow" aria-label="Approval timeline">
-            <?php foreach (['Draft', 'Calculated', 'Approved', 'Posted', 'Paid'] as $stageIndex => $stageLabel): ?>
-                <span class="pr-flow-step<?= $runStage >= $stageIndex + 1 ? ' is-done' : '' ?><?= $runStage === $stageIndex + 1 ? ' is-current' : '' ?>">
-                    <b><?= $stageIndex + 1 ?></b><?= e($stageLabel) ?>
-                </span>
-            <?php endforeach; ?>
-            <?php if ((string) $run['status'] === 'cancelled'): ?><span class="mbw-pill tone-red">Cancelled</span><?php endif; ?>
+        <div class="prx-flow">
+            <ol class="prx-steps" aria-label="Approval steps">
+                <?php foreach (['Draft', 'Calculated', 'Approved', 'Posted', 'Paid'] as $stageIndex => $stageLabel): ?>
+                    <?php
+                    $stepNo = $stageIndex + 1;
+                    $stepDone = $runStatus !== 'cancelled' && ($stepNo < $runStage || $runStatus === 'paid');
+                    $stepNow = $runStatus !== 'cancelled' && !$stepDone && $stepNo === $runStage;
+                    ?>
+                    <li class="<?= $stepDone ? 'is-done' : '' ?><?= $stepNow ? 'is-now' : '' ?>"<?= $stepNow ? ' aria-current="step"' : '' ?>><b><?= e($stageLabel) ?></b></li>
+                <?php endforeach; ?>
+            </ol>
+            <div class="prx-act">
+                <?php if ($isEditable): ?>
+                    <form method="post">
+                        <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+                        <input type="hidden" name="action" value="recalculate">
+                        <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+                        <button type="submit" class="button secondary"><?= icon('reconcile') ?>Recalculate</button>
+                    </form>
+                    <?php if ($hasErrors): ?>
+                        <button type="button" aria-disabled="true" title="Fix the issues below first"><?= icon('badge-check') ?>Approve and post</button>
+                    <?php else: ?>
+                        <button type="button" data-open="prx-approve"><?= icon('badge-check') ?>Approve and post</button>
+                    <?php endif; ?>
+                <?php elseif (in_array($runStatus, ['approved', 'posted'], true)): ?>
+                    <?php include __DIR__ . '/../../app/views/partials/_payroll_reopen.php'; ?>
+                    <button type="button" data-open="prx-pay"><?= icon('bank') ?>Record payment</button>
+                <?php elseif ($runStatus === 'paid'): ?>
+                    <?php include __DIR__ . '/../../app/views/partials/_payroll_reopen.php'; ?>
+                    <span class="prx-done"><?= icon('badge-check') ?>Salaries paid<?= $run['paid_at'] ? ' ' . e(date('d M Y', strtotime((string) $run['paid_at']))) : '' ?></span>
+                <?php elseif ($runStatus === 'cancelled'): ?>
+                    <span class="mbw-pill tone-red">Cancelled</span>
+                <?php endif; ?>
+            </div>
         </div>
     <?php endif; ?>
 </section>
 
-<?php if ($run): ?>
-<section class="mbw-kpi-grid pr-kpis" aria-label="Payroll totals">
-    <?php
-    $money = static fn (float $amount): string => rtrim($sym) . ' ' . number_format($amount, 2);
-    foreach ([
-        // The symbol is spaced off the amount. It reads better, and it is the
-        // one place a long figure can break if a card is ever narrow enough to
-        // need to -- "NPR2,345,678.90" is a single unbreakable token.
-        ['Employees', (string) $kpi['employees'], 'users', 'tone-blue'],
-        ['Gross Earnings', $money($kpi['gross']), 'wallet', 'tone-green'],
-        ['Employer Contribution', $money($kpi['employer']), 'bank', 'tone-blue'],
-        ['Deductions', $money($kpi['deductions']), 'tag', 'tone-amber'],
-        ['Income Tax (TDS)', $money($kpi['tax']), 'compliance', 'tone-amber'],
-        ['Net Payable', $money($kpi['net']), 'card', 'tone-green'],
-    ] as [$kpiLabel, $kpiValue, $kpiIcon, $kpiTone]): ?>
-        <article class="mbw-kpi">
-            <div>
-                <span class="mbw-kpi-label"><?= e($kpiLabel) ?></span>
-                <div class="mbw-kpi-value"><?= e($kpiValue) ?></div>
-            </div>
-            <span class="mbw-chip <?= e($kpiTone) ?>"><?= icon($kpiIcon) ?></span>
-        </article>
-    <?php endforeach; ?>
+<?php if (!$run): ?>
+    <p class="prx-empty" style="margin-top:var(--space-5)">No payroll runs in <?= e($fiscalYear['label'] ?? 'this year') ?> yet. Press <b>New run</b> to create and calculate the first one.</p>
+<?php else: ?>
+
+<?php if ($runStatus === 'cancelled'): ?>
+    <section class="prx-alert is-info" role="status">
+        <span class="prx-alert-icon"><?= icon('close') ?></span>
+        <div><h2>This run is cancelled</h2><p>Nothing from it is in the books. You can create a new run for <?= e($runMonth) ?><?= $canDelete ? ', or delete this sheet from More actions' : '' ?>.</p></div>
+    </section>
+<?php elseif ($isEditable && $hasErrors): ?>
+    <section class="prx-alert is-warn" role="status">
+        <span class="prx-alert-icon"><?= icon('bell') ?></span>
+        <div><h2>Fix <?= count($validation['errors']) === 1 ? 'this' : 'these ' . count($validation['errors']) . ' things' ?> before you approve</h2>
+            <ul><?php foreach ($validation['errors'] as $validationError): ?><li><?= e((string) $validationError) ?></li><?php endforeach; ?></ul></div>
+    </section>
+<?php elseif ($isEditable && $journalPreview !== [] && abs($journalOut) >= 0.005): ?>
+    <section class="prx-alert is-bad" role="status">
+        <span class="prx-alert-icon"><?= icon('bell') ?></span>
+        <div><h2>The journal is out by <?= e($fmt(abs($journalOut))) ?></h2><p>It cannot be posted like this. Press Recalculate; if it stays out, a component is priced differently from the pay it produced.</p></div>
+        <button type="button" class="button secondary" data-tab="journal">See the journal</button>
+    </section>
+<?php elseif ($isEditable): ?>
+    <section class="prx-alert is-ok" role="status">
+        <span class="prx-alert-icon"><?= icon('badge-check') ?></span>
+        <div><h2>Ready to approve</h2><p>Net pay is <?= e($fmt($kpi['net'])) ?><?= $journalPreview !== [] ? ' and the journal balances at ' . e($fmt($journalDr)) : '' ?>. Approving posts the journal and locks the worksheet.</p></div>
+    </section>
+<?php elseif ($accrualMissing): ?>
+    <section class="prx-alert is-bad" role="status">
+        <span class="prx-alert-icon"><?= icon('bell') ?></span>
+        <div><h2>The salary journal is not in the books yet</h2>
+            <p>This run was approved while auto-post was off, so salary expense, TDS and payables were never posted. Post it now.</p>
+            <form method="post" data-confirm="Post the salary accrual voucher for <?= e($run['period_label']) ?> (Dr salary expense &amp; employer cost / Cr TDS, retirement and net salary payable)?">
+                <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+                <input type="hidden" name="action" value="post_accrual">
+                <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+                <button type="submit"><?= icon('badge-check') ?>Post accrual to books</button>
+            </form></div>
+    </section>
+<?php elseif (in_array($runStatus, ['approved', 'posted'], true)): ?>
+    <section class="prx-alert is-info" role="status">
+        <span class="prx-alert-icon"><?= icon('bank') ?></span>
+        <div><h2>Posted to the books</h2><p>Journal voucher #<?= (int) $run['accrual_voucher_id'] ?>. Next step: record the salary payment when the bank transfer is made.</p></div>
+    </section>
+<?php elseif ($runStatus === 'paid'): ?>
+    <section class="prx-alert is-ok" role="status">
+        <span class="prx-alert-icon"><?= icon('badge-check') ?></span>
+        <div><h2>Done: posted and paid</h2><p>Journal voucher #<?= (int) $run['accrual_voucher_id'] ?><?= $run['payment_voucher_id'] ? ', payment voucher #' . (int) $run['payment_voucher_id'] : '' ?>. To correct anything, use Reopen for correction.</p></div>
+    </section>
+<?php endif; ?>
+
+<?php if ($validation['warnings'] !== []): ?>
+    <details class="prx-review">
+        <summary><?= count($validation['warnings']) ?> thing<?= count($validation['warnings']) === 1 ? '' : 's' ?> to review (not blocking)</summary>
+        <ul><?php foreach ($validation['warnings'] as $validationWarning): ?><li><?= e((string) $validationWarning) ?></li><?php endforeach; ?></ul>
+    </details>
+<?php endif; ?>
+
+<section class="mbw-card prx-sum" aria-label="Totals for <?= e($runName) ?>, in <?= e(trim($sym)) ?>">
+    <dl>
+        <div><dt>Gross earnings</dt><dd><?= e($fmt($kpi['gross'])) ?></dd></div>
+        <div class="prx-op" data-op="&minus;"><dt>Deductions</dt><dd><?= e($fmt($kpi['deductions'])) ?></dd></div>
+        <div class="prx-op" data-op="&minus;"><dt>Income tax (TDS)</dt><dd><?= e($fmt($kpi['tax'])) ?></dd></div>
+        <?php if (abs($sumOther) >= 0.005): ?>
+            <div class="prx-op" data-op="<?= $sumOther > 0 ? '+' : '&minus;' ?>"><dt>Paid outside gross</dt><dd><?= e($fmt(abs($sumOther))) ?></dd></div>
+        <?php endif; ?>
+        <div class="prx-op prx-net" data-op="="><dt>Net payable</dt><dd><?= e($fmt($kpi['net'])) ?></dd></div>
+    </dl>
+    <p class="prx-sum-foot">
+        <span>Employer contribution <b><?= e($fmt($kpi['employer'])) ?></b></span>
+        <span>Total cost (gross + employer) <b><?= e($fmt($kpi['gross'] + $kpi['employer'])) ?></b></span>
+        <span>Amounts in <?= e(trim($sym)) ?><?= $deptFilter !== '' ? ', whole run (worksheet filtered to ' . e($deptFilter) . ')' : '' ?></span>
+    </p>
+    <?php if ($heldInPayable !== []): ?>
+        <p class="prx-held"><?= icon('scale') ?><span>Kept in Salary payable because they have no ledger of their own: <?= e($heldText) ?>. Settle them from Salary payable, or link the component to a ledger in Payroll settings.</span></p>
+    <?php endif; ?>
 </section>
 
-<?php if ($validation['errors'] !== [] && in_array((string) $run['status'], ['draft', 'calculated'], true)): ?>
-    <div class="notice error"><strong>Blocking issues:</strong> <?= e(implode(' ', $validation['errors'])) ?></div>
-<?php endif; ?>
-<?php if ($validation['warnings'] !== []): ?>
-    <div class="notice"><strong>Review warnings:</strong> <?= e(implode(' | ', array_slice($validation['warnings'], 0, 6))) ?><?= count($validation['warnings']) > 6 ? ' (+' . (count($validation['warnings']) - 6) . ' more)' : '' ?></div>
-<?php endif; ?>
-
-<div class="pr-workspace">
-<section class="mbw-card pr-sheet" aria-label="Payroll worksheet">
-    <div class="mbw-card-head">
-        <?php $wsMonth = payroll_bs_month_name((int) $run['period_no']); $wsLabel = trim((string) $run['period_label']); $wsScope = payroll_run_scope_ids($run); ?>
-        <h2>Worksheet — <?= e($wsMonth) ?><?php if ($wsLabel !== '' && $wsLabel !== $wsMonth): ?> <span class="pr-sub">(<?= e($wsLabel) ?>)</span><?php endif; ?>
-            <?php if ($wsScope !== []): ?><span class="mbw-pill tone-blue" title="This run pays only the selected employees"><?= count($wsScope) ?> selected employee<?= count($wsScope) === 1 ? '' : 's' ?></span><?php endif; ?></h2>
-        <div class="mbw-card-tools">
-            <?php if (in_array((string) $run['status'], ['draft', 'calculated'], true)): ?>
-                <form method="post" style="display:inline">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                    <input type="hidden" name="action" value="recalculate">
-                    <input type="hidden" name="run_id" value="<?= e((int) $run['id']) ?>">
-                    <button type="submit" class="button secondary"><?= icon('reconcile') ?>Recalculate</button>
-                </form>
-                <form method="post" style="display:inline" data-confirm="Approve payroll <?= e($run['period_label']) ?> and auto-post the accrual voucher? Employee inputs lock after approval.">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                    <input type="hidden" name="action" value="approve_post">
-                    <input type="hidden" name="run_id" value="<?= e((int) $run['id']) ?>">
-                    <button type="submit" <?= $validation['errors'] !== [] ? 'disabled title="Resolve blocking issues first"' : '' ?>><?= icon('badge-check') ?>Approve &amp; Post</button>
-                </form>
-                <form method="post" style="display:inline" data-confirm="Cancel this run? It can be recreated for the same period afterwards.">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                    <input type="hidden" name="action" value="cancel_run">
-                    <input type="hidden" name="run_id" value="<?= e((int) $run['id']) ?>">
-                    <button type="submit" class="button secondary">Cancel Run</button>
-                </form>
-                <form method="post" style="display:inline" data-confirm="DELETE salary sheet <?= e($run['period_label']) ?> and all its calculated lines? This cannot be undone.">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                    <input type="hidden" name="action" value="delete_run">
-                    <input type="hidden" name="run_id" value="<?= e((int) $run['id']) ?>">
-                    <button type="submit" class="button secondary" style="color:var(--mbw-red, #a33)">Delete Sheet</button>
-                </form>
-            <?php elseif ((string) $run['status'] === 'cancelled'): ?>
-                <span class="mbw-pill tone-amber">Cancelled</span>
-                <form method="post" style="display:inline" data-confirm="DELETE cancelled salary sheet <?= e($run['period_label']) ?> permanently?">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                    <input type="hidden" name="action" value="delete_run">
-                    <input type="hidden" name="run_id" value="<?= e((int) $run['id']) ?>">
-                    <button type="submit" class="button secondary" style="color:var(--mbw-red, #a33)">Delete Sheet</button>
-                </form>
-            <?php elseif (in_array((string) $run['status'], ['approved', 'posted'], true)): ?>
-                <form method="post" style="display:inline" data-confirm="Record the salary payment for <?= e($run['period_label']) ?>? This posts a bank payment voucher for the total net pay.">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                    <input type="hidden" name="action" value="record_payment">
-                    <input type="hidden" name="run_id" value="<?= e((int) $run['id']) ?>">
-                    <input type="date" name="payment_date" value="<?= e(date('Y-m-d')) ?>" style="min-height:36px">
-                    <button type="submit"><?= icon('bank') ?>Record Payment</button>
-                </form>
-                <?php include __DIR__ . '/../../app/views/partials/_payroll_reopen.php'; ?>
-            <?php elseif ((string) $run['status'] === 'paid'): ?>
-                <span class="mbw-pill tone-green">Paid<?= $run['paid_at'] ? ' ' . e(date('d M Y', strtotime((string) $run['paid_at']))) : '' ?></span>
-                <?php include __DIR__ . '/../../app/views/partials/_payroll_reopen.php'; ?>
-            <?php endif; ?>
+<section class="mbw-card prx-panel prx-sheet" aria-label="Payroll worksheet">
+    <?php
+    $sheetEditable = $isEditable;
+    $sheetColumns = 16 + count($sheetComponents);
+    $sheetNum = static fn ($v): string => rtrim(rtrim(number_format((float) $v, 2, '.', ''), '0'), '.');
+    // A payroll is signed off on its totals, not row by row. They are summed
+    // over the rows ACTUALLY SHOWN, so a department filter totals that
+    // department rather than quietly reporting the whole company.
+    $sheetTotals = array_fill_keys([
+        'basic', 'regular_pay', 'overtime_hours', 'overtime', 'gross', 'assessable_annual',
+        'retirement_deduction_annual', 'taxable_annual', 'tax_month', 'retirement_employee_month',
+        'advance_deduction', 'net_pay', 'adj_earning', 'adj_deduction',
+    ], 0.0);
+    $sheetTotalComponents = [];
+    $sheetTotalRows = 0;
+    $sheetHead = static function (array $column): string {
+        $note = str_replace('_', ' ', $column['category']);
+        if ($column['prorates']) {
+            $note .= ' - pro-rates by worked days';
+        }
+        if (!$column['in_gross']) {
+            $note .= ' - paid OUTSIDE gross pay, so it is not part of the gross figure';
+        }
+        return '<th class="is-numeric" title="' . e($note) . '">' . e($column['name'])
+            . ($column['prorates'] ? ' *' : '') . ($column['in_gross'] ? '' : ' &dagger;') . '</th>';
+    };
+    $otWorkingDays = max(1.0, (float) ($settings['standard_working_days'] ?? 30));
+    $otHoursPerDay = max(1.0, (float) ($settings['standard_hours_per_day'] ?? 8));
+    $otMultiplier = (float) ($settings['ot_multiplier'] ?? 1.5);
+    $otTrim = static fn (float $v): string => rtrim(rtrim(number_format($v, 2, '.', ''), '0'), '.');
+    ?>
+    <div class="prx-panel-head">
+        <div>
+            <h2>Worksheet: <?= e($runName) ?></h2>
+            <p>Monthly amounts. <?= $sheetEditable ? 'Worked days and OT hours save and recalculate when you leave the box. ' : 'Locked after approval. ' ?>Click an employee to see their tax working.</p>
         </div>
+        <label class="prx-switch"><input type="checkbox" data-yearly>Show yearly tax columns</label>
     </div>
-    <style>
-    .pr-actions { white-space: nowrap; }
-    .pr-adjust { position: relative; display: inline-block; }
-    .pr-adjust > summary { list-style: none; cursor: pointer; }
-    .pr-adjust > summary::-webkit-details-marker { display: none; }
-    .pr-adjust-form {
-        position: absolute; right: 0; z-index: 40; margin-top: 6px; width: 240px;
-        display: grid; gap: 8px; padding: 12px; text-align: left;
-        background: var(--mbw-surface, #ffffff); color: var(--mbw-ink, #12261f);
-        border: 1px solid var(--mbw-line, rgba(0,0,0,.16)); border-radius: 10px;
-        box-shadow: 0 14px 34px rgba(0,0,0,.22);
-    }
-    .pr-adjust-form label { display: grid; gap: 3px; font-size: 12px; font-weight: 600; color: var(--mbw-ink, #12261f); }
-    .pr-adjust-form input { min-height: 34px; }
-    .pr-adjust-form textarea { width: 100%; min-height: 60px; font: inherit; padding: 6px 8px;
-        border: 1px solid var(--mbw-line, rgba(0,0,0,.16)); border-radius: 8px; color: var(--mbw-ink, #12261f); resize: vertical; }
-    .pr-adjust-form small { color: var(--mbw-muted, #5b6b64); font-weight: 400; font-size: 11px; }
-    .pr-total td { border-top: 2px solid var(--mbw-line, rgba(0,0,0,.28)); background: var(--mbw-surface-2, rgba(0,0,0,.03)); }
-    .pr-total td small { display: block; font-weight: 400; color: var(--mbw-muted, #5b6b64); }
-    .pr-reopen { margin-left: 4px; }
-    .pr-reopen > summary { color: var(--mbw-ink, #12261f); }
-    .pr-reopen .pr-adjust-form { width: 288px; }
-    </style>
-    <div style="overflow-x:auto">
+    <div class="prx-scroll" tabindex="0" role="region" aria-label="Payroll worksheet table">
     <table class="pr-table">
-        <?php
-        // Allowances / Benefits / Other Ded. are gone as columns: every one of
-        // them is now shown as the component it actually is, so nothing hides
-        // inside a bucket and nothing is counted twice.
-        $sheetEditable = in_array((string) $run['status'], ['draft', 'calculated'], true);
-        $sheetColumns = 16 + count($sheetComponents);
-        $sheetNum = static fn ($v): string => rtrim(rtrim(number_format((float) $v, 2, '.', ''), '0'), '.');
-        // A payroll is signed off on its totals, not row by row. They are summed
-        // over the rows ACTUALLY SHOWN, so a department filter totals that
-        // department rather than quietly reporting the whole company.
-        $sheetTotals = array_fill_keys([
-            'basic', 'regular_pay', 'overtime_hours', 'overtime', 'gross', 'assessable_annual',
-            'retirement_deduction_annual', 'taxable_annual', 'tax_month', 'retirement_employee_month',
-            'advance_deduction', 'net_pay', 'adj_earning', 'adj_deduction',
-        ], 0.0);
-        $sheetTotalComponents = [];
-        $sheetTotalRows = 0;
-        ?>
-        <?php
-        $sheetHead = static function (array $column): string {
-            $note = str_replace('_', ' ', $column['category']);
-            if ($column['prorates']) {
-                $note .= ' - pro-rates by worked days';
-            }
-            if (!$column['in_gross']) {
-                $note .= ' - paid OUTSIDE gross pay, so it is not part of the gross figure';
-            }
-            return '<th class="is-numeric" title="' . e($note) . '">' . e($column['name'])
-                . ($column['prorates'] ? ' *' : '') . ($column['in_gross'] ? '' : ' &dagger;') . '</th>';
-        };
-        ?>
         <thead><tr>
             <th>Employee</th>
             <th class="is-numeric" title="Days actually worked in this period, out of the company's standard days. Type a number and basic and every standing allowance are paid for those days; leave it empty and the month is paid in full.">Worked days</th>
             <th class="is-numeric">Basic</th>
             <?php foreach ($regularColumns as $sheetComponent): ?><?= $sheetHead($sheetComponent) ?><?php endforeach; ?>
             <th class="is-numeric" title="Basic plus every standing allowance - the part of pay that worked days pro-rate.">Regular pay</th>
-            <?php
-            $otWorkingDays = max(1.0, (float) ($settings['standard_working_days'] ?? 30));
-            $otHoursPerDay = max(1.0, (float) ($settings['standard_hours_per_day'] ?? 8));
-            $otMultiplier = (float) ($settings['ot_multiplier'] ?? 1.5);
-            $otTrim = static fn (float $v): string => rtrim(rtrim(number_format($v, 2, '.', ''), '0'), '.');
-            ?>
             <th class="is-numeric" title="Hours typed here are paid at basic &divide; <?= e($otTrim($otWorkingDays)) ?> days &divide; <?= e($otTrim($otHoursPerDay)) ?> hours &times; <?= e($otTrim($otMultiplier)) ?>, and they replace whatever weekly attendance calculated for this employee.">OT hours</th>
             <th class="is-numeric">Overtime</th>
             <?php foreach ($earnedColumns as $sheetComponent): ?><?= $sheetHead($sheetComponent) ?><?php endforeach; ?>
-            <th class="is-numeric" title="Regular pay + overtime + everything else earned in this period.">Gross</th><th class="is-numeric">Assessable (yr)</th>
-            <th class="is-numeric">Retirement Ded. (yr)</th><th class="is-numeric">Taxable (yr)</th><th class="is-numeric">Tax (month)</th>
+            <th class="is-numeric" title="Regular pay + overtime + everything else earned in this period.">Gross</th>
+            <th class="is-numeric yr">Assessable (yr)</th>
+            <th class="is-numeric yr">Retirement ded. (yr)</th><th class="is-numeric yr">Taxable (yr)</th><th class="is-numeric">Tax (month)</th>
             <?php foreach ($otherColumns as $sheetComponent): ?><?= $sheetHead($sheetComponent) ?><?php endforeach; ?>
             <th class="is-numeric">Retirement (emp)</th><th class="is-numeric">Advance</th>
             <th class="is-numeric">Adjustment</th>
-            <th class="is-numeric">Net Payable</th><th></th>
+            <th class="is-numeric">Net payable</th><th><span class="sr-only">Actions</span></th>
         </tr></thead>
         <tbody>
             <?php if ($lines === []): ?><tr><td colspan="<?= (int) $sheetColumns ?>">No calculated lines. Enrol employees, then create or recalculate a run.</td></tr><?php endif; ?>
@@ -774,10 +1020,11 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         ($sheetTotalComponents[$totalComponent['code']] ?? 0.0)
                         + (float) ($sheetAmounts[$sheetEmpId][$totalComponent['code']] ?? 0), 2);
                 }
+                $lineName = $line['employee_code'] . ' — ' . $line['person_name'];
                 ?>
-                <tr class="pr-line<?= $line['line_status'] !== 'ok' ? ' pr-line-' . e($line['line_status']) : '' ?>" data-emp="<?= e($sheetEmpId) ?>" data-line-trace="<?= e((string) $line['trace']) ?>" data-line-name="<?= e($line['employee_code'] . ' — ' . $line['person_name']) ?>">
-                    <td class="pr-emp"><strong><?= e($line['employee_code']) ?></strong> <?= e($line['person_name']) ?>
-                        <?php if ((string) $line['department'] !== ''): ?><small><?= e($line['department']) ?></small><?php endif; ?>
+                <tr class="pr-line<?= $line['line_status'] !== 'ok' ? ' pr-line-' . e($line['line_status']) : '' ?>" data-emp="<?= e($sheetEmpId) ?>" data-line-trace="<?= e((string) $line['trace']) ?>" data-line-name="<?= e($lineName) ?>">
+                    <td>
+                        <button type="button" class="prx-emp" data-show-tax><b><?= e($line['person_name']) ?></b><small><?= e($line['employee_code']) ?><?= (string) $line['department'] !== '' ? ', ' . e($line['department']) : '' ?></small></button>
                         <span data-status-pill><?php if ($line['line_status'] === 'warning'): ?><span class="mbw-pill tone-amber">Check</span><?php elseif ($line['line_status'] === 'error'): ?><span class="mbw-pill tone-red">Error</span><?php endif; ?></span>
                     </td>
                     <td class="is-numeric" onclick="event.stopPropagation()">
@@ -786,158 +1033,161 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                   // which no table can put inside the same <form>, so it is tied to it
                                   // by id instead - valid HTML, and it keeps days and hours saving
                                   // together as the single fact about the period that they are. ?>
-                            <form method="post" id="dh-<?= $sheetLineId ?>" style="display:none">
-                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <form method="post" id="dh-<?= $sheetLineId ?>" hidden>
+                                <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
                                 <input type="hidden" name="action" value="save_days_hours">
-                                <input type="hidden" name="run_id" value="<?= e((int) $run['id']) ?>">
+                                <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
                                 <input type="hidden" name="employee_id" value="<?= e($sheetEmpId) ?>">
                             </form>
+                            <span class="prx-days">
                             <input form="dh-<?= $sheetLineId ?>" data-dh="days" type="number" name="worked_days" step="0.5" min="0" max="31"
-                                   style="width:70px;text-align:right" placeholder="<?= e(number_format((float) ($line['period_days'] ?? 30), 0)) ?>"
+                                   aria-label="Worked days for <?= e($line['person_name']) ?>"
+                                   placeholder="<?= e(number_format((float) ($line['period_days'] ?? 30), 0)) ?>"
                                    value="<?= $line['worked_days'] === null ? '' : e($sheetNum($line['worked_days'])) ?>">
-                            <?php if ($line['period_days'] !== null): ?><small style="display:block;color:var(--mbw-muted)">of <?= e($sheetNum($line['period_days'])) ?></small><?php endif; ?>
+                            <?php if ($line['period_days'] !== null): ?><small class="prx-muted">of <?= e($sheetNum($line['period_days'])) ?></small><?php endif; ?></span>
                         <?php else: ?>
                             <?= $line['worked_days'] === null ? '&ndash;' : e(number_format((float) $line['worked_days'], 2)) ?>
                         <?php endif; ?>
                     </td>
-                    <td class="is-numeric" data-cell="basic"><?= e(number_format((float) $line['basic'], 2)) ?></td>
+                    <td class="is-numeric" data-cell="basic"><?= e($fmt((float) $line['basic'])) ?></td>
                     <?php foreach ($regularColumns as $sheetComponent): ?>
                         <?php $sheetValue = $sheetAmounts[$sheetEmpId][$sheetComponent['code']] ?? null; ?>
-                        <td class="is-numeric" data-comp="<?= e($sheetComponent['code']) ?>"><?= $sheetValue === null ? '&ndash;' : e(number_format((float) $sheetValue, 2)) ?></td>
+                        <td class="is-numeric" data-comp="<?= e($sheetComponent['code']) ?>"><?= $sheetValue === null ? '&ndash;' : e($fmt((float) $sheetValue)) ?></td>
                     <?php endforeach; ?>
-                    <td class="is-numeric" data-cell="regular_pay"><strong><?= e(number_format($rowRegular, 2)) ?></strong></td>
+                    <td class="is-numeric" data-cell="regular_pay"><strong><?= e($fmt($rowRegular)) ?></strong></td>
                     <td class="is-numeric" onclick="event.stopPropagation()">
                         <?php if ($sheetEditable): ?>
                             <input form="dh-<?= $sheetLineId ?>" data-dh="hours" type="number" name="overtime_hours" step="0.25" min="0"
-                                   style="width:70px;text-align:right" placeholder="&ndash;"
+                                   aria-label="Overtime hours for <?= e($line['person_name']) ?>" placeholder="&ndash;"
                                    value="<?= $line['overtime_hours'] === null ? '' : e($sheetNum($line['overtime_hours'])) ?>">
                         <?php else: ?>
                             <?= $line['overtime_hours'] === null ? '&ndash;' : e(number_format((float) $line['overtime_hours'], 2)) ?>
                         <?php endif; ?>
-                        <small data-cell="ot_rate" style="display:block;color:var(--mbw-muted)"><?= ($line['overtime_rate'] !== null && (float) $line['overtime_rate'] > 0) ? '@' . e(number_format((float) $line['overtime_rate'], 2)) . '/hr' : '' ?></small>
+                        <small data-cell="ot_rate" class="prx-muted" style="display:block"><?= ($line['overtime_rate'] !== null && (float) $line['overtime_rate'] > 0) ? '@' . e($fmt((float) $line['overtime_rate'])) . '/hr' : '' ?></small>
                     </td>
-                    <td class="is-numeric" data-cell="overtime"><?= e(number_format((float) $line['overtime'], 2)) ?></td>
+                    <td class="is-numeric" data-cell="overtime"><?= e($fmt((float) $line['overtime'])) ?></td>
                     <?php foreach ($earnedColumns as $sheetComponent): ?>
                         <?php $sheetValue = $sheetAmounts[$sheetEmpId][$sheetComponent['code']] ?? null; ?>
-                        <td class="is-numeric" data-comp="<?= e($sheetComponent['code']) ?>"><?= $sheetValue === null ? '&ndash;' : e(number_format((float) $sheetValue, 2)) ?></td>
+                        <td class="is-numeric" data-comp="<?= e($sheetComponent['code']) ?>"><?= $sheetValue === null ? '&ndash;' : e($fmt((float) $sheetValue)) ?></td>
                     <?php endforeach; ?>
-                    <td class="is-numeric" data-cell="gross"><strong><?= e(number_format((float) $line['gross'], 2)) ?></strong></td>
-                    <td class="is-numeric" data-cell="assessable_annual"><?= e(number_format((float) $line['assessable_annual'], 2)) ?></td>
-                    <td class="is-numeric" data-cell="retirement_deduction_annual"><?= e(number_format((float) $line['retirement_deduction_annual'], 2)) ?></td>
-                    <td class="is-numeric" data-cell="taxable_annual"><?= e(number_format((float) $line['taxable_annual'], 2)) ?></td>
-                    <td class="is-numeric" data-cell="tax_month"><?= e(number_format((float) $line['tax_month'], 2)) ?></td>
+                    <td class="is-numeric" data-cell="gross"><strong><?= e($fmt((float) $line['gross'])) ?></strong></td>
+                    <td class="is-numeric yr" data-cell="assessable_annual"><?= e($fmt((float) $line['assessable_annual'])) ?></td>
+                    <td class="is-numeric yr" data-cell="retirement_deduction_annual"><?= e($fmt((float) $line['retirement_deduction_annual'])) ?></td>
+                    <td class="is-numeric yr" data-cell="taxable_annual"><?= e($fmt((float) $line['taxable_annual'])) ?></td>
+                    <td class="is-numeric" data-cell="tax_month"><?= e($fmt((float) $line['tax_month'])) ?></td>
                     <?php foreach ($otherColumns as $sheetComponent): ?>
                         <?php $sheetValue = $sheetAmounts[$sheetEmpId][$sheetComponent['code']] ?? null; ?>
-                        <td class="is-numeric" data-comp="<?= e($sheetComponent['code']) ?>"><?= $sheetValue === null ? '&ndash;' : e(number_format((float) $sheetValue, 2)) ?></td>
+                        <td class="is-numeric" data-comp="<?= e($sheetComponent['code']) ?>"><?= $sheetValue === null ? '&ndash;' : e($fmt((float) $sheetValue)) ?></td>
                     <?php endforeach; ?>
-                    <td class="is-numeric" data-cell="retirement_employee_month"><?= e(number_format((float) $line['retirement_employee_month'], 2)) ?></td>
-                    <td class="is-numeric" data-cell="advance_deduction"><?= e(number_format((float) $line['advance_deduction'], 2)) ?></td>
+                    <td class="is-numeric" data-cell="retirement_employee_month"><?= e($fmt((float) $line['retirement_employee_month'])) ?></td>
+                    <td class="is-numeric" data-cell="advance_deduction"><?= e($fmt((float) $line['advance_deduction'])) ?></td>
                     <?php $adjE = (float) ($line['adj_earning'] ?? 0); $adjD = (float) ($line['adj_deduction'] ?? 0); ?>
                     <td class="is-numeric">
                         <?php if ($adjE > 0 || $adjD > 0): ?>
-                            <?php if ($adjE > 0): ?><span class="mbw-pill tone-green">+<?= e(number_format($adjE, 2)) ?></span><?php endif; ?>
-                            <?php if ($adjD > 0): ?><span class="mbw-pill tone-amber">&minus;<?= e(number_format($adjD, 2)) ?></span><?php endif; ?>
-                            <?php if ((string) ($line['adj_remark'] ?? '') !== ''): ?><small style="display:block"><?= e((string) $line['adj_remark']) ?></small><?php endif; ?>
+                            <?php if ($adjE > 0): ?><span class="mbw-pill tone-green">+<?= e($fmt($adjE)) ?></span><?php endif; ?>
+                            <?php if ($adjD > 0): ?><span class="mbw-pill tone-amber">&minus;<?= e($fmt($adjD)) ?></span><?php endif; ?>
+                            <?php if ((string) ($line['adj_remark'] ?? '') !== ''): ?><small class="prx-muted" style="display:block"><?= e((string) $line['adj_remark']) ?></small><?php endif; ?>
                         <?php else: ?>&ndash;<?php endif; ?>
                     </td>
-                    <td class="is-numeric" data-cell="net_pay"><strong><?= e(number_format((float) $line['net_pay'], 2)) ?></strong></td>
-                    <td class="pr-actions" onclick="event.stopPropagation()">
+                    <td class="is-numeric" data-cell="net_pay"><strong><?= e($fmt((float) $line['net_pay'])) ?></strong></td>
+                    <td onclick="event.stopPropagation()">
+                        <div class="pr-actions">
                         <a class="button secondary" target="_blank" href="<?= e(url('admin/payroll-payslip.php?line=' . (int) $line['id'])) ?>" title="Open payslip">Payslip</a>
-                        <?php $lineComponents = $runComponentsByEmployee[(int) $line['payroll_employee_id']] ?? []; ?>
-                        <?php if (in_array((string) $run['status'], ['draft', 'calculated'], true)): ?>
-                        <details class="pr-adjust">
+                        <?php $lineComponents = $runComponentsByEmployee[$sheetEmpId] ?? []; ?>
+                        <?php if ($sheetEditable): ?>
+                        <details class="pr-adjust" data-pop-title="Components: <?= e($lineName) ?>">
                             <summary class="button secondary">Components<?= $lineComponents !== [] ? ' (' . count($lineComponents) . ')' : '' ?></summary>
-                            <div class="pr-adjust-form" style="width:330px;max-height:420px;overflow:auto">
+                            <div class="pr-adjust-form" style="width:340px;max-height:420px;overflow:auto">
                                 <?php foreach ($lineComponents as $componentRow): ?>
                                     <?php $isOverridden = (string) ($componentRow['override_reason'] ?? '') !== '' || (int) ($componentRow['updated_by'] ?? 0) > 0; ?>
-                                    <form method="post" style="display:grid;gap:4px;border-bottom:1px dashed var(--mbw-line,rgba(0,0,0,.12));padding-bottom:8px;margin:0">
-                                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                    <?php $isManaged = in_array((string) $componentRow['source'], ['overtime', 'service_charge'], true); ?>
+                                    <form method="post" class="pr-comp-row">
+                                        <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
                                         <input type="hidden" name="action" value="edit_component">
-                                        <input type="hidden" name="run_id" value="<?= e((int) $run['id']) ?>">
-                                        <input type="hidden" name="employee_id" value="<?= e((int) $line['payroll_employee_id']) ?>">
+                                        <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+                                        <input type="hidden" name="employee_id" value="<?= e($sheetEmpId) ?>">
                                         <input type="hidden" name="component_id" value="<?= e((int) ($componentIdByCode[(string) $componentRow['component_code']] ?? (int) $componentRow['component_id'])) ?>">
-                                        <label style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600">
+                                        <div class="pr-comp-name">
                                             <span><?= e($componentRow['component_name']) ?>
                                                 <?php if ((string) $componentRow['source'] !== 'standard'): ?><span class="mbw-pill tone-blue"><?= e(str_replace('_', ' ', (string) $componentRow['source'])) ?></span><?php endif; ?>
                                                 <?php if ($isOverridden): ?><span class="mbw-pill tone-amber" title="<?= e((string) ($componentRow['override_reason'] ?? '')) ?>">edited</span><?php endif; ?>
                                             </span>
-                                            <small><?= $componentRow['suggested_amount'] !== null ? 'suggested ' . e(number_format((float) $componentRow['suggested_amount'], 2)) : 'no suggestion' ?></small>
-                                        </label>
-                                        <div style="display:flex;gap:6px;align-items:center">
-                                            <input type="number" step="0.01" min="0" name="amount" value="<?= e(number_format((float) $componentRow['amount'], 2, '.', '')) ?>" style="max-width:110px" <?= in_array((string) $componentRow['source'], ['overtime', 'service_charge'], true) ? 'readonly title="Managed by its own workflow"' : '' ?>>
-                                            <input type="text" name="override_reason" maxlength="255" placeholder="Reason if changed" value="<?= e((string) ($componentRow['override_reason'] ?? '')) ?>" style="flex:1">
-                                            <?php if (!in_array((string) $componentRow['source'], ['overtime', 'service_charge'], true)): ?>
-                                                <button type="submit" class="button secondary" style="min-height:32px;padding:4px 8px">Save</button>
-                                                <button type="submit" name="remove" value="1" class="button secondary" style="min-height:32px;padding:4px 8px;color:var(--mbw-red, #a33)" title="Remove for this month"><?= icon('trash') ?></button>
+                                            <small><?= $componentRow['suggested_amount'] !== null ? 'suggested ' . e($fmt((float) $componentRow['suggested_amount'])) : 'no suggestion' ?></small>
+                                        </div>
+                                        <div class="pr-comp-fields">
+                                            <input type="number" step="0.01" min="0" name="amount" aria-label="Amount for <?= e($componentRow['component_name']) ?>" value="<?= e(number_format((float) $componentRow['amount'], 2, '.', '')) ?>" <?= $isManaged ? 'readonly title="Managed by its own workflow"' : '' ?>>
+                                            <input type="text" name="override_reason" maxlength="255" placeholder="Reason if changed" aria-label="Reason" value="<?= e((string) ($componentRow['override_reason'] ?? '')) ?>">
+                                            <?php if (!$isManaged): ?>
+                                                <button type="submit" class="button secondary">Save</button>
+                                                <button type="submit" name="remove" value="1" class="button danger-outline" title="Remove for this month"><?= icon('trash') ?></button>
                                             <?php endif; ?>
                                         </div>
                                     </form>
                                 <?php endforeach; ?>
                                 <?php if ($componentCatalog !== []): ?>
-                                    <form method="post" style="display:grid;gap:4px;margin:0">
-                                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                    <form method="post" class="pr-comp-row">
+                                        <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
                                         <input type="hidden" name="action" value="edit_component">
-                                        <input type="hidden" name="run_id" value="<?= e((int) $run['id']) ?>">
-                                        <input type="hidden" name="employee_id" value="<?= e((int) $line['payroll_employee_id']) ?>">
+                                        <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+                                        <input type="hidden" name="employee_id" value="<?= e($sheetEmpId) ?>">
                                         <input type="hidden" name="one_time" value="1">
-                                        <label style="font-weight:600">Add one-time component for this month</label>
-                                        <div style="display:flex;gap:6px;align-items:center">
-                                            <select name="component_id" style="flex:1;min-height:32px">
+                                        <div class="pr-comp-name"><span>Add a one-time component for this month</span></div>
+                                        <div class="pr-comp-fields">
+                                            <select name="component_id" aria-label="Component">
                                                 <?php foreach ($componentCatalog as $catalogRow): ?>
                                                     <?php if (in_array((string) $catalogRow['calc_type'], ['overtime_hours', 'service_charge'], true)) { continue; } ?>
                                                     <option value="<?= (int) $catalogRow['id'] ?>"><?= e($catalogRow['code'] . ' — ' . $catalogRow['name']) ?></option>
                                                 <?php endforeach; ?>
                                             </select>
-                                            <input type="number" step="0.01" min="0" name="amount" placeholder="Amount" style="max-width:100px" required>
+                                            <input type="number" step="0.01" min="0" name="amount" placeholder="Amount" aria-label="Amount" required>
                                         </div>
-                                        <input type="text" name="override_reason" maxlength="255" placeholder="Reason (required)" required>
-                                        <button type="submit" class="button secondary" style="min-height:32px">Add for this month</button>
+                                        <input type="text" name="override_reason" maxlength="255" placeholder="Reason (required)" aria-label="Reason" required>
+                                        <button type="submit" class="button secondary">Add for this month</button>
                                     </form>
                                 <?php endif; ?>
-                                
                             </div>
                         </details>
-                        <details class="pr-adjust">
+                        <details class="pr-adjust" data-pop-title="Adjust: <?= e($lineName) ?>">
                             <summary class="button secondary">Adjust</summary>
                             <form method="post" class="pr-adjust-form">
-                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
                                 <input type="hidden" name="action" value="edit_line">
-                                <input type="hidden" name="run_id" value="<?= e((int) $run['id']) ?>">
-                                <input type="hidden" name="line_id" value="<?= e((int) $line['id']) ?>">
+                                <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+                                <input type="hidden" name="line_id" value="<?= e($sheetLineId) ?>">
                                 <label>Extra earning (taxable)<input type="number" step="0.01" min="0" name="adj_earning" value="<?= e(number_format($adjE, 2, '.', '')) ?>"></label>
                                 <label>Extra deduction<input type="number" step="0.01" min="0" name="adj_deduction" value="<?= e(number_format($adjD, 2, '.', '')) ?>"></label>
+                                <small>An extra deduction has no ledger of its own, so it stays in Salary payable until you settle it. For breakage or a fine that should go to its own ledger, add a component instead.</small>
                                 <label>Remark<input type="text" name="adj_remark" maxlength="255" value="<?= e((string) ($line['adj_remark'] ?? '')) ?>" placeholder="e.g. Dashain bonus"></label>
                                 <button type="submit">Save &amp; recalculate</button>
-                                
                             </form>
                         </details>
-                        <details class="pr-adjust">
+                        <details class="pr-adjust" data-pop-title="Tax override: <?= e($lineName) ?>">
                             <summary class="button secondary">Tax<?= ($line['tax_override'] ?? null) !== null ? ' *' : '' ?></summary>
-                            <form method="post" class="pr-adjust-form" style="width:260px">
-                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <form method="post" class="pr-adjust-form">
+                                <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
                                 <input type="hidden" name="action" value="edit_tax_override">
-                                <input type="hidden" name="run_id" value="<?= e((int) $run['id']) ?>">
-                                <input type="hidden" name="employee_id" value="<?= e((int) $line['payroll_employee_id']) ?>">
+                                <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+                                <input type="hidden" name="employee_id" value="<?= e($sheetEmpId) ?>">
                                 <label>System-calculated tax
-                                    <input type="text" value="<?= e(number_format((float) ($line['tax_override'] !== null ? (json_decode((string) $line['trace'], true)['withholding']['system_tax'] ?? $line['tax_month']) : $line['tax_month']), 2)) ?>" readonly></label>
+                                    <input type="text" value="<?= e($fmt((float) ($line['tax_override'] !== null ? (json_decode((string) $line['trace'], true)['withholding']['system_tax'] ?? $line['tax_month']) : $line['tax_month']))) ?>" readonly></label>
                                 <label>Approved (override) tax<input type="number" step="0.01" min="0" name="approved_tax" value="<?= ($line['tax_override'] ?? null) !== null ? e(number_format((float) $line['tax_override'], 2, '.', '')) : '' ?>"></label>
                                 <label>Reason (required)<input type="text" name="override_reason" maxlength="255" value="<?= e((string) ($line['tax_override_reason'] ?? '')) ?>"></label>
                                 <button type="submit">Apply override</button>
                                 <?php if (($line['tax_override'] ?? null) !== null): ?>
                                     <button type="submit" name="clear" value="1" class="button secondary">Clear — restore system tax</button>
                                 <?php endif; ?>
-                                
                             </form>
                         </details>
                         <?php endif; ?>
+                        </div>
                     </td>
                 </tr>
             <?php endforeach; ?>
         </tbody>
         <?php if ($lines !== []): ?>
         <?php
-        $totalCell = static function (string $key) use ($sheetTotals): string {
-            return '<td class="is-numeric" data-total="' . e($key) . '"><strong>'
+        $totalCell = static function (string $key, string $extra = '') use ($sheetTotals): string {
+            return '<td class="is-numeric' . $extra . '" data-total="' . e($key) . '"><strong>'
                 . e(number_format((float) $sheetTotals[$key], 2)) . '</strong></td>';
         };
         $totalComponentCell = static function (array $column) use ($sheetTotalComponents): string {
@@ -949,8 +1199,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <tr class="pr-total">
                 <td><strong>Total</strong> <small data-total="employees"><?= (int) $sheetTotalRows ?> employee<?= $sheetTotalRows === 1 ? '' : 's' ?></small></td>
                 <?php // Days are not a quantity that sums to anything a payroll is signed
-                      // off on - forty people each working a month is not "1,200 days" of
-                      // any use - so this cell stays empty on purpose. ?>
+                      // off on, so this cell stays empty on purpose. ?>
                 <td></td>
                 <?= $totalCell('basic') ?>
                 <?php foreach ($regularColumns as $sheetComponent): ?><?= $totalComponentCell($sheetComponent) ?><?php endforeach; ?>
@@ -959,16 +1208,16 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <?= $totalCell('overtime') ?>
                 <?php foreach ($earnedColumns as $sheetComponent): ?><?= $totalComponentCell($sheetComponent) ?><?php endforeach; ?>
                 <?= $totalCell('gross') ?>
-                <?= $totalCell('assessable_annual') ?>
-                <?= $totalCell('retirement_deduction_annual') ?>
-                <?= $totalCell('taxable_annual') ?>
+                <?= $totalCell('assessable_annual', ' yr') ?>
+                <?= $totalCell('retirement_deduction_annual', ' yr') ?>
+                <?= $totalCell('taxable_annual', ' yr') ?>
                 <?= $totalCell('tax_month') ?>
                 <?php foreach ($otherColumns as $sheetComponent): ?><?= $totalComponentCell($sheetComponent) ?><?php endforeach; ?>
                 <?= $totalCell('retirement_employee_month') ?>
                 <?= $totalCell('advance_deduction') ?>
                 <td class="is-numeric">
-                    <?php if ($sheetTotals['adj_earning'] > 0): ?><span class="mbw-pill tone-green">+<?= e(number_format($sheetTotals['adj_earning'], 2)) ?></span><?php endif; ?>
-                    <?php if ($sheetTotals['adj_deduction'] > 0): ?><span class="mbw-pill tone-amber">&minus;<?= e(number_format($sheetTotals['adj_deduction'], 2)) ?></span><?php endif; ?>
+                    <?php if ($sheetTotals['adj_earning'] > 0): ?><span class="mbw-pill tone-green">+<?= e($fmt($sheetTotals['adj_earning'])) ?></span><?php endif; ?>
+                    <?php if ($sheetTotals['adj_deduction'] > 0): ?><span class="mbw-pill tone-amber">&minus;<?= e($fmt($sheetTotals['adj_deduction'])) ?></span><?php endif; ?>
                     <?php if ($sheetTotals['adj_earning'] <= 0 && $sheetTotals['adj_deduction'] <= 0): ?>&ndash;<?php endif; ?>
                 </td>
                 <?= $totalCell('net_pay') ?>
@@ -978,10 +1227,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <?php endif; ?>
     </table>
     </div>
-    <p style="margin:10px 0 0;color:var(--mbw-muted);font-size:12px">
-        Click a row to open its full calculation trace in the inspector. Amounts are monthly unless marked (yr).
-        Worked days and OT hours save and recalculate on their own &mdash; type and press Tab, there is nothing to click.
-        <?php if ($sheetComponents !== []): ?><br>* pro-rates by worked days.<?php endif; ?>
+    <?php if ($sheetComponents !== [] || $outOfGrossColumns !== []): ?>
+    <p class="prx-sheet-note">
+        <?php if ($sheetComponents !== []): ?>* pro-rates by worked days.<?php endif; ?>
         <?php if ($outOfGrossColumns !== []): ?>
             &dagger; <?= e(implode(', ', $outOfGrossColumns)) ?>
             <?= count($outOfGrossColumns) === 1 ? 'is' : 'are' ?> set to be paid OUTSIDE gross pay, so
@@ -990,214 +1238,441 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <a href="<?= e(url('admin/payroll-settings.php#components')) ?>">Payroll settings</a> if it should be.
         <?php endif; ?>
     </p>
-</section>
-
-<aside class="mbw-card pr-inspector" aria-label="Calculation inspector" id="prInspector">
-    <div class="mbw-card-head"><h2><?= icon('analytics') ?> Tax &amp; Pay Calculation</h2></div>
-    <div id="prInspectorBody"></div>
-</aside>
-</div>
-
-<section class="mbw-card" aria-label="Component matrix" id="components">
-    <div class="mbw-card-head">
-        <h2>Component Matrix — who gets what this month</h2>
-        <div class="mbw-card-tools">
-            <?php if (in_array((string) $run['status'], ['draft', 'calculated'], true)): ?>
-                <form method="post" style="display:inline">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                    <input type="hidden" name="action" value="sync_overtime">
-                    <input type="hidden" name="run_id" value="<?= e((int) $run['id']) ?>">
-                    <button type="submit" class="button secondary" title="Scan attendance for Sunday-Saturday weeks over the threshold"><?= icon('reconcile') ?>Scan attendance for overtime</button>
-                </form>
-            <?php endif; ?>
-            <?php if ($scSummary): ?>
-                <span class="mbw-pill <?= (string) $scSummary['status'] === 'approved' ? 'tone-green' : 'tone-amber' ?>">
-                    Service charge <?= e((string) $scSummary['status']) ?>: <?= e($sym . number_format((float) $scSummary['employee_pool'], 2)) ?> to employees
-                </span>
-            <?php endif; ?>
-        </div>
-    </div>
-    <?php if ($matrixCodes === []): ?>
-        
-    <?php else: ?>
-        <div style="overflow-x:auto">
-        <table class="pr-table">
-            <thead><tr>
-                <th>Employee</th>
-                <?php foreach ($matrixCodes as $matrixCode => $matrixName): ?>
-                    <th class="is-numeric" title="<?= e($matrixName) ?>"><?= e($matrixCode) ?></th>
-                <?php endforeach; ?>
-            </tr></thead>
-            <tbody>
-                <?php foreach ($lines as $line): ?>
-                    <?php
-                    $cellByCode = [];
-                    foreach ($runComponentsByEmployee[(int) $line['payroll_employee_id']] ?? [] as $componentRow) {
-                        $cellByCode[(string) $componentRow['component_code']] = $componentRow;
-                    }
-                    ?>
-                    <tr>
-                        <td><strong><?= e($line['employee_code']) ?></strong> <?= e($line['person_name']) ?></td>
-                        <?php foreach ($matrixCodes as $matrixCode => $matrixName): ?>
-                            <?php $cell = $cellByCode[$matrixCode] ?? null; ?>
-                            <td class="is-numeric">
-                                <?php if ($cell === null): ?>
-                                    <span style="color:var(--mbw-muted)">–</span>
-                                <?php else: ?>
-                                    <?php $cellOverridden = (string) ($cell['override_reason'] ?? '') !== '' || (int) ($cell['updated_by'] ?? 0) > 0; ?>
-                                    <?php // The amount as paid, like every other screen: the matrix showing
-                                          // the configured figure beside a sheet showing the pro-rated one
-                                          // reads as two different payrolls. ?>
-                                    <?php [$cellWorked, $cellPeriod] = $sheetDays[(int) $line['payroll_employee_id']] ?? [null, null]; ?>
-                                    <span<?= $cellOverridden ? ' class="mbw-pill tone-amber" title="' . e('Suggested ' . number_format((float) ($cell['suggested_amount'] ?? 0), 2) . ($cell['override_reason'] ? ' — ' . $cell['override_reason'] : '')) . '"' : '' ?>>
-                                        <?= e(number_format(payroll_component_effective_amount($cell, $cellWorked, $cellPeriod), 2)) ?>
-                                    </span>
-                                <?php endif; ?>
-                            </td>
-                        <?php endforeach; ?>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
-        </div>
-        
     <?php endif; ?>
 </section>
 
-<section class="mbw-card" aria-label="Journal preview">
-    <div class="mbw-card-head">
-        <h2>Journal <?= $run['accrual_voucher_id'] ? '(posted — voucher #' . (int) $run['accrual_voucher_id'] . ')' : (in_array((string) $run['status'], ['posted', 'paid'], true) ? '(accrual NOT posted)' : 'Preview') ?></h2>
-        <?php if ($run['payment_voucher_id']): ?><div class="mbw-card-tools"><span class="mbw-pill tone-green">Payment voucher #<?= (int) $run['payment_voucher_id'] ?></span></div><?php endif; ?>
+<section class="mbw-card prx-panel" id="prx-detail" aria-label="Run details">
+    <div class="prx-tabs" role="tablist" aria-label="Run details">
+        <button type="button" role="tab" id="prx-t-journal" aria-controls="prx-p-journal" aria-selected="true">Journal<?= $run['accrual_voucher_id'] ? '' : ' preview' ?></button>
+        <button type="button" role="tab" id="prx-t-tax" aria-controls="prx-p-tax" aria-selected="false" tabindex="-1">Tax calculation</button>
+        <button type="button" role="tab" id="prx-t-components" aria-controls="prx-p-components" aria-selected="false" tabindex="-1">Pay components</button>
     </div>
-    <?php if (in_array((string) $run['status'], ['approved', 'posted', 'paid'], true) && !$run['accrual_voucher_id']): ?>
-        <div class="notice error" style="margin:0 0 12px">
-            <strong>The salary accrual is not posted to the books.</strong> This run was approved while auto-post was off, so the salary expense, TDS and payables were never journalised (which is why it doesn't appear correctly in the ledger / salary sheet). Post it now:
-            <form method="post" style="display:block;margin-top:8px" data-confirm="Post the salary accrual voucher for <?= e($run['period_label']) ?> (Dr salary expense &amp; employer cost / Cr TDS, retirement and net salary payable)?">
-                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                <input type="hidden" name="action" value="post_accrual">
-                <input type="hidden" name="run_id" value="<?= e((int) $run['id']) ?>">
-                <button type="submit"><?= icon('badge-check') ?>Post accrual to books</button>
-            </form>
+
+    <div class="prx-tabpanel" role="tabpanel" id="prx-p-journal" aria-labelledby="prx-t-journal">
+        <div class="prx-tabpanel-tools">
+            <h3><?= $run['accrual_voucher_id'] ? 'Posted as journal voucher #' . (int) $run['accrual_voucher_id'] : ($accrualMissing ? 'Not posted to the books yet' : 'What will be posted when you approve') ?></h3>
+            <?php if ($run['payment_voucher_id']): ?><span class="mbw-pill tone-green">Payment voucher #<?= (int) $run['payment_voucher_id'] ?></span><?php endif; ?>
         </div>
-    <?php endif; ?>
-    <?php if ($journalPreview === []): ?>
-        
-    <?php else: ?>
-        <div style="overflow-x:auto">
-        <table>
-            <thead><tr><th>Ledger</th><th>Memo</th><th class="is-numeric">Debit (<?= e($sym) ?>)</th><th class="is-numeric">Credit (<?= e($sym) ?>)</th></tr></thead>
-            <tbody>
-                <?php $drTotal = 0.0; $crTotal = 0.0; ?>
-                <?php foreach ($journalPreview as $entry): ?>
-                    <?php if ($entry['entry_type'] === 'debit') { $drTotal += $entry['amount']; } else { $crTotal += $entry['amount']; } ?>
-                    <tr>
-                        <td><?= e((string) ($ledgerNames[(int) $entry['ledger_id']] ?? ('Ledger #' . $entry['ledger_id']))) ?></td>
-                        <td><?= e((string) $entry['memo']) ?></td>
-                        <td class="is-numeric"><?= $entry['entry_type'] === 'debit' ? e(number_format($entry['amount'], 2)) : '–' ?></td>
-                        <td class="is-numeric"><?= $entry['entry_type'] === 'credit' ? e(number_format($entry['amount'], 2)) : '–' ?></td>
-                    </tr>
-                <?php endforeach; ?>
-                <?php $journalOut = round($drTotal - $crTotal, 2); ?>
-                <tr style="font-weight:700"><td colspan="2">Total<?= abs($journalOut) < 0.005 ? ' (balanced)' : '' ?></td><td class="is-numeric"><?= e(number_format($drTotal, 2)) ?></td><td class="is-numeric"><?= e(number_format($crTotal, 2)) ?></td></tr>
-                <?php if (abs($journalOut) >= 0.005): ?>
-                    <?php // Never let a broken journal look like a normal one. It cannot post -
-                          // the voucher writer rejects it - so say so here rather than leaving
-                          // the reader to subtract two totals and wonder. ?>
-                    <tr><td colspan="4" style="color:var(--mbw-red,#c0392b);font-weight:600">
-                        This journal is out by <?= e(number_format(abs($journalOut), 2)) ?> and cannot be posted.
-                        Press Recalculate; if it stays out, a component is priced differently from the pay it produced.
-                    </td></tr>
+        <?php if ($journalPreview === []): ?>
+            <p class="prx-empty">The journal appears here once the run is calculated and every payroll ledger is mapped in Payroll settings.</p>
+        <?php else: ?>
+            <div class="prx-scroll">
+            <table class="prx-journal">
+                <thead><tr><th>Ledger</th><th>Memo</th><th class="is-numeric">Debit</th><th class="is-numeric">Credit</th></tr></thead>
+                <tbody>
+                    <?php // Debits first, then credits - the order a journal is read in. Display only.
+                    $journalShown = array_merge(
+                        array_values(array_filter($journalPreview, static fn (array $j): bool => $j['entry_type'] === 'debit')),
+                        array_values(array_filter($journalPreview, static fn (array $j): bool => $j['entry_type'] !== 'debit'))
+                    ); ?>
+                    <?php foreach ($journalShown as $entry): ?>
+                        <tr class="<?= $entry['entry_type'] === 'credit' ? 'is-credit' : '' ?>">
+                            <td><?= e((string) ($ledgerNames[(int) $entry['ledger_id']] ?? ('Ledger #' . $entry['ledger_id']))) ?></td>
+                            <td><?= e((string) $entry['memo']) ?></td>
+                            <td class="is-numeric"><?= $entry['entry_type'] === 'debit' ? e($fmt((float) $entry['amount'])) : '' ?></td>
+                            <td class="is-numeric"><?= $entry['entry_type'] === 'credit' ? e($fmt((float) $entry['amount'])) : '' ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+                <tfoot>
+                    <tr><td colspan="2">Total<?= abs($journalOut) < 0.005 ? ' (balanced)' : '' ?></td><td class="is-numeric"><?= e($fmt($journalDr)) ?></td><td class="is-numeric"><?= e($fmt($journalCr)) ?></td></tr>
+                    <?php if (abs($journalOut) >= 0.005): ?>
+                        <?php // Never let a broken journal look like a normal one. It cannot post -
+                              // the voucher writer rejects it - so say so here. ?>
+                        <tr class="prx-journal-bad"><td colspan="4">
+                            This journal is out by <?= e($fmt(abs($journalOut))) ?> and cannot be posted.
+                            Press Recalculate; if it stays out, a component is priced differently from the pay it produced.
+                        </td></tr>
+                    <?php endif; ?>
+                </tfoot>
+            </table>
+            </div>
+            <?php if ($heldInPayable !== []): ?>
+                <p class="prx-held"><?= icon('scale') ?><span>Salary payable is <?= e($fmt(array_sum($heldInPayable))) ?> more than net pay because it also holds <?= e($heldText) ?>. That is expected: these deductions have no ledger of their own.</span></p>
+            <?php endif; ?>
+        <?php endif; ?>
+    </div>
+
+    <div class="prx-tabpanel" role="tabpanel" id="prx-p-tax" aria-labelledby="prx-t-tax" hidden>
+        <div class="prx-calc">
+            <div class="prx-calc-side">
+                <h3>Tax and pay working</h3>
+                <p>Pick an employee on the worksheet to see how their tax for <?= e($runMonth) ?> was worked out.</p>
+            </div>
+            <div id="prInspectorBody"><p class="prx-empty">Click an employee name on the worksheet.</p></div>
+        </div>
+    </div>
+
+    <div class="prx-tabpanel" role="tabpanel" id="prx-p-components" aria-labelledby="prx-t-components" hidden>
+        <div class="prx-tabpanel-tools">
+            <h3>Who gets what this month</h3>
+            <div class="prx-act">
+                <?php if ($scSummary): ?>
+                    <span class="mbw-pill <?= (string) $scSummary['status'] === 'approved' ? 'tone-green' : 'tone-amber' ?>">
+                        Service charge <?= e((string) $scSummary['status']) ?>: <?= e($sym . number_format((float) $scSummary['employee_pool'], 2)) ?> to employees
+                    </span>
                 <?php endif; ?>
-            </tbody>
-        </table>
+                <?php if ($isEditable): ?>
+                    <form method="post">
+                        <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+                        <input type="hidden" name="action" value="sync_overtime">
+                        <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+                        <button type="submit" class="button secondary" title="Scan attendance for Sunday-Saturday weeks over the threshold"><?= icon('reconcile') ?>Scan attendance for overtime</button>
+                    </form>
+                <?php endif; ?>
+            </div>
         </div>
-    <?php endif; ?>
+        <?php if ($matrixCodes === []): ?>
+            <p class="prx-empty">No pay components on this run yet. Set them up under Payroll settings, then Recalculate.</p>
+        <?php else: ?>
+            <div class="prx-scroll">
+            <table class="pr-table">
+                <thead><tr>
+                    <th>Employee</th>
+                    <?php foreach ($matrixCodes as $matrixCode => $matrixName): ?>
+                        <th class="is-numeric" title="<?= e($matrixCode) ?>"><?= e($matrixName) ?></th>
+                    <?php endforeach; ?>
+                </tr></thead>
+                <tbody>
+                    <?php foreach ($lines as $line): ?>
+                        <?php
+                        $cellByCode = [];
+                        foreach ($runComponentsByEmployee[(int) $line['payroll_employee_id']] ?? [] as $componentRow) {
+                            $cellByCode[(string) $componentRow['component_code']] = $componentRow;
+                        }
+                        [$cellWorked, $cellPeriod] = $sheetDays[(int) $line['payroll_employee_id']] ?? [null, null];
+                        ?>
+                        <tr>
+                            <td><strong><?= e($line['person_name']) ?></strong> <small class="prx-muted"><?= e($line['employee_code']) ?></small></td>
+                            <?php foreach ($matrixCodes as $matrixCode => $matrixName): ?>
+                                <?php $cell = $cellByCode[$matrixCode] ?? null; ?>
+                                <td class="is-numeric">
+                                    <?php if ($cell === null): ?>
+                                        <span class="prx-muted">&ndash;</span>
+                                    <?php else: ?>
+                                        <?php $cellOverridden = (string) ($cell['override_reason'] ?? '') !== '' || (int) ($cell['updated_by'] ?? 0) > 0; ?>
+                                        <?php // The amount as paid, like every other screen. ?>
+                                        <span<?= $cellOverridden ? ' class="mbw-pill tone-amber" title="' . e('Suggested ' . number_format((float) ($cell['suggested_amount'] ?? 0), 2) . ($cell['override_reason'] ? ' — ' . $cell['override_reason'] : '')) . '"' : '' ?>>
+                                            <?= e($fmt(payroll_component_effective_amount($cell, $cellWorked, $cellPeriod))) ?>
+                                        </span>
+                                    <?php endif; ?>
+                                </td>
+                            <?php endforeach; ?>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+            </div>
+        <?php endif; ?>
+    </div>
 </section>
+
+<?php if ($isEditable && !$hasErrors): ?>
+<dialog class="prx-dlg" id="prx-approve" aria-labelledby="prx-h-approve">
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+        <input type="hidden" name="action" value="approve_post">
+        <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+        <h2 id="prx-h-approve">Approve and post <?= e($runName) ?>?</h2>
+        <p>This approves the run<?= (int) ($settings['auto_post'] ?? 1) === 1 ? ' and posts the journal to your books' : '. Auto-post is off, so you will post the journal afterwards' ?>. The worksheet will be locked.</p>
+        <dl class="prx-facts">
+            <div><dt>Employees</dt><dd><?= count(payroll_run_lines($runIdView)) ?></dd></div>
+            <div><dt>Net payable</dt><dd><?= e(trim($sym) . ' ' . $fmt($kpi['net'])) ?></dd></div>
+            <?php if ($journalPreview !== []): ?><div><dt>Journal total</dt><dd><?= e(trim($sym) . ' ' . $fmt($journalDr)) ?></dd></div><?php endif; ?>
+        </dl>
+        <div class="prx-dlg-foot">
+            <button type="button" class="button secondary" data-close>Go back</button>
+            <button type="submit"><?= icon('badge-check') ?>Approve and post</button>
+        </div>
+    </form>
+</dialog>
+<?php endif; ?>
+
+<?php if (in_array($runStatus, ['approved', 'posted'], true)): ?>
+<dialog class="prx-dlg" id="prx-pay" aria-labelledby="prx-h-pay">
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+        <input type="hidden" name="action" value="record_payment">
+        <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+        <h2 id="prx-h-pay">Record the salary payment for <?= e($runName) ?></h2>
+        <p>This posts a bank payment voucher for the total net pay.</p>
+        <div class="prx-grid">
+            <label>Payment date<input type="date" name="payment_date" value="<?= e(date('Y-m-d')) ?>" required></label>
+        </div>
+        <dl class="prx-facts">
+            <div><dt>Net pay to be paid</dt><dd><?= e(trim($sym) . ' ' . $fmt((float) ($run['total_net'] ?? 0))) ?></dd></div>
+        </dl>
+        <div class="prx-dlg-foot">
+            <button type="button" class="button secondary" data-close>Go back</button>
+            <button type="submit"><?= icon('bank') ?>Record payment</button>
+        </div>
+    </form>
+</dialog>
+<?php endif; ?>
+
+<?php if ($isEditable): ?>
+<dialog class="prx-dlg" id="prx-cancel" aria-labelledby="prx-h-cancel">
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+        <input type="hidden" name="action" value="cancel_run">
+        <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+        <h2 id="prx-h-cancel">Cancel the <?= e($runName) ?> run?</h2>
+        <p>It will be marked cancelled and can no longer be approved. You can create a new run for the same month afterwards.</p>
+        <div class="prx-dlg-foot">
+            <button type="button" class="button secondary" data-close>Keep run</button>
+            <button type="submit" class="button danger">Cancel run</button>
+        </div>
+    </form>
+</dialog>
+<?php endif; ?>
+
+<?php if ($canDelete): ?>
+<dialog class="prx-dlg" id="prx-delete" aria-labelledby="prx-h-delete">
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+        <input type="hidden" name="action" value="delete_run">
+        <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+        <h2 id="prx-h-delete">Delete the <?= e($runName) ?> sheet?</h2>
+        <p>This removes the worksheet and its calculations for <?= count(payroll_run_lines($runIdView)) ?> employee(s). Nothing is in the books for it. This cannot be undone.</p>
+        <div class="prx-dlg-foot">
+            <button type="button" class="button secondary" data-close>Keep sheet</button>
+            <button type="submit" class="button danger"><?= icon('trash') ?>Delete sheet</button>
+        </div>
+    </form>
+</dialog>
+<?php endif; ?>
+
+<?php endif; /* $run */ ?>
+
+<dialog class="prx-dlg" id="prx-new" aria-labelledby="prx-h-new">
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+        <input type="hidden" name="action" value="create_run">
+        <h2 id="prx-h-new">New payroll run</h2>
+        <p>This creates a run and calculates it straight away. You can still change it before approval.</p>
+        <div class="prx-grid">
+            <label>Period month<select name="period_no"><?php for ($m = 1; $m <= 12; $m++): ?><option value="<?= $m ?>"><?= e(payroll_bs_month_name($m)) ?></option><?php endfor; ?></select></label>
+            <label>Employees
+                <select data-emp-scope>
+                    <option value="all">All employees</option>
+                    <option value="some">Choose employees</option>
+                </select>
+            </label>
+            <div class="prx-wide prx-pickemp" data-emp-list hidden>
+                <?php foreach ($rosterForRun as $rosterEmp): ?>
+                    <label><input type="checkbox" name="employee_ids[]" value="<?= (int) $rosterEmp['id'] ?>"><?= e($rosterEmp['employee_code'] . ' — ' . ($rosterEmp['person_name'] ?? $rosterEmp['name'] ?? '')) ?></label>
+                <?php endforeach; ?>
+                <?php if ($rosterForRun === []): ?><p>No employees enrolled yet.</p><?php endif; ?>
+            </div>
+            <label>Pay date<input type="date" name="pay_date" value="<?= e(date('Y-m-d')) ?>"></label>
+            <label><span>Voucher date <i>optional</i></span><input type="date" name="voucher_date" title="Accounting date for the payroll postings. Leave blank to use the pay date."></label>
+            <label class="prx-wide"><span>Label <i>optional, defaults to the month name</i></span><input type="text" name="period_label" maxlength="60" placeholder="For example, Dashain bonus"></label>
+        </div>
+        <div class="prx-dlg-foot">
+            <button type="button" class="button secondary" data-close>Close</button>
+            <button type="submit"><?= icon('plus') ?>Create and calculate</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="prx-dlg" id="prx-pop" aria-labelledby="prx-h-pop">
+    <div class="prx-dlg-body">
+        <h2 id="prx-h-pop"></h2>
+        <div class="prx-pop-slot"></div>
+        <div class="prx-dlg-foot"><button type="button" class="button secondary" data-close>Close</button></div>
+    </div>
+</dialog>
 
 <script>
 (function () {
-    var body = document.getElementById('prInspectorBody');
-    var fmt = function (n) { return Number(n).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2}); };
-    document.querySelectorAll('.pr-line').forEach(function (row) {
-        row.addEventListener('click', function (event) {
-            if (event.target.closest('a, button, form')) { return; }
-            var trace;
-            try { trace = JSON.parse(row.getAttribute('data-line-trace') || '{}'); } catch (err) { return; }
-            document.querySelectorAll('.pr-line.is-selected').forEach(function (r) { r.classList.remove('is-selected'); });
-            row.classList.add('is-selected');
-            var html = '<div class="pr-ins-name">' + (row.getAttribute('data-line-name') || '') + '</div>';
-            html += '<div class="pr-ins-row"><span>Category</span><b>' + (trace.category || '-') + (trace.first_slab_exempt ? ' (SSF: first slab exempt)' : '') + '</b></div>';
-            var components = trace.components || [];
-            html += '<div class="pr-ins-sub">Monthly components</div>';
-            components.forEach(function (c) {
-                html += '<div class="pr-ins-row"><span>' + c.label + (c.taxable ? '' : ' (non-taxable)') + '</span><b>' + fmt(c.amount) + '</b></div>';
-            });
-            html += '<div class="pr-ins-sub">Annualization</div><div class="pr-ins-note">' + (trace.annualization || '') + '</div>';
-            var proj = trace.projection;
-            if (proj) {
-                html += '<div class="pr-ins-sub">Projected annual tax (employment periods ' + proj.start_period + '–' + proj.end_period + ')</div>';
-                html += '<div class="pr-ins-row"><span>Actual regular income to date</span><b>' + fmt(proj.actual_regular_to_date) + '</b></div>';
-                html += '<div class="pr-ins-row"><span>Actual irregular income to date</span><b>' + fmt(proj.actual_irregular_to_date) + '</b></div>';
-                html += '<div class="pr-ins-row"><span>Current period — regular</span><b>' + fmt(proj.current_regular) + '</b></div>';
-                html += '<div class="pr-ins-row"><span>Current period — irregular (earned only)</span><b>' + fmt(proj.current_irregular) + '</b></div>';
-                html += '<div class="pr-ins-row"><span>Projected future REGULAR income</span><b>' + fmt(proj.projected_future_regular) + '</b></div>';
-                if (proj.manual_projected > 0) {
-                    html += '<div class="pr-ins-row"><span>Approved manual projections</span><b>' + fmt(proj.manual_projected) + '</b></div>';
-                }
-                if (proj.prior_employment_income > 0) {
-                    html += '<div class="pr-ins-row"><span>Prior employment income (approved)</span><b>' + fmt(proj.prior_employment_income) + '</b></div>';
-                }
-                html += '<div class="pr-ins-row"><span>Estimated annual taxable (assessable)</span><b>' + fmt(proj.estimated_annual_taxable) + '</b></div>';
-                if (proj.projected_periods && proj.projected_periods.length) {
-                    html += '<details style="margin:4px 0"><summary style="cursor:pointer;font-size:12px">Period-by-period projection (' + proj.projected_periods.length + ' future months)</summary>';
-                    proj.projected_periods.forEach(function (pp) {
-                        html += '<div class="pr-ins-row"><span>Period ' + pp.period + ' (basic ' + fmt(pp.basic) + ')</span><b>' + fmt(pp.assessable) + '</b></div>';
-                    });
-                    html += '</details>';
-                }
-                html += '<div class="pr-ins-row"><span>Remaining periods (incl. current)</span><b>' + proj.remaining_periods + '</b></div>';
-                html += '<div class="pr-ins-row"><span>Remaining tax to withhold</span><b>' + fmt(proj.remaining_tax) + '</b></div>';
-                if (proj.excess_tax > 0) {
-                    html += '<div class="pr-ins-row" style="color:var(--mbw-red, #c0392b)"><span>EXCESS tax already deducted</span><b>' + fmt(proj.excess_tax) + '</b></div>';
-                    html += '<div class="pr-ins-note">Treatment: ' + (proj.excess_treatment || 'offset') + ' — see Payroll Settings.</div>';
-                }
-                if (trace.withholding && trace.withholding.tax_override !== null && trace.withholding.tax_override !== undefined) {
-                    html += '<div class="pr-ins-row" style="color:var(--mbw-amber, #b9770e)"><span>Approved override (system ' + fmt(trace.withholding.system_tax) + ')</span><b>' + fmt(trace.withholding.tax_override) + '</b></div>';
-                }
-            }
-            if (trace.retirement && trace.retirement.scheme !== 'none') {
-                html += '<div class="pr-ins-sub">Retirement deduction (' + trace.retirement.scheme.toUpperCase() + ')</div>';
-                html += '<div class="pr-ins-row"><span>Annual contribution</span><b>' + fmt(trace.retirement.annual_contribution) + '</b></div>';
-                html += '<div class="pr-ins-row"><span>Limit (' + '% of assessable)</span><b>' + fmt(trace.retirement.limit_pct_amount) + '</b></div>';
-                html += '<div class="pr-ins-row"><span>Absolute cap</span><b>' + fmt(trace.retirement.limit_cap) + '</b></div>';
-                html += '<div class="pr-ins-row"><span>Allowed deduction</span><b>' + fmt(trace.retirement.allowed) + '</b></div>';
-            }
-            html += '<div class="pr-ins-sub">Slab-wise annual tax</div>';
-            (trace.slabs || []).forEach(function (s) {
-                html += '<div class="pr-ins-row"><span>' + s.band + ' @ ' + s.rate + '%</span><b>' + fmt(s.tax) + '</b></div>';
-            });
-            if (trace.withholding) {
-                html += '<div class="pr-ins-sub">Withholding</div>';
-                // The one number a payslip conversation is actually about. Older
-                // traces predate the field, so fall back to the override-or-system
-                // pair they do carry rather than printing nothing.
-                var taxThisMonth = trace.withholding.tax_month;
-                if (taxThisMonth === undefined || taxThisMonth === null) {
-                    taxThisMonth = (trace.withholding.tax_override !== null && trace.withholding.tax_override !== undefined)
-                        ? trace.withholding.tax_override : trace.withholding.system_tax;
-                }
-                html += '<div class="pr-ins-row" style="font-size:13.5px"><span>Tax deducted THIS month</span><b>' + fmt(taxThisMonth) + '</b></div>';
-                html += '<div class="pr-ins-row"><span>Method</span><b>' + trace.withholding.method + '</b></div>';
-                html += '<div class="pr-ins-row"><span>Period / months left</span><b>' + trace.withholding.period_no + ' / ' + trace.withholding.months_remaining + '</b></div>';
-                html += '<div class="pr-ins-row"><span>Tax withheld YTD</span><b>' + fmt(trace.withholding.ytd_withheld) + '</b></div>';
-            }
-            (trace.loans || []).forEach(function (loan) {
-                html += '<div class="pr-ins-row"><span>Advance: ' + loan.title + '</span><b>' + fmt(loan.amount) + '</b></div>';
-            });
-            html += '<div class="pr-ins-note">Rule version: ' + (trace.tax_version_label || '-') + ' (#' + (trace.tax_version_id || '-') + ')</div>';
-            body.innerHTML = html;
+    // Dialogs, tabs, the More actions menu and the yearly columns switch.
+    // Interface only: no amount is worked out here.
+    var all = function (selector, root) { return Array.prototype.slice.call((root || document).querySelectorAll(selector)); };
+
+    all('[data-open]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var dialog = document.getElementById(button.getAttribute('data-open'));
+            var menu = button.closest('details.prx-menu');
+            if (menu) { menu.open = false; }
+            if (dialog && dialog.showModal) { dialog.showModal(); }
         });
     });
+    all('dialog.prx-dlg').forEach(function (dialog) {
+        all('[data-close]', dialog).forEach(function (b) { b.addEventListener('click', function () { dialog.close(); }); });
+        dialog.addEventListener('click', function (event) { if (event.target === dialog) { dialog.close(); } });
+    });
+
+    // Row and reopen pop-overs open in a dialog, so a table that scrolls
+    // sideways can never cut them off. The form is moved, not copied, and put
+    // back on close, so it submits exactly as it always did.
+    var pop = document.getElementById('prx-pop');
+    var slot = pop ? pop.querySelector('.prx-pop-slot') : null;
+    var popHome = null;
+    all('details.pr-adjust').forEach(function (details) {
+        var summary = details.querySelector('summary');
+        summary.addEventListener('click', function (event) {
+            if (!pop || !pop.showModal) { return; }
+            event.preventDefault();
+            var panel = details.querySelector('.pr-adjust-form');
+            if (!panel) { return; }
+            popHome = details;
+            pop.querySelector('h2').textContent = details.getAttribute('data-pop-title') || summary.textContent.trim();
+            slot.appendChild(panel);
+            pop.showModal();
+            var first = panel.querySelector('input:not([type=hidden]):not([readonly]), textarea, select');
+            if (first) { first.focus(); }
+        });
+    });
+    if (pop) {
+        pop.addEventListener('close', function () {
+            var panel = slot.firstElementChild;
+            if (panel && popHome) { popHome.appendChild(panel); }
+            popHome = null;
+        });
+    }
+
+    var menu = document.querySelector('details.prx-menu');
+    if (menu) {
+        document.addEventListener('click', function (event) { if (menu.open && !event.target.closest('details.prx-menu')) { menu.open = false; } });
+        document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); } });
+    }
+
+    var scope = document.querySelector('[data-emp-scope]');
+    var empList = document.querySelector('[data-emp-list]');
+    if (scope && empList) {
+        scope.addEventListener('change', function () {
+            empList.hidden = scope.value !== 'some';
+            if (empList.hidden) { all('input[type=checkbox]', empList).forEach(function (c) { c.checked = false; }); }
+        });
+    }
+
+    var yearly = document.querySelector('[data-yearly]');
+    var sheet = document.querySelector('.prx-sheet');
+    if (yearly && sheet) {
+        yearly.addEventListener('change', function () { sheet.classList.toggle('is-wide', yearly.checked); });
+    }
+
+    var tabs = all('.prx-tabs [role=tab]');
+    var showTab = function (tab, focus) {
+        tabs.forEach(function (t) {
+            var on = t === tab;
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+            t.tabIndex = on ? 0 : -1;
+            document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+        });
+        if (focus) { tab.focus(); }
+    };
+    tabs.forEach(function (tab, i) {
+        tab.addEventListener('click', function () { showTab(tab); });
+        tab.addEventListener('keydown', function (event) {
+            var move = {ArrowRight: 1, ArrowLeft: -1}[event.key];
+            if (move) { showTab(tabs[(i + move + tabs.length) % tabs.length], true); }
+        });
+    });
+    window.prxShowTab = function (name, scroll) {
+        var tab = document.getElementById('prx-t-' + name);
+        if (!tab) { return; }
+        showTab(tab);
+        if (scroll) { document.getElementById('prx-detail').scrollIntoView({behavior: 'smooth', block: 'start'}); }
+    };
+    all('[data-tab]').forEach(function (b) { b.addEventListener('click', function () { window.prxShowTab(b.getAttribute('data-tab'), true); }); });
+    if (window.location.hash === '#components') { window.prxShowTab('components', true); }
+})();
+</script>
+
+<?php if ($run): ?>
+<script>
+(function () {
+    var body = document.getElementById('prInspectorBody');
+    if (!body) { return; }
+    var fmt = function (n) { return Number(n).toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2}); };
+    var esc = function (s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; };
+    var show = function (row) {
+        var trace;
+        try { trace = JSON.parse(row.getAttribute('data-line-trace') || '{}'); } catch (err) { return; }
+        document.querySelectorAll('.pr-line.is-selected').forEach(function (r) { r.classList.remove('is-selected'); });
+        row.classList.add('is-selected');
+        var html = '<div class="pr-ins-name">' + esc(row.getAttribute('data-line-name') || '') + '</div>';
+        html += '<div class="pr-ins-row"><span>Category</span><b>' + esc(trace.category || '-') + (trace.first_slab_exempt ? ' (SSF: first slab exempt)' : '') + '</b></div>';
+        var components = trace.components || [];
+        html += '<div class="pr-ins-sub">Monthly components</div>';
+        components.forEach(function (c) {
+            html += '<div class="pr-ins-row"><span>' + esc(c.label) + (c.taxable ? '' : ' (non-taxable)') + '</span><b>' + fmt(c.amount) + '</b></div>';
+        });
+        html += '<div class="pr-ins-sub">Annualization</div><div class="pr-ins-note">' + esc(trace.annualization || '') + '</div>';
+        var proj = trace.projection;
+        if (proj) {
+            html += '<div class="pr-ins-sub">Projected annual tax (employment periods ' + esc(proj.start_period) + '–' + esc(proj.end_period) + ')</div>';
+            html += '<div class="pr-ins-row"><span>Actual regular income to date</span><b>' + fmt(proj.actual_regular_to_date) + '</b></div>';
+            html += '<div class="pr-ins-row"><span>Actual irregular income to date</span><b>' + fmt(proj.actual_irregular_to_date) + '</b></div>';
+            html += '<div class="pr-ins-row"><span>Current period — regular</span><b>' + fmt(proj.current_regular) + '</b></div>';
+            html += '<div class="pr-ins-row"><span>Current period — irregular (earned only)</span><b>' + fmt(proj.current_irregular) + '</b></div>';
+            html += '<div class="pr-ins-row"><span>Projected future REGULAR income</span><b>' + fmt(proj.projected_future_regular) + '</b></div>';
+            if (proj.manual_projected > 0) {
+                html += '<div class="pr-ins-row"><span>Approved manual projections</span><b>' + fmt(proj.manual_projected) + '</b></div>';
+            }
+            if (proj.prior_employment_income > 0) {
+                html += '<div class="pr-ins-row"><span>Prior employment income (approved)</span><b>' + fmt(proj.prior_employment_income) + '</b></div>';
+            }
+            html += '<div class="pr-ins-row"><span>Estimated annual taxable (assessable)</span><b>' + fmt(proj.estimated_annual_taxable) + '</b></div>';
+            if (proj.projected_periods && proj.projected_periods.length) {
+                html += '<details><summary class="pr-ins-note">Period-by-period projection (' + proj.projected_periods.length + ' future months)</summary>';
+                proj.projected_periods.forEach(function (pp) {
+                    html += '<div class="pr-ins-row"><span>Period ' + esc(pp.period) + ' (basic ' + fmt(pp.basic) + ')</span><b>' + fmt(pp.assessable) + '</b></div>';
+                });
+                html += '</details>';
+            }
+            html += '<div class="pr-ins-row"><span>Remaining periods (incl. current)</span><b>' + esc(proj.remaining_periods) + '</b></div>';
+            html += '<div class="pr-ins-row"><span>Remaining tax to withhold</span><b>' + fmt(proj.remaining_tax) + '</b></div>';
+            if (proj.excess_tax > 0) {
+                html += '<div class="pr-ins-row" style="color:var(--color-danger)"><span>EXCESS tax already deducted</span><b>' + fmt(proj.excess_tax) + '</b></div>';
+                html += '<div class="pr-ins-note">Treatment: ' + esc(proj.excess_treatment || 'offset') + ' — see Payroll Settings.</div>';
+            }
+            if (trace.withholding && trace.withholding.tax_override !== null && trace.withholding.tax_override !== undefined) {
+                html += '<div class="pr-ins-row" style="color:var(--color-warning)"><span>Approved override (system ' + fmt(trace.withholding.system_tax) + ')</span><b>' + fmt(trace.withholding.tax_override) + '</b></div>';
+            }
+        }
+        if (trace.retirement && trace.retirement.scheme !== 'none') {
+            html += '<div class="pr-ins-sub">Retirement deduction (' + esc(String(trace.retirement.scheme).toUpperCase()) + ')</div>';
+            html += '<div class="pr-ins-row"><span>Annual contribution</span><b>' + fmt(trace.retirement.annual_contribution) + '</b></div>';
+            html += '<div class="pr-ins-row"><span>Limit (% of assessable)</span><b>' + fmt(trace.retirement.limit_pct_amount) + '</b></div>';
+            html += '<div class="pr-ins-row"><span>Absolute cap</span><b>' + fmt(trace.retirement.limit_cap) + '</b></div>';
+            html += '<div class="pr-ins-row"><span>Allowed deduction</span><b>' + fmt(trace.retirement.allowed) + '</b></div>';
+        }
+        html += '<div class="pr-ins-sub">Slab-wise annual tax</div>';
+        (trace.slabs || []).forEach(function (s) {
+            html += '<div class="pr-ins-row"><span>' + esc(s.band) + ' @ ' + esc(s.rate) + '%</span><b>' + fmt(s.tax) + '</b></div>';
+        });
+        if (trace.withholding) {
+            html += '<div class="pr-ins-sub">Withholding</div>';
+            // Older traces predate tax_month, so fall back to the
+            // override-or-system pair they do carry.
+            var taxThisMonth = trace.withholding.tax_month;
+            if (taxThisMonth === undefined || taxThisMonth === null) {
+                taxThisMonth = (trace.withholding.tax_override !== null && trace.withholding.tax_override !== undefined)
+                    ? trace.withholding.tax_override : trace.withholding.system_tax;
+            }
+            html += '<div class="pr-ins-row"><span><b>Tax deducted THIS month</b></span><b>' + fmt(taxThisMonth) + '</b></div>';
+            html += '<div class="pr-ins-row"><span>Method</span><b>' + esc(trace.withholding.method) + '</b></div>';
+            html += '<div class="pr-ins-row"><span>Period / months left</span><b>' + esc(trace.withholding.period_no) + ' / ' + esc(trace.withholding.months_remaining) + '</b></div>';
+            html += '<div class="pr-ins-row"><span>Tax withheld YTD</span><b>' + fmt(trace.withholding.ytd_withheld) + '</b></div>';
+        }
+        (trace.loans || []).forEach(function (loan) {
+            html += '<div class="pr-ins-row"><span>Advance: ' + esc(loan.title) + '</span><b>' + fmt(loan.amount) + '</b></div>';
+        });
+        html += '<div class="pr-ins-note">Rule version: ' + esc(trace.tax_version_label || '-') + ' (#' + esc(trace.tax_version_id || '-') + ')</div>';
+        body.innerHTML = html;
+    };
+    window.prxInspect = show;
+    document.querySelectorAll('.pr-line').forEach(function (row) {
+        row.addEventListener('click', function (event) {
+            if (event.target.closest('a, form, details, input')) { return; }
+            show(row);
+            if (event.target.closest('[data-show-tax]') && window.prxShowTab) { window.prxShowTab('tax', true); }
+        });
+    });
+    var firstRow = document.querySelector('.pr-line');
+    if (firstRow) { show(firstRow); }
 })();
 </script>
 
@@ -1211,13 +1686,12 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     // sum worked out here - so the screen can only ever show figures the engine
     // produced. Without JavaScript the same form still posts and reloads the
     // page, so the boxes keep working with scripting off.
-    var table = document.querySelector('.pr-table');
+    var table = document.querySelector('.prx-sheet .pr-table');
     if (!table) { return; }
     var boxes = table.querySelectorAll('input[data-dh]');
     if (!boxes.length) { return; }
 
-    // Matches PHP's number_format: plain thousands, two decimals. (The inspector
-    // uses en-IN grouping; mixing the two inside one row would look like a bug.)
+    // Matches PHP's number_format: plain thousands, two decimals.
     var fmt = function (n) {
         return Number(n).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
     };
@@ -1226,9 +1700,6 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     var say = function (message) {
         if (!toast) {
             toast = document.createElement('div');
-            // Painted by .mbw-toast rather than here: a colour written into
-            // script cannot follow the theme, and this one was a maroon
-            // nothing else in the app uses.
             toast.className = 'mbw-toast';
             toast.setAttribute('role', 'alert');
             toast.style.display = 'none';
@@ -1259,8 +1730,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 var amount = (data.components || {})[cell.getAttribute('data-comp')];
                 cell.textContent = (amount === undefined || amount === null) ? '\u2013' : fmt(amount);
             });
-            // A warning that has been fixed has to stop showing, or the sheet
-            // keeps accusing a row that is now fine.
+            // A warning that has been fixed has to stop showing.
             var pill = row.querySelector('[data-status-pill]');
             if (pill) {
                 pill.innerHTML = data.line_status === 'warning'
@@ -1272,23 +1742,20 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 row.classList.add('pr-line-' + data.line_status);
             }
             if (data.trace) { row.setAttribute('data-line-trace', data.trace); }
-            // A box left reading 40 beside a row calculated on 30 is a lie the
-            // clerk has no way to spot. Show the number that was actually used -
-            // unless they are still typing in it.
+            // Show the number that was actually used, unless they are still typing.
             var daysBox = row.querySelector('input[data-dh="days"]');
             if (daysBox && daysBox !== document.activeElement) {
                 daysBox.value = (data.worked_days === null || data.worked_days === undefined)
                     ? '' : String(data.worked_days);
             }
-            // Keep the inspector honest about the row it is showing.
-            if (row.classList.contains('is-selected')) { row.click(); }
+            // Keep the tax working honest about the row it is showing.
+            if (row.classList.contains('is-selected') && window.prxInspect) { window.prxInspect(row); }
         });
         retotal(lines);
     };
 
     // Totals are re-summed over the rows ON SCREEN, from the same server figures
-    // the rows were just painted with. A total left stale after a recalculation
-    // is worse than no total: it is the number somebody signs.
+    // the rows were just painted with.
     var TOTAL_KEYS = ['basic', 'regular_pay', 'overtime_hours', 'overtime', 'gross',
         'assessable_annual', 'retirement_deduction_annual', 'taxable_annual', 'tax_month',
         'retirement_employee_month', 'advance_deduction', 'net_pay'];
@@ -1301,13 +1768,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         var complete = true;
         table.querySelectorAll('.pr-line[data-emp]').forEach(function (row) {
             var data = lines[row.getAttribute('data-emp')];
-            if (!data) {
-                // A row the server did not mention cannot be added up here. Rather
-                // than print a total that silently omits it, leave the totals as
-                // the server rendered them.
-                complete = false;
-                return;
-            }
+            if (!data) { complete = false; return; }
             counted++;
             TOTAL_KEYS.forEach(function (key) {
                 if (data[key] !== null && data[key] !== undefined) {
@@ -1356,9 +1817,8 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             }
             repaint(result.lines);
         }).catch(function () {
-            // Anything the browser could not parse - a session that expired into
-            // a login page, a server error - is answered by the plain form post,
-            // which lands on a page that can actually explain itself.
+            // Anything the browser could not parse is answered by the plain
+            // form post, which lands on a page that can explain itself.
             form.dataset.busy = '';
             form.submit();
         });
