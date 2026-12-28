@@ -1122,7 +1122,8 @@ function access_level_capability_for_action(string $action): string
  */
 function user_can_do(string $module, string $action, ?array $user = null): bool
 {
-    if (function_exists('company_module_enabled') && !company_module_enabled($module)) return false;
+    // Attendance stays open to the Super Admin even where the company has it switched off.
+    if (function_exists('company_module_enabled') && !company_module_enabled($module) && !($module === 'hr' && user_is_super_admin($user))) return false;
     $user = $user ?? current_user();
     if (!$user) {
         return false;

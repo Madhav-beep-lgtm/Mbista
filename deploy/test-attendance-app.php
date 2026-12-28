@@ -68,3 +68,27 @@ try {
     db()->exec("DELETE FROM users WHERE id IN ($list)");
 }
 echo "Attendance app: all checks passed.\n";
+
+// The office calendar: weekly holiday, saved days, a working Saturday, and leave days.
+office_calendar_ensure_schema();
+db()->beginTransaction();
+db()->exec("DELETE FROM office_holidays WHERE company_id = $firm");
+wa_setting_put('office_weekly_off', '6');
+$add = db()->prepare('INSERT INTO office_holidays (company_id, holiday_date, kind, name) VALUES (?, ?, ?, ?)');
+$add->execute([$firm, '2027-01-15', 'festival', 'Maghe Sankranti']);
+$add->execute([$firm, '2027-01-09', 'working', 'Filing work']);
+unset($GLOBALS['office_day_seen']);
+check(office_day('2027-01-16')['kind'] === 'weekly' && office_day('2027-01-15')['name'] === 'Maghe Sankranti', 'Saturday and festival are off');
+check(office_day('2027-01-09') === null && office_day('2027-01-14') === null, 'A working Saturday and a plain day are not');
+$type = static function (string $name, int $cuts) use ($firm): int {
+    db()->prepare('INSERT INTO leave_types (company_id, name, default_days_per_year, deduct_salary) VALUES (?, ?, 5, ?)')->execute([$firm, $name, $cuts]);
+    return (int) db()->lastInsertId();
+};
+$paid = $type('Test paid leave', 0); $cut = $type('Test cut leave', 1);
+check(office_leave_days($firm, $paid, '2027-01-14', '2027-01-18') === 3, 'Holidays are not counted as leave');
+check(office_leave_days($firm, $cut, '2027-01-14', '2027-01-18') === 5, 'Salary-cutting leave counts like payroll');
+check(office_leave_days($firm, $paid, '2027-01-15', '2027-01-16') === 0, 'Nothing to take on closed days');
+check(attendance_punch_flag('in', '2027-01-14 11:00:00') === 'Late' && attendance_punch_flag('in', '2027-01-15 11:00:00') === '', 'Nobody is late on a holiday');
+check(attendance_punch_flag('out', '2027-01-14 00:30:00', '2027-01-13') === '', 'A check-out after midnight is not early');
+db()->rollBack();
+echo "Office calendar: all checks passed.\n";

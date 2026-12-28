@@ -27,6 +27,9 @@ $boardLeave = array_flip(array_map('intval', $leaveStmt->fetchAll(PDO::FETCH_COL
 
 $boardCount = ['in' => 0, 'out' => 0, 'none' => 0, 'away' => 0];
 foreach ($boardRows as $personId => $row) {
+    if (empty($row['day']['check_in_time']) && isset($boardLeave[$personId])) {
+        continue;
+    }
     $boardCount[empty($row['day']['check_in_time']) ? 'none' : (empty($row['day']['check_out_time']) ? 'in' : 'out')]++;
     foreach ($boardPunches[$personId] ?? [] as $punch) {
         if ($punch['location_status'] !== 'ok' || ($punch['at_office'] !== null && (int) $punch['at_office'] === 0)) {
@@ -37,13 +40,14 @@ foreach ($boardRows as $personId => $row) {
 }
 
 /** One check-in or check-out: time, place with its map, and the phone behind it. */
-$boardCell = static function (?string $time, ?array $punch, string $kind): void {
+$boardOff = office_day($boardDate);
+$boardCell = static function (?string $time, ?array $punch, string $kind) use ($boardDate): void {
     if ($time === null || $time === '') {
         echo '–';
 
         return;
     }
-    $flag = attendance_punch_flag($kind, $time);
+    $flag = attendance_punch_flag($kind, $time, $boardDate);
     echo '<strong>' . e(date('g:i A', strtotime($time))) . '</strong>' . ($flag !== '' ? ' <span class="mbw-pill tone-amber">' . $flag . '</span>' : '');
     if ($punch === null) {
         echo '<small class="att-sub">Entered in the portal</small>';
@@ -63,14 +67,14 @@ $boardSuper = user_is_super_admin();
 $appUrl = site_url('work', 'attendance/');
 ?>
 <section class="mbw-kpi-grid att-cards" aria-label="Attendance on this day">
-    <?php foreach ([['At work now', $boardCount['in'], 'attendance', 'tone-green'], ['Checked out', $boardCount['out'], 'check', 'tone-blue'], ['Not checked in', $boardCount['none'], 'users', 'tone-amber'], ['Away or no location', $boardCount['away'], 'companies', 'tone-purple']] as [$label, $count, $glyph, $tone]): ?>
+    <?php foreach ([['At work now', $boardCount['in'], 'attendance', 'tone-green'], ['Checked out', $boardCount['out'], 'check', 'tone-blue'], [$boardOff !== null ? 'Day off' : 'Not checked in', $boardCount['none'], 'users', 'tone-amber'], ['Away or no location', $boardCount['away'], 'companies', 'tone-purple']] as [$label, $count, $glyph, $tone]): ?>
         <div class="mbw-kpi"><div><span class="mbw-kpi-label"><?= e($label) ?></span><div class="mbw-kpi-value"><?= $count ?></div></div><span class="mbw-chip <?= $tone ?>"><?= icon($glyph) ?></span></div>
     <?php endforeach; ?>
 </section>
 
 <section class="mbw-card">
     <div class="mbw-card-head">
-        <h2><?= $boardIsToday ? 'Today' : e(date('l', strtotime($boardDate))) ?>, <?= e(app_date($boardDate)) ?></h2>
+        <h2><?= $boardIsToday ? 'Today' : e(date('l', strtotime($boardDate))) ?>, <?= e(app_date($boardDate)) ?><?php if ($boardOff !== null): ?> <span class="mbw-pill tone-purple">Holiday: <?= e($boardOff['name']) ?></span><?php endif; ?></h2>
         <div class="mbw-card-tools">
             <a class="button secondary" href="<?= e($boardUrl(date('Y-m-d', strtotime($boardDate . ' -1 day')))) ?>">Previous day</a>
             <?php if (!$boardIsToday): ?><a class="button secondary" href="<?= e($boardUrl(date('Y-m-d', strtotime($boardDate . ' +1 day')))) ?>">Next day</a><a class="button secondary" href="<?= e($boardUrl(date('Y-m-d'))) ?>">Today</a><?php endif; ?>

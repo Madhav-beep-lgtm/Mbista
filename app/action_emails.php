@@ -345,6 +345,10 @@ function leave_summary_rows(array $leave): array
         ['Dates', leave_period_text($leave)],
         ['Reason', (string) $leave['reason']],
     ];
+    $inside = (int) (new DateTimeImmutable((string) $leave['end_date']))->diff(new DateTimeImmutable((string) $leave['start_date']))->days + 1 - (int) $leave['total_days'];
+    if ($inside > 0) {
+        array_splice($rows, 3, 0, [['Holidays inside', $inside . ($inside === 1 ? ' day' : ' days') . ', not counted as leave']]);
+    }
     if ((int) $leave['default_days_per_year'] > 0) {
         $rows[] = ['Days left this year', (string) leave_balance_remaining((int) $leave['staff_user_id'], (int) $leave['leave_type_id'], (int) $leave['default_days_per_year'])];
     }

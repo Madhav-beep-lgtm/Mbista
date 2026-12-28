@@ -120,8 +120,13 @@ function attendance_work_time(string $key, string $default): string
     return preg_match('/^\d{2}:\d{2}$/', $value) ? $value : $default;
 }
 
-function attendance_punch_flag(string $kind, string $at): string
+/** Late or early, or nothing. $day is the attendance date: a check-out after midnight belongs to the day before. */
+function attendance_punch_flag(string $kind, string $at, ?string $day = null): string
 {
+    $day ??= substr($at, 0, 10);
+    if ($day !== substr($at, 0, 10) || office_day($day) !== null) {
+        return '';
+    }
     $time = date('H:i', strtotime($at));
     if ($kind === 'in') {
         return $time > attendance_work_time('work_start_time', '10:00') ? 'Late' : '';
@@ -503,8 +508,9 @@ function attendance_punch_email(array $punch): array
     $verb = $punch['kind'] === 'in' ? 'checked in' : 'checked out';
     $time = date('g:i A', strtotime((string) $punch['punched_at']));
     $flags = array_filter([
-        attendance_punch_flag((string) $punch['kind'], (string) $punch['punched_at']) === 'Late' ? 'late' : '',
-        attendance_punch_flag((string) $punch['kind'], (string) $punch['punched_at']) === 'Early' ? 'early' : '',
+        attendance_punch_flag((string) $punch['kind'], (string) $punch['punched_at'], (string) $punch['attendance_date']) === 'Late' ? 'late' : '',
+        attendance_punch_flag((string) $punch['kind'], (string) $punch['punched_at'], (string) $punch['attendance_date']) === 'Early' ? 'early' : '',
+        ($dayOff = office_day((string) $punch['attendance_date'])) !== null ? 'holiday: ' . $dayOff['name'] : '',
         $punch['location_status'] !== 'ok' ? 'no location' : ($punch['at_office'] !== null && (int) $punch['at_office'] === 0 ? 'away from office' : ''),
     ]);
     $rows = [
@@ -537,7 +543,6 @@ function attendance_punch_email(array $punch): array
 // Requests: a wrong time, or anything else about a day (late, early, field work)
 // ---------------------------------------------------------------------------
 
-/** Save a request and email it. $in and $out are "HH:MM" or ''. Returns an error text or null. */
 /** Would these times, with the ones already recorded that day, still have check-out after check-in? */
 function attendance_times_fit(int $userId, string $date, ?string $in, ?string $out): bool
 {
@@ -553,6 +558,7 @@ function attendance_times_fit(int $userId, string $date, ?string $in, ?string $o
     return $in === null || $out === null || strtotime($in) < strtotime($out);
 }
 
+/** Save a request and email it. $in and $out are "HH:MM" or ''. Returns an error text or null. */
 function attendance_request_create(int $companyId, int $userId, string $date, string $in, string $out, string $reason): ?string
 {
     $reason = mb_substr(trim($reason), 0, 1000);
@@ -731,6 +737,10 @@ function attendance_leave_create(int $userId, int $typeId, string $from, string 
     if ($days > 366) {
         return 'Check the dates.';
     }
+    $days = office_leave_days($firmId, $typeId, $from, $to);
+    if ($days < 1) {
+        return 'The office is already closed on these days. No leave is needed.';
+    }
     db()->prepare('INSERT INTO leave_requests (company_id, staff_user_id, leave_type_id, start_date, end_date, total_days, reason) VALUES (?, ?, ?, ?, ?, ?, ?)')
         ->execute([$firmId, $userId, $typeId, $from, $to, $days, $reason]);
     $id = (int) db()->lastInsertId();
@@ -830,7 +840,8 @@ function attendance_month_rows(string $month): array
     $stmt = db()->prepare('SELECT a.*, u.name AS staff_name FROM attendance a INNER JOIN users u ON u.id = a.staff_user_id
         WHERE a.company_id = ? AND a.attendance_date BETWEEN ? AND ? ORDER BY a.attendance_date, u.name');
     $stmt->execute([attendance_firm_id(), $from, $to]);
-    $rows = [['Date', 'Date (BS)', 'Staff', 'Check in', 'Check in place', 'Check in map', 'Check in IP', 'Check out', 'Check out place', 'Check out map', 'Check out IP', 'Hours', 'Late', 'Early', 'Phone', 'Note']];
+    $rows = [['Date', 'Date (BS)', 'Staff', 'Check in', 'Check in place', 'Check in map', 'Check in IP', 'Check out', 'Check out place', 'Check out map', 'Check out IP', 'Hours', 'Late', 'Early', 'Phone', 'Note', 'Holiday']];
+    $daysOff = office_days_off($from, $to);
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $day = $punches[$row['attendance_date']][(int) $row['staff_user_id']] ?? [];
         $cells = [$row['attendance_date'], bs_format((string) $row['attendance_date']), $row['staff_name']];
@@ -839,9 +850,9 @@ function attendance_month_rows(string $month): array
             array_push($cells, $row[$column] !== null ? date('H:i', strtotime((string) $row[$column])) : '', $punch ? attendance_place_text($punch) : '', $punch ? attendance_map_url($punch) : '', $punch['ip_address'] ?? '');
         }
         array_push($cells, (string) attendance_hours_worked($row['check_in_time'], $row['check_out_time']),
-            $row['check_in_time'] !== null && attendance_punch_flag('in', (string) $row['check_in_time']) !== '' ? 'Yes' : '',
-            $row['check_out_time'] !== null && attendance_punch_flag('out', (string) $row['check_out_time']) !== '' ? 'Yes' : '',
-            $day['in']['device_label'] ?? $day['out']['device_label'] ?? '', trim(($day['in']['note'] ?? '') . ' ' . ($day['out']['note'] ?? '')) ?: (string) $row['remarks']);
+            $row['check_in_time'] !== null && attendance_punch_flag('in', (string) $row['check_in_time'], (string) $row['attendance_date']) !== '' ? 'Yes' : '',
+            $row['check_out_time'] !== null && attendance_punch_flag('out', (string) $row['check_out_time'], (string) $row['attendance_date']) !== '' ? 'Yes' : '',
+            $day['in']['device_label'] ?? $day['out']['device_label'] ?? '', trim(($day['in']['note'] ?? '') . ' ' . ($day['out']['note'] ?? '')) ?: (string) $row['remarks'], $daysOff[$row['attendance_date']]['name'] ?? '');
         // A cell that starts like a formula must open as text.
         $rows[] = array_map(static fn($cell): string => preg_match('/^[=+\-@\t]/', (string) $cell) ? "'" . $cell : (string) $cell, $cells);
     }

@@ -348,7 +348,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                 <span class="admin-nav-group">Communication</span>
                 <?php if (company_module_enabled('messages')): ?><?= $headerWorkLink('admin/messages.php', 'messages', 'Messages', $headerScript === 'messages.php') ?><?php endif; ?>
                 <?php if (company_module_enabled('tickets')): ?><?= $headerWorkLink('admin/tickets.php', 'tickets', 'Tickets', $headerScript === 'tickets.php') ?><?php endif; ?>
-                <?php if (company_module_enabled('hr')): ?><?= $headerWorkLink('admin/hr.php?view=attendance', 'attendance', 'HR & Attendance', $headerScript === 'hr.php') ?><?php endif; ?>
+                <?php if (company_module_enabled('hr') || user_is_super_admin()): ?><?= $headerWorkLink('admin/hr.php?view=attendance', 'attendance', 'HR & Attendance', $headerScript === 'hr.php') ?><?php endif; ?>
             <?php endif; ?>
             <span class="admin-nav-group">Account</span>
             <?php if (!$headerIsCustomer): ?><?= $headerWorkLink('admin/profile.php', 'profile', 'My Profile', $headerScript === 'profile.php') ?><?php endif; ?>
@@ -372,7 +372,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             <a class="<?= $headerScript === 'staff.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/staff.php')) ?>"><?= icon('users') ?>Staff</a>
             <a class="<?= $headerScript === 'all-users.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/all-users.php')) ?>"><?= icon('clients') ?>All Users</a>
             <a class="<?= $headerScript === 'work.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/work.php')) ?>"><?= icon('tasks') ?>Work Portal</a>
-            <a href="<?= e(url('admin/hr.php?view=attendance')) ?>"><?= icon('attendance') ?>Attendance</a>
+            <a href="<?= e(url('admin/hr.php?view=attendance&firm=1')) ?>"><?= icon('attendance') ?>Attendance</a>
             <a class="<?= $headerScript === 'website-content.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/website-content.php')) ?>"><?= icon('documents') ?>Website Content</a>
             <a class="<?= $headerScript === 'insights.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/insights.php')) ?>"><?= icon('insights') ?>Website Insights</a>
             <?php $headerNewWebsiteMessages = table_exists('contacts') ? (int) db()->query("SELECT COUNT(*) FROM contacts WHERE status = 'new'")->fetchColumn() : 0; ?>
@@ -505,7 +505,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             <?php endif; ?>
             <?php if (!$headerOnSplitAccount && company_module_enabled('messages')): ?><a class="<?= $headerScript === 'messages.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/messages.php')) ?>"><?= icon('messages') ?>Messages</a><?php endif; ?>
             <?php if (!$headerOnSplitAccount && company_module_enabled('tickets')): ?><a class="<?= $headerScript === 'tickets.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/tickets.php')) ?>"><?= icon('tickets') ?>Tickets</a><?php endif; ?>
-            <?php if (!$headerOnSplitAccount && company_module_enabled('hr')): ?><a class="<?= $headerScript === 'hr.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/hr.php?view=attendance')) ?>"><?= icon('attendance') ?>HR &amp; Attendance</a><?php endif; ?>
+            <?php if (!$headerOnSplitAccount && (company_module_enabled('hr') || user_is_super_admin())): ?><a class="<?= $headerScript === 'hr.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/hr.php?view=attendance')) ?>"><?= icon('attendance') ?>HR &amp; Attendance</a><?php endif; ?>
             <?php if (company_module_enabled('payroll')): ?>
             <div class="mbw-nav-parent<?= $headerPayrollActive ? ' is-open' : '' ?>" data-nav-parent="payroll">
                 <a href="#" data-nav-toggle aria-expanded="<?= $headerPayrollActive ? 'true' : 'false' ?>">

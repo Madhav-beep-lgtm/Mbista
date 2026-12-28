@@ -70,6 +70,8 @@ function company_modules_enforce_request(): void
     if (PHP_SAPI === 'cli' || str_contains((string)($_SERVER['SCRIPT_NAME'] ?? ''), '/platform/')) return;
     foreach ([$_GET, $_POST + $_GET] as $query) {
         $module = company_route_module((string)($_SERVER['SCRIPT_NAME'] ?? ''), $query);
+        // The Super Admin always reaches attendance, whatever is switched off for the company.
+        if ($module === 'hr' && user_is_super_admin()) continue;
         if ($module && !company_module_enabled($module)) deny_access(company_optional_modules()[$module] . ' is disabled for this company.');
     }
 }

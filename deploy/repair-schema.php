@@ -59,6 +59,8 @@ approval_ensure_schema();
 books_handoff_ensure_schema();
 // The Attendance app's phones, punches and email links. New tables only.
 attendance_app_ensure_schema();
+office_calendar_ensure_schema();
+office_calendar_seed_leave_types();
 echo 'company names: cleaned ' . company_name_cleanup(db()) . " company(ies).\n";
 
 // Adopt on-hand jewellery stock into traced pieces, for shops that predate
