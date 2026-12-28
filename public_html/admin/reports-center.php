@@ -431,7 +431,7 @@ $showItemFilter = $reportId === 'stock-ledger' && $allItems !== [] && ($companyB
 $filterControlCount = 2 + ($supportsDimensions ? 3 : 0)
     + (in_array($reportId, ['ledger-report', 'group-report', 'salary-sheet'], true) ? 1 : 0)
     + ($showItemFilter ? 1 : 0) + ($compareEnabled ? 2 : 0)
-    + 3 + ($reportId === 'trial-balance' ? 1 : 0) + ($hasHierarchy ? 1 : 0);
+    + 2 + ($reportId === 'trial-balance' ? 1 : 0) + ($hasHierarchy ? 1 : 0); // Apply+Clear share one cell, plus Export
 $filterColumns = (int) ceil($filterControlCount / 2);
 include __DIR__ . '/../../app/views/partials/admin_header.php';
 ?>
@@ -546,8 +546,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <?php endif; ?>
     </div>
     <div class="rc2-filter-actions">
-        <button type="submit" class="button secondary"><?= icon('filter') ?>Apply</button>
-        <a class="button secondary" href="<?= e(url('admin/reports-center.php?report=' . $reportId)) ?>">Clear</a>
+        <div class="rc2-apply-group">
+            <button type="submit" class="button secondary"><?= icon('filter') ?>Apply</button>
+            <a class="button secondary" href="<?= e(url('admin/reports-center.php?report=' . $reportId)) ?>">Clear</a>
+        </div>
         <?php if ($reportId === 'trial-balance'): ?>
             <label class="rc2-zero-toggle"><input type="checkbox" name="hide_zero" value="1" <?= ($_GET['hide_zero'] ?? '') === '1' ? 'checked' : '' ?>>Hide zero balances</label>
         <?php endif; ?>

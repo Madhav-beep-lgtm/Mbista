@@ -1783,6 +1783,73 @@ body.sidebar-collapsed .admin-nav a .ui-icon { width: 18px; height: 18px; }
   .ov-kpi, .ov-kpi:nth-child(n + 5) { grid-column: span 6; }
 }
 
+/* ---------- Layout polish (2026-12-28) ---------- */
+@media screen {
+  /* Top bar: the year picker shows its whole label, the subsidiary picker
+     stays a sensible width and the search box leaves room for the buttons. */
+  #fy-switcher-form { flex: 0 0 auto; }
+  #fy-switcher { width: auto !important; max-width: 215px !important; }
+  .topbar-company-select { max-width: 180px; text-overflow: ellipsis; }
+  .admin-topbar-search { flex: 1 1 200px; width: auto; min-width: 150px; max-width: 460px; }
+  .admin-topbar > * { flex-shrink: 0; }
+  .admin-topbar > .admin-topbar-search { flex-shrink: 1; }
+  .admin-topbar-actions { min-width: 0; }
+  /* Without a search box (admin site) the buttons still sit on the right. */
+  .admin-topbar:not(:has(> .admin-topbar-search)) > :first-child { margin-right: auto; }
+
+  /* Messages appear under the top bar, not over the bell and profile. */
+  #toast-root { top: calc(var(--topbar-height) + 10px); }
+
+  /* Sidebar "Current portal" box: label, name and year on their own lines. */
+  .admin-sidebar-context { display: grid; gap: 2px; padding: 10px 12px; }
+  .admin-sidebar-context > span { color: var(--color-text-muted); font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .admin-sidebar-context > strong { display: block; color: var(--color-text); font-size: 13.5px; line-height: 1.3; overflow-wrap: anywhere; }
+  .admin-sidebar-context > small { display: block; color: var(--color-text-muted); font-size: 12px; }
+  .admin-sidebar-context > .admin-portal-logo { margin-bottom: 6px; }
+
+  /* Dashboard: number cards in even rows of four, due items read left to right,
+     empty panels do not leave tall blank boxes. */
+  .accounting-dashboard-page .mbw-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .mbw-due { justify-content: flex-start; }
+  .accounting-dashboard-page .ov-empty-state { min-height: 140px; padding: var(--space-4); }
+
+  /* Lists: a row's name opens it, and its buttons stay small and together. */
+  .table-row-link { color: var(--color-text); font-weight: 600; text-decoration: none; }
+  .table-row-link:hover { color: var(--color-primary); text-decoration: underline; }
+  .table-row-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+  .table-row-actions > :is(.button, .btn) + :is(.button, .btn) { margin-left: 0; }
+  .button.is-compact { min-height: 30px; padding: 0 10px; font-size: 12.5px; }
+  .button.is-icon { width: 30px; min-width: 30px; padding: 0; justify-content: center; }
+  .button.is-icon .ui-icon { width: 15px; height: 15px; margin: 0; }
+
+  /* Reports: Apply and Clear are buttons, not full-width bars. */
+  .reports-center-page .rc2-apply-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .reports-center-page .rc2-apply-group > .button { width: auto; padding-inline: 16px; }
+  .reports-center-page .rc2-report-view > :is(select, .ss-wrap) { flex: 0 1 320px; min-width: 0; }
+}
+@media screen and (max-width: 1320px) {
+  #fy-switcher { max-width: 150px !important; }
+  .topbar-company-select { max-width: 130px; min-width: 0; }
+}
+@media screen and (max-width: 1100px) {
+  .accounting-dashboard-page .mbw-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media screen and (max-width: 1000px) {
+  /* Tablet and phone: the top bar wraps instead of pushing the page sideways. */
+  .admin-topbar { flex-wrap: wrap; }
+  .admin-topbar > .admin-topbar-search { order: 10; flex-basis: 100%; max-width: none; }
+  .admin-topbar-actions { flex-wrap: wrap; flex-shrink: 1; justify-content: flex-end; gap: 6px; margin-left: auto; }
+}
+@media screen and (max-width: 760px) {
+  .topbar-company-form { display: none; }
+  #fy-switcher { max-width: 150px !important; }
+  .admin-content { overflow-x: clip; }
+  .reports-center-page .rc2-report-view { max-width: none; }
+}
+@media screen and (max-width: 560px) {
+  .accounting-dashboard-page .mbw-kpi-grid { grid-template-columns: 1fr; }
+}
+
 /* SOURCE: print.css */
 @media print {
   @page { size: A4 landscape; margin: 12mm; }

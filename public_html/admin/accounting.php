@@ -160,7 +160,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $vouchers = [];
 $partyCount = 0;
-$shareholdings = [];
 // Filter-state defaults so the render never sees undefined variables when the
 // data guard below cannot run (missing company context or tables).
 $vFrom = '';
@@ -254,10 +253,6 @@ if ($company && table_exists('ledgers')) {
     $fyTotals = $totalsStmt->fetch() ?: ['dr' => 0, 'cr' => 0];
 }
 
-if ($company && table_exists('company_shareholdings')) {
-    $shareholdings = company_shareholdings_for_parent((int) $company['id']);
-}
-
 $voucherTotal = array_sum(array_map(static fn (array $voucher): float => (float) $voucher['total_amount'], $vouchers));
 $ledgerDebitTotal = (float) ($fyTotals['dr'] ?? 0);
 $ledgerCreditTotal = (float) ($fyTotals['cr'] ?? 0);
@@ -283,29 +278,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     <div class="alert alert-info">Accounting entries dated on or before <?= e($lockedThrough) ?> are locked for this fiscal year.</div>
 <?php endif; ?>
 
-<?php if ($shareholdings !== []): ?>
-<section class="mbw-card" data-collapsible>
-    <div class="mbw-card-head"><h2>Shareholding and consolidation rules</h2></div>
-    <div style="overflow-x:auto">
-    <table>
-        <thead>
-            <tr><th>Investee</th><th class="is-numeric">Ownership</th><th>Relationship</th><th>Method</th><th>Effective From</th></tr>
-        </thead>
-        <tbody>
-            <?php foreach ($shareholdings as $shareholding): ?>
-                <tr>
-                    <td><?= e($shareholding['investee_name'] . ' / ' . $shareholding['investee_code']) ?></td>
-                    <td class="is-numeric"><?= e(number_format((float) $shareholding['ownership_percent'], 2)) ?>%</td>
-                    <td><?= e(str_replace('_', ' ', $shareholding['relationship_type'])) ?></td>
-                    <td><?= e(str_replace('_', ' ', $shareholding['consolidation_method'])) ?></td>
-                    <td><?= e($shareholding['effective_from'] ?? '') ?></td>
-                </tr>
-            <?php endforeach; ?>
-        </tbody>
-    </table>
-    </div>
-</section>
-<?php endif; ?>
+<?php // Shareholding rules are listed under Settings > Shareholding & Consolidation. ?>
 
 <section class="mbw-card" aria-label="Voucher register">
     <form method="get" action="<?= e(url('admin/accounting.php')) ?>" class="voucher-register-filters" style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:16px">

@@ -899,6 +899,25 @@ if (table_exists('company_shareholdings')) {
         <label class="frm-span-3" style="grid-column:span 3">Notes<input type="text" name="notes" placeholder="IAS 28, IFRS 10, NCI, associate basis, or internal note"></label>
         <div style="grid-column:1/-1"><button type="submit" class="button secondary"><?= icon('companies') ?>Save Shareholding Rule</button></div>
     </form>
+    <?php $settingsShareholdings = function_exists('company_shareholdings_for_parent') && table_exists('company_shareholdings') ? company_shareholdings_for_parent($settingsCompanyId) : []; ?>
+    <?php if ($settingsShareholdings !== []): ?>
+    <div class="table-responsive" style="margin-top:14px">
+    <table>
+        <thead><tr><th>Investee</th><th class="is-numeric">Ownership</th><th>Relationship</th><th>Method</th><th>Effective from</th></tr></thead>
+        <tbody>
+            <?php foreach ($settingsShareholdings as $shareholding): ?>
+                <tr>
+                    <td><?= e($shareholding['investee_name'] . ' / ' . $shareholding['investee_code']) ?></td>
+                    <td class="is-numeric"><?= e(number_format((float) $shareholding['ownership_percent'], 2)) ?>%</td>
+                    <td><?= e(ucfirst(str_replace('_', ' ', (string) $shareholding['relationship_type']))) ?></td>
+                    <td><?= e(ucfirst(str_replace('_', ' ', (string) $shareholding['consolidation_method']))) ?></td>
+                    <td><?= e(app_date((string) ($shareholding['effective_from'] ?? ''))) ?></td>
+                </tr>
+            <?php endforeach; ?>
+        </tbody>
+    </table>
+    </div>
+    <?php endif; ?>
 </details>
 <?php endif; ?>
 
