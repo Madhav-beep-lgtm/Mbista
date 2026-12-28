@@ -554,8 +554,10 @@ function wa_dispatch_messages(): int
                     $count++;
                 }
             }
-            // Staff writing to a client: the admin sees it too.
-            if ($row['sender_role'] === 'staff' && wa_notify_on('messages')) {
+            // Staff writing to a client: the admin sees it too. One-to-one
+            // chats between two people of the team are private.
+            $private = empty($row['client_id']) && (string) $row['subject'] === 'Direct message';
+            if ($row['sender_role'] === 'staff' && !$private && wa_notify_on('messages')) {
                 wa_send_admins(wa_tag('staff') . "{$row['sender_name']} wrote to {$who}\n({$row['subject']})\n\n{$body}", 'thread', (int) $row['thread_id']);
             }
         }
@@ -894,6 +896,14 @@ function wa_route_admin(string $phone, string $text, ?array $original): array
 
     switch ($type) {
         case 'thread':
+            // An alert from before one-to-one chats became private.
+            $outsider = db()->prepare("SELECT 1 FROM message_threads t WHERE t.id = :t AND t.client_id IS NULL AND t.subject = 'Direct message'
+                AND NOT EXISTS (SELECT 1 FROM message_thread_participants p WHERE p.thread_id = t.id AND p.user_id = :u)");
+            $outsider->execute(['t' => $id, 'u' => $adminId]);
+            if ($outsider->fetchColumn()) {
+                wa_send($phone, 'That is a private chat between two people, so your reply was not sent.', $type, $id, $adminId, 'ack');
+                break;
+            }
             wa_post_thread_message($id, $adminId, $text);
             wa_send($phone, 'Sent to the client.', $type, $id, $adminId, 'ack');
             break;

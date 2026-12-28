@@ -100,6 +100,20 @@ try {
     wa_dispatch();
     check(out_count() === $before, 'the first run sends nothing from before');
 
+    echo "2b. One-to-one team chats stay private\n";
+    $mate = create_user(['name' => 'ZZ WA Mate', 'email' => 'zz-wa-mate@example.com', 'password' => 'x-Long-Pass-1', 'role' => 'staff', 'company_id' => $firm]);
+    $adminOut = static fn (): int => (int) db()->query("SELECT COUNT(*) FROM whatsapp_messages WHERE direction = 'out' AND phone = '" . ADMIN . "'")->fetchColumn();
+    $adminBefore = $adminOut();
+    $direct = create_message_thread($firm, null, 'Direct message', $staffUser, 'private words', [], [$mate]);
+    wa_dispatch();
+    check($adminOut() === $adminBefore, 'the admin is not sent a one-to-one chat');
+    wa_send(ADMIN, 'old alert', 'thread', $direct, null, 'notice');
+    inbound(ADMIN, 'joining in', last_out(ADMIN)['wa_message_id']);
+    check((int) db()->query("SELECT COUNT(*) FROM messages WHERE thread_id = $direct")->fetchColumn() === 1, 'an admin cannot reply into it from an old alert');
+    create_message_thread($firm, null, 'Audit group', $staffUser, 'group words', [], [$mate]);
+    wa_dispatch();
+    check(str_contains((string) last_out(ADMIN)['body'], 'group words'), 'group chats still reach the admin');
+
     echo "3. A client writes in the portal; the admin answers from WhatsApp\n";
     $thread = create_message_thread($firm, $profile, 'VAT return', $clientUser, 'Please file my VAT for Mangsir.');
     wa_dispatch();
