@@ -5,7 +5,7 @@ require_once __DIR__ . '/../../mailer.php';
 
 require_admin();
 require_company_context();
-$pageTitle = 'Users Workflow';
+$pageTitle = 'Users';
 $pageSubtitle = 'Manage user accounts, roles, approvals, and staff KYC records.';
 $currentAdmin = current_user();
 $company = current_company();
@@ -740,7 +740,7 @@ if ($page > $totalPages) {
     $offset = ($page - 1) * $perPage;
 }
 
-$sql = 'SELECT u.id, u.name, u.email, u.role, u.status, u.phone, u.company' . ($hasAccessLevels ? ', u.access_level' : '') . ', u.created_at FROM users u' . $whereSql . ' ORDER BY ' . $allowedSort[$sort] . ' LIMIT :limit OFFSET :offset';
+$sql = 'SELECT u.id, u.name, u.email, u.role, u.status, u.phone, u.company' . ($hasAccessLevels ? ', u.access_level' : '') . ', u.created_at FROM users u' . $whereSql . " ORDER BY (u.role = 'customer'), " . $allowedSort[$sort] . ' LIMIT :limit OFFSET :offset';
 $stmt = db()->prepare($sql);
 foreach ($params as $key => $value) {
     $stmt->bindValue(':' . $key, $value);
@@ -750,15 +750,31 @@ $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
 $stmt->execute();
 $users = $stmt->fetchAll();
 
+// The client each client login belongs to: its own, or the one whose owner added it.
+$userClients = [];
+$clientUserIds = array_map(static fn(array $u): int => (int) $u['id'], array_filter($users, static fn(array $u): bool => $u['role'] === 'customer'));
+if ($clientUserIds !== []) {
+    $idList = implode(',', $clientUserIds);
+    if (table_exists('client_portal_users')) {
+        foreach (db()->query("SELECT m.user_id, m.member_role, cp.organization_name FROM client_portal_users m INNER JOIN client_profiles cp ON cp.id = m.client_id WHERE m.user_id IN ($idList)")->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $userClients[(int) $row['user_id']] = $row;
+        }
+    }
+    foreach (db()->query("SELECT user_id, 'owner' AS member_role, organization_name FROM client_profiles WHERE user_id IN ($idList)")->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $userClients[(int) $row['user_id']] = $row;
+    }
+}
+
 $summary = [
     'all' => 0,
     'active' => 0,
     'inactive' => 0,
     'admins' => 0,
+    'staff' => 0,
     'customers' => 0,
 ];
 
-foreach (['all' => 'SELECT COUNT(*) FROM users WHERE company_id = :company_id', 'active' => "SELECT COUNT(*) FROM users WHERE company_id = :company_id AND status = 'active'", 'inactive' => "SELECT COUNT(*) FROM users WHERE company_id = :company_id AND status = 'inactive'", 'admins' => "SELECT COUNT(*) FROM users WHERE company_id = :company_id AND role = 'admin'", 'customers' => "SELECT COUNT(*) FROM users WHERE company_id = :company_id AND role = 'customer'"] as $key => $sqlSummary) {
+foreach (['all' => 'SELECT COUNT(*) FROM users WHERE company_id = :company_id', 'active' => "SELECT COUNT(*) FROM users WHERE company_id = :company_id AND status = 'active'", 'inactive' => "SELECT COUNT(*) FROM users WHERE company_id = :company_id AND status = 'inactive'", 'admins' => "SELECT COUNT(*) FROM users WHERE company_id = :company_id AND role = 'admin'", 'staff' => "SELECT COUNT(*) FROM users WHERE company_id = :company_id AND role = 'staff'", 'customers' => "SELECT COUNT(*) FROM users WHERE company_id = :company_id AND role = 'customer'"] as $key => $sqlSummary) {
     $stmtSummary = db()->prepare($sqlSummary);
     $stmtSummary->execute(['company_id' => $companyId]);
     $summary[$key] = (int) $stmtSummary->fetchColumn();
@@ -817,14 +833,6 @@ include __DIR__ . '/../../views/partials/admin_header.php';
 <!-- USERS WORKFLOW REDESIGN START -->
 <div class="users-workflow-page">
 <section class="uw-page-actions" aria-label="Users Workflow actions">
-    <div class="uw-action-copy">
-        <span class="uw-action-icon"><?= icon('users') ?></span>
-        <div>
-            <strong>User Access Management</strong>
-            
-        </div>
-    </div>
-
     <div class="uw-action-buttons">
         <button
             type="button"
@@ -953,258 +961,168 @@ include __DIR__ . '/../../views/partials/admin_header.php';
         <p class="notice info" style="margin:14px 0;">Only a Platform Super Admin may change these defaults. Custom per-user permissions are still available.</p>
     <?php endif; ?>
 </details>
-<section class="mbw-kpi-grid uw-summary-grid">
-    <a class="mbw-kpi" href="<?= e(url('admin/users.php')) ?>">
-        <div>
-            <span class="mbw-kpi-label">Total Users</span>
-            <div class="mbw-kpi-value"><?= e((string) $summary['all']) ?></div>
-            <span class="mbw-kpi-delta"><span class="mbw-kpi-vs">all accounts</span></span>
-        </div>
-        <span class="mbw-chip tone-blue"><?= icon('users') ?></span>
-    </a>
-    <a class="mbw-kpi" href="<?= e(url('admin/users.php?status=active')) ?>">
-        <div>
-            <span class="mbw-kpi-label">Active</span>
-            <div class="mbw-kpi-value"><?= e((string) $summary['active']) ?></div>
-            <span class="mbw-kpi-delta"><span class="mbw-kpi-vs">can sign in</span></span>
-        </div>
-        <span class="mbw-chip tone-green"><?= icon('insights') ?></span>
-    </a>
-    <a class="mbw-kpi" href="<?= e(url('admin/users.php?status=inactive')) ?>">
-        <div>
-            <span class="mbw-kpi-label">Inactive</span>
-            <div class="mbw-kpi-value"><?= e((string) $summary['inactive']) ?></div>
-            <span class="mbw-kpi-delta"><span class="mbw-kpi-vs">suspended / pending</span></span>
-        </div>
-        <span class="mbw-chip tone-amber"><?= icon('settings') ?></span>
-    </a>
-    <a class="mbw-kpi" href="<?= e(url('admin/users.php?role=customer')) ?>">
-        <div>
-            <span class="mbw-kpi-label">Customers</span>
-            <div class="mbw-kpi-value"><?= e((string) $summary['customers']) ?></div>
-            <span class="mbw-kpi-delta"><span class="mbw-kpi-vs">client logins</span></span>
-        </div>
-        <span class="mbw-chip tone-teal"><?= icon('clients') ?></span>
-    </a>
-    <a class="mbw-kpi" href="<?= e(url('admin/users.php?role=admin')) ?>">
-        <div>
-            <span class="mbw-kpi-label">Admins</span>
-            <div class="mbw-kpi-value"><?= e((string) $summary['admins']) ?></div>
-            <span class="mbw-kpi-delta"><span class="mbw-kpi-vs">full access</span></span>
-        </div>
-        <span class="mbw-chip tone-purple"><?= icon('admin') ?></span>
-    </a>
+<?php
+$isFiltered = $search !== '' || $roleFilter !== 'all' || $statusFilter !== 'all' || $sort !== 'created_desc' || $perPage !== 20;
+$usersCompanyName = (string) (company_by_id($companyId)['name'] ?? '');
+// The cards are also the quick filters: [label, count, icon, colour, role, status].
+$userCards = [
+    ['All users', $summary['all'], 'users', 'tone-blue', 'all', 'all'],
+    ['Staff', $summary['staff'], 'profile', 'tone-purple', 'staff', 'all'],
+    ['Clients', $summary['customers'], 'clients', 'tone-teal', 'customer', 'all'],
+    ['Admins', $summary['admins'], 'admin', 'tone-green', 'admin', 'all'],
+    ['Inactive', $summary['inactive'], 'settings', 'tone-amber', 'all', 'inactive'],
+];
+?>
+<section class="mbw-kpi-grid uw-summary-grid" aria-label="Users by type">
+    <?php foreach ($userCards as [$cardLabel, $cardCount, $cardIcon, $cardTone, $cardRole, $cardStatus]): ?>
+        <?php $cardCurrent = $roleFilter === $cardRole && $statusFilter === $cardStatus; ?>
+        <a class="mbw-kpi<?= $cardCurrent ? ' is-current' : '' ?>"<?= $cardCurrent ? ' aria-current="true"' : '' ?> href="<?= e($buildUsersUrl(['role' => $cardRole === 'all' ? null : $cardRole, 'status' => $cardStatus === 'all' ? null : $cardStatus])) ?>">
+            <div>
+                <span class="mbw-kpi-label"><?= e($cardLabel) ?></span>
+                <div class="mbw-kpi-value"><?= e((string) $cardCount) ?></div>
+            </div>
+            <span class="mbw-chip <?= $cardTone ?>"><?= icon($cardIcon) ?></span>
+        </a>
+    <?php endforeach; ?>
 </section>
 
-<section
-    class="mbw-card users-filters-card uw-filter-panel"
-    id="users-filters-panel"
-    <?= (
-        $search === ''
-        && $roleFilter === 'all'
-        && $statusFilter === 'all'
-        && $sort === 'created_desc'
-        && $perPage === 20
-    ) ? 'hidden' : '' ?>
->
-    <div class="mbw-card-head">
-        <h2>Search &amp; Filters</h2>
-        <div class="mbw-card-tools">
-            <a class="mbw-view-all" href="<?= e(url('admin/users.php')) ?>">Reset</a>
-        </div>
-    </div>
-    <form method="get" class="users-filter-grid" id="users-filter-form">
-        <label>Search
-            <input type="text" name="q" value="<?= e($search) ?>" placeholder="Name, email, phone, company">
+<section class="mbw-card uw-directory-card">
+    <form method="get" class="mbw-filter-bar" id="users-filter-form">
+        <label class="search-filter">Name, email, phone or company
+            <input type="search" name="q" value="<?= e($search) ?>">
         </label>
-        <label>Role
+        <label>Type
             <select name="role">
-                <option value="all" <?= $roleFilter === 'all' ? 'selected' : '' ?>>All</option>
-                <option value="customer" <?= $roleFilter === 'customer' ? 'selected' : '' ?>>Customer</option>
-                <option value="staff" <?= $roleFilter === 'staff' ? 'selected' : '' ?>>Staff</option>
-                <option value="admin" <?= $roleFilter === 'admin' ? 'selected' : '' ?>>Admin</option>
+                <?php foreach (['all' => 'All types', 'staff' => 'Staff', 'customer' => 'Client', 'admin' => 'Admin'] as $value => $label): ?>
+                    <option value="<?= e($value) ?>" <?= $roleFilter === $value ? 'selected' : '' ?>><?= e($label) ?></option>
+                <?php endforeach; ?>
             </select>
         </label>
         <label>Status
             <select name="status">
-                <option value="all" <?= $statusFilter === 'all' ? 'selected' : '' ?>>All</option>
-                <option value="active" <?= $statusFilter === 'active' ? 'selected' : '' ?>>Active</option>
-                <option value="inactive" <?= $statusFilter === 'inactive' ? 'selected' : '' ?>>Inactive</option>
+                <?php foreach (['all' => 'Any status', 'active' => 'Active', 'inactive' => 'Inactive'] as $value => $label): ?>
+                    <option value="<?= e($value) ?>" <?= $statusFilter === $value ? 'selected' : '' ?>><?= e($label) ?></option>
+                <?php endforeach; ?>
             </select>
         </label>
         <label>Sort
             <select name="sort">
-                <option value="created_desc" <?= $sort === 'created_desc' ? 'selected' : '' ?>>Newest first</option>
-                <option value="created_asc" <?= $sort === 'created_asc' ? 'selected' : '' ?>>Oldest first</option>
-                <option value="name_asc" <?= $sort === 'name_asc' ? 'selected' : '' ?>>Name A-Z</option>
-                <option value="name_desc" <?= $sort === 'name_desc' ? 'selected' : '' ?>>Name Z-A</option>
-                <option value="email_asc" <?= $sort === 'email_asc' ? 'selected' : '' ?>>Email A-Z</option>
-                <option value="email_desc" <?= $sort === 'email_desc' ? 'selected' : '' ?>>Email Z-A</option>
-            </select>
-        </label>
-        <label>Per page
-            <select name="per_page">
-                <?php foreach ($perPageOptions as $option): ?>
-                    <option value="<?= e((string) $option) ?>" <?= $perPage === $option ? 'selected' : '' ?>><?= e((string) $option) ?></option>
+                <?php foreach (['created_desc' => 'Newest first', 'created_asc' => 'Oldest first', 'name_asc' => 'Name A-Z', 'name_desc' => 'Name Z-A', 'email_asc' => 'Email A-Z', 'email_desc' => 'Email Z-A'] as $value => $label): ?>
+                    <option value="<?= e($value) ?>" <?= $sort === $value ? 'selected' : '' ?>><?= e($label) ?></option>
                 <?php endforeach; ?>
             </select>
         </label>
-        <div class="actions users-filter-actions">
-            <button type="submit" id="users-apply-button">Apply</button>
-            <a class="button secondary" href="<?= e(url('admin/users.php')) ?>">Reset</a>
-        </div>
+        <?php if ($perPage !== 20): ?><input type="hidden" name="per_page" value="<?= e((string) $perPage) ?>"><?php endif; ?>
+        <button type="submit" class="button" id="users-apply-button">Search</button>
+        <?php if ($isFiltered): ?><a class="button secondary" href="<?= e(url('admin/users.php')) ?>">Clear</a><?php endif; ?>
     </form>
-</section>
 
-<section class="mbw-card uw-directory-card">
-    <div class="mbw-card-head">
-        <h2>
-    <span class="uw-section-icon"><?= icon('users') ?></span>
-    Users Directory
-</h2>
-        <div class="mbw-card-tools">
-            <button
-    type="button"
-    class="button secondary uw-filter-toggle"
-    aria-controls="users-filters-panel"
-    aria-expanded="<?= (
-        $search !== ''
-        || $roleFilter !== 'all'
-        || $statusFilter !== 'all'
-        || $sort !== 'created_desc'
-        || $perPage !== 20
-    ) ? 'true' : 'false' ?>"
-    onclick="
-        const panel = document.getElementById('users-filters-panel');
-        panel.hidden = !panel.hidden;
-        this.setAttribute('aria-expanded', String(!panel.hidden));
-    "
->
-    Filters
-</button>
-
-<span class="uw-directory-count">
-    Showing <?= e((string) count($users)) ?>
-    of <?= e((string) $totalUsers) ?> user(s)
-</span>
-        </div>
-    </div>
-    <div style="overflow-x:auto">
-    <table class="uw-users-table">
-        <thead>
-            <tr>
-                <th>ID</th>
-                <th>User</th>
-                <th class="uw-email-column">Email</th>
-                <th>Role</th>
-                <?php if ($hasAccessLevels): ?><th>Access</th><?php endif; ?>
-                <th>Status</th>
-                <th>Phone</th>
-                <th>Company</th>
-                <th>Created</th>
-                <th>Actions</th>
-            </tr>
-        </thead>
-        <tbody>
-            <?php if ($users === []): ?>
+    <div class="mbw-tablewrap">
+        <table class="uw-users-table">
+            <thead>
                 <tr>
-                    <td colspan="<?= $hasAccessLevels ? '10' : '9' ?>">No users found for selected filters.</td>
+                    <th>Name</th>
+                    <th>Type</th>
+                    <th>Company</th>
+                    <th>Phone</th>
+                    <th>Created</th>
+                    <th>Status</th>
+                    <th>Action</th>
                 </tr>
-            <?php endif; ?>
-            <?php foreach ($users as $user): ?>
-                <tr>
-                    <td>#<?= e((int) $user['id']) ?></td>
+            </thead>
+            <tbody>
+                <?php if ($users === []): ?>
+                    <tr><td colspan="7">No users match this search.</td></tr>
+                <?php endif; ?>
+                <?php $shownGroup = null; ?>
+                <?php foreach ($users as $user): ?>
                     <?php
-    $uwNameParts = preg_split(
-        '/\s+/',
-        trim((string) $user['name'])
-    ) ?: [];
-
-    $uwInitials = '';
-
-    foreach (array_slice($uwNameParts, 0, 2) as $uwNamePart) {
-        // mb_* keeps multibyte names (e.g. Devanagari) from producing broken bytes.
-        $uwInitials .= mb_strtoupper(mb_substr($uwNamePart, 0, 1, 'UTF-8'), 'UTF-8');
-    }
-
-    if ($uwInitials === '') {
-        $uwInitials = 'U';
-    }
-
-    $uwAvatarTone = ((int) $user['id']) % 3;
-?>
-<td class="uw-user-column">
-    <div class="uw-user-identity">
-        <span class="uw-avatar uw-avatar-tone-<?= e((string) $uwAvatarTone) ?>">
-            <?= e($uwInitials) ?>
-        </span>
-
-        <span class="uw-user-details">
-            <strong><?= e($user['name']) ?></strong>
-            <small><?= e($user['email']) ?></small>
-        </span>
-    </div>
-</td>
-                    <td class="uw-email-column"><?= e($user['email']) ?></td>
-                    <td>
-                        <?php $roleTone = ($user['role'] ?? '') === 'admin' ? 'tone-purple' : (($user['role'] ?? '') === 'staff' ? 'tone-blue' : 'tone-teal'); ?>
-                        <span class="mbw-pill <?= $roleTone ?>"><?= e($user['role']) ?></span>
-                        <?php if (in_array(($user['role'] ?? ''), ['staff', 'admin'], true)): ?>
-                            <?php $rowKycStatus = staff_kyc_status((int) $user['id']); ?>
-                            <br><small style="color:var(--mbw-muted);">KYC: <?= e($rowKycStatus) ?></small>
-                        <?php endif; ?>
-                    </td>
-                    <?php if ($hasAccessLevels): ?>
-                        <td><span class="mbw-pill tone-gray"><?= e(ACCESS_LEVELS[$user['access_level']] ?? $user['access_level']) ?></span></td>
+                    $rowId = (int) $user['id'];
+                    $rowRole = (string) $user['role'];
+                    $rowIsClient = $rowRole === 'customer';
+                    $rowIsSelf = $rowId === (int) ($currentAdmin['id'] ?? 0);
+                    $rowClient = $userClients[$rowId] ?? null;
+                    $rowStatus = (string) $user['status'];
+                    $rowLevel = $hasAccessLevels ? (ACCESS_LEVELS[$user['access_level']] ?? (string) $user['access_level']) : '';
+                    if ($rowIsClient) {
+                        $rowLevel = ['owner' => 'Owner', 'approver' => 'Approver', 'entry_maker' => 'Entry maker'][$rowClient['member_role'] ?? ''] ?? '';
+                    }
+                    $rowCompany = trim((string) ($rowIsClient ? ($rowClient['organization_name'] ?? $user['company']) : ($user['company'] ?? '')));
+                    if ($rowCompany === '' && !$rowIsClient) {
+                        $rowCompany = $usersCompanyName;
+                    }
+                    $rowInitials = '';
+                    foreach (array_slice(preg_split('/\s+/', trim((string) $user['name'])) ?: [], 0, 2) as $namePart) {
+                        // mb_* keeps multibyte names (e.g. Devanagari) from producing broken bytes.
+                        $rowInitials .= mb_strtoupper(mb_substr($namePart, 0, 1, 'UTF-8'), 'UTF-8');
+                    }
+                    ?>
+                    <?php if ($shownGroup !== $rowIsClient): ?>
+                        <?php $shownGroup = $rowIsClient; ?>
+                        <tr class="uw-group"><th colspan="7" scope="colgroup"><?= $rowIsClient ? 'Clients' : 'Your team' ?></th></tr>
                     <?php endif; ?>
-                    <td><span class="mbw-pill <?= ($user['status'] ?? '') === 'active' ? 'tone-green' : 'tone-red' ?>"><?= e($user['status']) ?></span></td>
-                    <td><?= e($user['phone'] ?? '-') ?></td>
-                    <td><?= e($user['company'] ?? '-') ?></td>
-                    <td><small><?= e($user['created_at']) ?></small></td>
-                    <td>
-                        <div class="actions users-row-actions">
-                            <a class="button secondary" href="<?= e($buildUsersUrl(['view' => (int) $user['id']])) ?>">View</a>
-                            <a class="button secondary" href="<?= e($buildUsersUrl(['edit' => (int) $user['id']])) ?>">Edit</a>
-
-                            <?php if (($user['status'] ?? 'active') === 'inactive'): ?>
-                                <form method="post" style="margin:0;">
-                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                    <input type="hidden" name="action" value="approve">
-                                    <input type="hidden" name="user_id" value="<?= e((int) $user['id']) ?>">
-                                    <button type="submit" class="secondary">Approve</button>
-                                </form>
-                            <?php elseif ((int) $user['id'] !== (int) ($currentAdmin['id'] ?? 0)): ?>
-                                <form method="post" style="margin:0;">
-                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                    <input type="hidden" name="action" value="suspend">
-                                    <input type="hidden" name="user_id" value="<?= e((int) $user['id']) ?>">
-                                    <button type="submit" class="secondary">Suspend</button>
-                                </form>
-                            <?php endif; ?>
-
-                            <?php if (($user['role'] ?? 'customer') !== 'admin' && (int) $user['id'] !== (int) ($currentAdmin['id'] ?? 0)): ?>
-                                <form method="post" style="margin:0;" onsubmit="return confirm('Delete this user account?');">
-                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                    <input type="hidden" name="action" value="delete">
-                                    <input type="hidden" name="delete_id" value="<?= e((int) $user['id']) ?>">
-                                    <button type="submit" class="secondary">Delete</button>
-                                </form>
-                            <?php else: ?>
-                                <span class="mbw-pill tone-gray">Protected</span>
-                            <?php endif; ?>
-                        </div>
-                    </td>
-                </tr>
-            <?php endforeach; ?>
-        </tbody>
-    </table>
+                    <tr<?= $rowStatus !== 'active' ? ' class="is-off"' : '' ?>>
+                        <td>
+                            <div class="uw-user-identity">
+                                <span class="uw-avatar <?= $rowIsClient ? 'is-client' : '' ?>" aria-hidden="true"><?= e($rowInitials !== '' ? $rowInitials : 'U') ?></span>
+                                <span class="uw-user-details">
+                                    <a href="<?= e($buildUsersUrl(['view' => $rowId])) ?>"><?= e($user['name']) ?></a>
+                                    <small><?= e($user['email']) ?></small>
+                                </span>
+                            </div>
+                        </td>
+                        <td>
+                            <span class="mbw-pill <?= $rowIsClient ? 'tone-teal' : ($rowRole === 'admin' ? 'tone-purple' : 'tone-blue') ?>"><?= $rowIsClient ? 'Client' : e(ucfirst($rowRole)) ?></span>
+                            <?php if ($rowLevel !== ''): ?><small class="uw-sub"><?= e($rowLevel) ?></small><?php endif; ?>
+                        </td>
+                        <td class="uw-company"><?= $rowCompany !== '' ? e($rowCompany) : '–' ?></td>
+                        <td><?= trim((string) $user['phone']) !== '' ? e((string) $user['phone']) : '–' ?></td>
+                        <td><?= e(app_date((string) $user['created_at'])) ?></td>
+                        <td>
+                            <span class="mbw-pill <?= $rowStatus === 'active' ? 'tone-green' : 'tone-red' ?>"><?= e(ucfirst($rowStatus)) ?></span>
+                            <?php if (!$rowIsClient): ?><small class="uw-sub">KYC <?= e(staff_kyc_status($rowId)) ?></small><?php endif; ?>
+                        </td>
+                        <td>
+                            <details class="row-menu">
+                                <summary class="row-menu-toggle" aria-label="Actions for <?= e($user['name']) ?>">Actions <?= icon('chevron') ?></summary>
+                                <div class="row-menu-list" role="menu">
+                                    <a class="row-menu-item tone-blue" role="menuitem" href="<?= e($buildUsersUrl(['view' => $rowId])) ?>"><?= icon('profile') ?><?= $rowRole === 'staff' ? 'Profile and access' : 'View profile' ?></a>
+                                    <a class="row-menu-item tone-purple" role="menuitem" href="<?= e($buildUsersUrl(['edit' => $rowId])) ?>"><?= icon('edit') ?>Edit</a>
+                                    <?php if ($rowStatus === 'inactive' || !$rowIsSelf): ?>
+                                        <form method="post"<?= $rowStatus === 'inactive' ? '' : ' onsubmit="return confirm(\'Suspend this account? They will not be able to sign in.\');"' ?>>
+                                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                            <input type="hidden" name="action" value="<?= $rowStatus === 'inactive' ? 'approve' : 'suspend' ?>">
+                                            <input type="hidden" name="user_id" value="<?= $rowId ?>">
+                                            <?php if ($rowStatus === 'inactive'): ?>
+                                                <button type="submit" class="row-menu-item tone-green" role="menuitem"><?= icon('check') ?>Approve</button>
+                                            <?php else: ?>
+                                                <button type="submit" class="row-menu-item tone-amber" role="menuitem"><?= icon('lock') ?>Suspend</button>
+                                            <?php endif; ?>
+                                        </form>
+                                    <?php endif; ?>
+                                    <?php if ($rowRole !== 'admin' && !$rowIsSelf): ?>
+                                        <div class="row-menu-sep"></div>
+                                        <form method="post" onsubmit="return confirm('Delete this user account?');">
+                                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                            <input type="hidden" name="action" value="delete">
+                                            <input type="hidden" name="delete_id" value="<?= $rowId ?>">
+                                            <button type="submit" class="row-menu-item tone-red" role="menuitem"><?= icon('trash') ?>Delete</button>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
+                            </details>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
     </div>
 
-    <div class="admin-orders-pagination">
+    <div class="admin-orders-pagination uw-pages">
         <?php if ($page > 1): ?>
             <a class="button secondary" href="<?= e($buildUsersUrl(['page' => $page - 1])) ?>">Previous</a>
         <?php endif; ?>
-        <span>Page <?= e((string) $page) ?> of <?= e((string) $totalPages) ?></span>
+        <span><?= e((string) $totalUsers) ?> <?= $totalUsers === 1 ? 'user' : 'users' ?><?= $totalPages > 1 ? ', page ' . e((string) $page) . ' of ' . e((string) $totalPages) : '' ?></span>
         <?php if ($page < $totalPages): ?>
             <a class="button secondary" href="<?= e($buildUsersUrl(['page' => $page + 1])) ?>">Next</a>
         <?php endif; ?>
@@ -1215,51 +1133,54 @@ include __DIR__ . '/../../views/partials/admin_header.php';
     <div class="modal-overlay is-open" data-modal="user-view-modal" role="dialog" aria-modal="true" aria-labelledby="user-view-title">
         <div class="modal-card">
             <div class="modal-head">
-                <h3 id="user-view-title">User #<?= e((int) $viewUser['id']) ?></h3>
+                <h3 id="user-view-title"><?= e($viewUser['name']) ?></h3>
                 <a class="button secondary" href="<?= e($buildUsersUrl(['view' => null])) ?>">Close</a>
             </div>
 
-            <div class="users-view-grid">
-                <div class="card">
-                    <h3>Profile details</h3>
-                    <p><strong>Name:</strong> <?= e($viewUser['name']) ?></p>
-                    <p><strong>Email:</strong> <?= e($viewUser['email']) ?></p>
-                    <p><strong>Role:</strong> <?= e($viewUser['role']) ?></p>
-                    <?php if ($hasAccessLevels): ?><p><strong>Access:</strong> <?= e(ACCESS_LEVELS[$viewUser['access_level']] ?? $viewUser['access_level']) ?></p><?php endif; ?>
-                    <p><strong>Status:</strong> <?= e($viewUser['status']) ?></p>
-                    <p><strong>Phone:</strong> <?= e($viewUser['phone'] ?? '-') ?></p>
-                    <p><strong>Company:</strong> <?= e($viewUser['company'] ?? '-') ?></p>
-                    <p><strong>Created:</strong> <?= e($viewUser['created_at']) ?></p>
-                </div>
-
-                <div class="card">
-                    <h3>Quick actions</h3>
-                    <div class="actions" style="margin-top:0;">
-                        <a class="button secondary" href="<?= e($buildUsersUrl(['edit' => (int) $viewUser['id'], 'view' => null])) ?>">Edit profile</a>
-                        <?php if (($viewUser['status'] ?? 'active') === 'inactive'): ?>
-                            <form method="post" style="margin:0;">
-                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                <input type="hidden" name="action" value="approve">
-                                <input type="hidden" name="user_id" value="<?= e((int) $viewUser['id']) ?>">
-                                <button type="submit" class="secondary">Approve account</button>
-                            </form>
-                        <?php elseif ((int) $viewUser['id'] !== (int) ($currentAdmin['id'] ?? 0)): ?>
-                            <form method="post" style="margin:0;">
-                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                <input type="hidden" name="action" value="suspend">
-                                <input type="hidden" name="user_id" value="<?= e((int) $viewUser['id']) ?>">
-                                <button type="submit" class="secondary">Suspend account</button>
-                            </form>
-                        <?php endif; ?>
-                        <?php if (($viewUser['role'] ?? 'customer') !== 'admin' && (int) $viewUser['id'] !== (int) ($currentAdmin['id'] ?? 0)): ?>
-                            <form method="post" style="margin:0;" onsubmit="return confirm('Delete this user account?');">
-                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                <input type="hidden" name="action" value="delete">
-                                <input type="hidden" name="delete_id" value="<?= e((int) $viewUser['id']) ?>">
-                                <button type="submit" class="secondary">Delete account</button>
-                            </form>
-                        <?php endif; ?>
-                    </div>
+            <?php
+            $viewActive = ($viewUser['status'] ?? '') === 'active';
+            $viewIsSelf = (int) $viewUser['id'] === (int) ($currentAdmin['id'] ?? 0);
+            $viewDetails = [
+                'Email' => (string) $viewUser['email'],
+                'Phone' => (string) ($viewUser['phone'] ?? ''),
+                'Type' => $viewUser['role'] === 'customer' ? 'Client' : ucfirst((string) $viewUser['role']),
+                'Access level' => $hasAccessLevels && $viewUser['role'] !== 'customer' ? (string) (ACCESS_LEVELS[$viewUser['access_level']] ?? $viewUser['access_level']) : '',
+                'Company' => (string) ($viewUser['company'] ?? ''),
+                'Created' => app_date((string) $viewUser['created_at']),
+            ];
+            ?>
+            <div class="uw-profile">
+                <dl class="uw-profile-list">
+                    <?php foreach ($viewDetails as $detailLabel => $detailValue): ?>
+                        <?php if (trim($detailValue) !== ''): ?><div><dt><?= e($detailLabel) ?></dt><dd><?= e($detailValue) ?></dd></div><?php endif; ?>
+                    <?php endforeach; ?>
+                    <div><dt>Status</dt><dd><span class="mbw-pill <?= $viewActive ? 'tone-green' : 'tone-red' ?>"><?= e(ucfirst((string) $viewUser['status'])) ?></span></dd></div>
+                </dl>
+                <div class="actions uw-profile-actions">
+                    <a class="button" href="<?= e($buildUsersUrl(['edit' => (int) $viewUser['id'], 'view' => null])) ?>">Edit</a>
+                    <?php if (($viewUser['status'] ?? 'active') === 'inactive'): ?>
+                        <form method="post">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="approve">
+                            <input type="hidden" name="user_id" value="<?= e((int) $viewUser['id']) ?>">
+                            <button type="submit" class="button secondary">Approve</button>
+                        </form>
+                    <?php elseif (!$viewIsSelf): ?>
+                        <form method="post" onsubmit="return confirm('Suspend this account? They will not be able to sign in.');">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="suspend">
+                            <input type="hidden" name="user_id" value="<?= e((int) $viewUser['id']) ?>">
+                            <button type="submit" class="button secondary">Suspend</button>
+                        </form>
+                    <?php endif; ?>
+                    <?php if (($viewUser['role'] ?? 'customer') !== 'admin' && !$viewIsSelf): ?>
+                        <form method="post" onsubmit="return confirm('Delete this user account?');">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="delete">
+                            <input type="hidden" name="delete_id" value="<?= e((int) $viewUser['id']) ?>">
+                            <button type="submit" class="button danger">Delete</button>
+                        </form>
+                    <?php endif; ?>
                 </div>
             </div>
 
@@ -1271,13 +1192,13 @@ include __DIR__ . '/../../views/partials/admin_header.php';
                 <div class="form-card">
                     <h3>Module permissions</h3>
                     <p class="muted">
-                        Tick the actions this staff member may perform. With nothing ticked the account keeps
-                        <strong>full legacy access</strong>; saving any selection switches it to <strong>strict mode</strong>.
+                        Tick the actions this staff member may perform. With nothing ticked the account follows
+                        <strong>the default for its access level</strong>; once you tick anything it may do <strong>only what is ticked</strong>.
                         Admins are not restricted here.
                         <?php if ($viewUserConfigured): ?>
-                            <span class="mbw-pill tone-amber">Strict mode — <?= e((string) count($viewUserPermKeys)) ?> grants</span>
+                            <span class="mbw-pill tone-amber">Only what is ticked: <?= e((string) count($viewUserPermKeys)) ?></span>
                         <?php else: ?>
-                            <span class="mbw-pill tone-gray">Unconfigured — full access</span>
+                            <span class="mbw-pill tone-gray">Follows its access level</span>
                         <?php endif; ?>
                     </p>
                     <form method="post">
@@ -1316,7 +1237,7 @@ include __DIR__ . '/../../views/partials/admin_header.php';
                         <div class="actions" style="margin-top:12px;">
                             <button type="submit" class="button">Save permissions</button>
                             <?php if ($viewUserConfigured): ?>
-                                <span class="muted">Uncheck everything and save to return this account to full legacy access.</span>
+                                <span class="muted">Untick everything and save to go back to the default for this access level.</span>
                             <?php endif; ?>
                         </div>
                     </form>
@@ -1552,7 +1473,7 @@ include __DIR__ . '/../../views/partials/admin_header.php';
     <div class="modal-overlay is-open" data-modal="user-edit-modal" role="dialog" aria-modal="true" aria-labelledby="user-edit-title">
         <div class="modal-card">
             <div class="modal-head">
-                <h3 id="user-edit-title">Edit user #<?= e((int) $editUser['id']) ?></h3>
+                <h3 id="user-edit-title">Edit <?= e($editUser['name']) ?></h3>
                 <a class="button secondary" href="<?= e($buildUsersUrl(['edit' => null])) ?>">Close</a>
             </div>
 
