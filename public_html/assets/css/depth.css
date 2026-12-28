@@ -753,3 +753,13 @@
 @media screen and (min-width: 700px) { .users-workflow-page .uw-page-actions { margin-top: -56px; } }
 @media screen and (max-width: 1000px) { .users-workflow-page .uw-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media screen and (max-width: 640px) { .users-workflow-page .uw-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .users-workflow-page .uw-summary-grid .mbw-chip { display: none; } .uw-profile-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ---- Attendance board ---- */
+@media screen {
+  .att-cards { margin-bottom: 14px; }
+  .att-table td { vertical-align: top; }
+  .att-sub { display: block; margin-top: 2px; color: var(--color-text-muted); font-size: 12px; }
+  .att-sub.is-away { color: #b54708; font-weight: 600; }
+  .att-tick { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .att-tick input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; }
+}

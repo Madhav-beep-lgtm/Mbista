@@ -25,7 +25,7 @@ $done = null;
 if (!$link || !$leave) {
     $problem = 'This link is not valid.';
     $leave = null;
-} elseif (!in_array(strtolower((string) $link['email']), approval_email_addresses(), true)) {
+} elseif (!in_array(strtolower((string) $link['email']), staff_request_email_addresses(), true)) {
     $problem = 'This email address no longer receives approvals.';
     $leave = null;
 } elseif (strtotime((string) $link['expires_at']) < time()) {

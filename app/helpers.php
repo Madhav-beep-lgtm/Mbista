@@ -926,6 +926,7 @@ function site_for_path(string $path): string
         'attachment-download.php' => true,
         'message-reply.php' => true,
         'approve-leave.php' => true,
+        'approve-attendance.php' => true,
     ];
     // Sign-in and the small pages around it. Each portal site has its own
     // session, so each serves these itself: a link to one stays on the site.
@@ -962,7 +963,7 @@ function site_for_path(string $path): string
         $here = current_site();
         return $here === 'website' ? 'account' : $here;
     }
-    if (isset($workPages[$page]) || str_starts_with($page, 'staff/')) {
+    if (isset($workPages[$page]) || str_starts_with($page, 'staff/') || str_starts_with($page, 'attendance/')) {
         return 'work';
     }
     // The Super Admin's control panel: every platform screen but the Work Portal.

@@ -266,11 +266,23 @@ function approval_email_result(int $voucherId, int $actorId): void
 // Leave
 // ---------------------------------------------------------------------------
 
+/** Who gets and may answer staff requests: the approval addresses, or the Super Admins' own while that list is empty. */
+function staff_request_email_addresses(): array
+{
+    action_email_load();
+    $addresses = approval_email_addresses();
+    if ($addresses !== []) {
+        return $addresses;
+    }
+
+    return array_values(array_unique(array_map('strtolower', db()->query("SELECT email FROM users WHERE role = 'admin' AND access_level = 'super_admin' AND status = 'active'")->fetchAll(PDO::FETCH_COLUMN))));
+}
+
 function leave_email_on(): bool
 {
     action_email_load();
 
-    return wa_setting('leave_email_on', '0') === '1' && approval_email_addresses() !== [];
+    return wa_setting('leave_email_on', '1') === '1' && staff_request_email_addresses() !== [];
 }
 
 function leave_ensure_schema(): void
@@ -356,7 +368,7 @@ function leave_email_request(int $requestId): void
         }
         leave_ensure_schema();
         ignore_user_abort(true);
-        foreach (approval_email_addresses() as $email) {
+        foreach (staff_request_email_addresses() as $email) {
             $token = bin2hex(random_bytes(32));
             db()->prepare('INSERT INTO leave_approval_links (leave_request_id, token_hash, email, user_id, expires_at)
                 VALUES (:r, :h, :e, :u, DATE_ADD(NOW(), INTERVAL ' . LEAVE_LINK_DAYS . ' DAY))')->execute([
@@ -402,7 +414,7 @@ function leave_decide_by_email(array $link, string $decision, string $remarks): 
     $leave = leave_request_detail((int) $link['leave_request_id']);
     // Asked again now: the approver may have been switched off since.
     $actorId = approval_user_for_email((string) $link['email']);
-    if (!$leave || $actorId <= 0 || !in_array(strtolower((string) $link['email']), approval_email_addresses(), true)) {
+    if (!$leave || $actorId <= 0 || !in_array(strtolower((string) $link['email']), staff_request_email_addresses(), true)) {
         return 'This request can no longer be decided by email.';
     }
     $remarks = mb_substr(trim($remarks), 0, 500);

@@ -57,6 +57,8 @@ approval_ensure_schema();
 // One-time passes for "Open books" from the admin site. A new table only.
 
 books_handoff_ensure_schema();
+// The Attendance app's phones, punches and email links. New tables only.
+attendance_app_ensure_schema();
 echo 'company names: cleaned ' . company_name_cleanup(db()) . " company(ies).\n";
 
 // Adopt on-hand jewellery stock into traced pieces, for shops that predate

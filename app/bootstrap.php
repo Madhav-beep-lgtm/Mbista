@@ -26,6 +26,7 @@ require_once __DIR__ . '/inventory_valuation.php';
 require_once __DIR__ . '/voucher_stock.php';
 require_once __DIR__ . '/fixed_asset_journal.php';
 require_once __DIR__ . '/action_emails.php';
+require_once __DIR__ . '/attendance_app.php';
 require_once __DIR__ . '/company_delete.php';
 
 send_content_security_policy();

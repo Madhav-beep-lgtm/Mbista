@@ -372,6 +372,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             <a class="<?= $headerScript === 'staff.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/staff.php')) ?>"><?= icon('users') ?>Staff</a>
             <a class="<?= $headerScript === 'all-users.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/all-users.php')) ?>"><?= icon('clients') ?>All Users</a>
             <a class="<?= $headerScript === 'work.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/work.php')) ?>"><?= icon('tasks') ?>Work Portal</a>
+            <a href="<?= e(url('admin/hr.php?view=attendance')) ?>"><?= icon('attendance') ?>Attendance</a>
             <a class="<?= $headerScript === 'website-content.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/website-content.php')) ?>"><?= icon('documents') ?>Website Content</a>
             <a class="<?= $headerScript === 'insights.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/insights.php')) ?>"><?= icon('insights') ?>Website Insights</a>
             <?php $headerNewWebsiteMessages = table_exists('contacts') ? (int) db()->query("SELECT COUNT(*) FROM contacts WHERE status = 'new'")->fetchColumn() : 0; ?>

@@ -286,6 +286,7 @@ try {
     $pdo->prepare('INSERT INTO leave_requests (company_id, staff_user_id, leave_type_id, start_date, end_date, total_days, reason) VALUES (?, ?, ?, ?, ?, 2, ?)')
         ->execute([$firm, $staffUser, $leaveType, '2027-01-04', '2027-01-05', 'Family function']);
     $leaveId = (int) $pdo->lastInsertId();
+    wa_setting_put('leave_email_on', '0'); // on by default
     leave_email_request($leaveId);
     check((int) $pdo->query("SELECT COUNT(*) FROM leave_approval_links WHERE leave_request_id = $leaveId")->fetchColumn() === 0, 'switched off: no leave email');
     wa_setting_put('leave_email_on', '1');
