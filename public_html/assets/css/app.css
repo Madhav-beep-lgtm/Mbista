@@ -1956,6 +1956,13 @@ body.sidebar-collapsed .admin-nav a .ui-icon { width: 18px; height: 18px; }
 }
 @media screen and (max-width: 1000px) { .wc-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media screen and (max-width: 640px) { .wc-grid-2, .wc-grid-3 { grid-template-columns: 1fr; } }
+@media screen {
+  /* Row actions as small round icons (name shows on hover). */
+  .chart-accounts-page .coa-row-actions { flex-wrap: nowrap; gap: 4px; }
+  .chart-accounts-page .coa-action.is-icon { width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; border-radius: 50%; color: var(--color-text-muted); }
+  .chart-accounts-page .coa-action.is-icon:hover { color: var(--color-primary); }
+  .chart-accounts-page .coa-action.is-icon .ui-icon, .chart-accounts-page .coa-action.is-icon svg { width: 15px; height: 15px; }
+}
 
 /* SOURCE: print.css */
 @media print {

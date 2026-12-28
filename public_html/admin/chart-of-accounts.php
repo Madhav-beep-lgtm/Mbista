@@ -463,7 +463,7 @@ $coaRowPill = static function (string $status): string {
                             <td><span class="mbw-pill tone-purple"><?= !empty($g['parent_group_id']) ? 'Subgroup' : 'Group' ?></span></td>
                             <td><?= e(ucfirst((string) (ledger_master_nature((string) $g['master_key']) ?? ''))) ?></td>
                             <td><?= (int) $g['is_active'] === 1 ? '<span class="mbw-pill tone-green">Active</span>' : '<span class="mbw-pill tone-red">Inactive</span>' ?></td>
-                            <td><div class="coa-row-actions"><a class="coa-action" href="<?= e(url('admin/create-account.php?edit_kind=group&edit_id=' . $gid)) ?>">Edit</a></div></td>
+                            <td><div class="coa-row-actions"><a class="coa-action is-icon" href="<?= e(url('admin/create-account.php?edit_kind=group&edit_id=' . $gid)) ?>" title="Edit group" aria-label="Edit group"><?= icon('edit') ?></a></div></td>
                         </tr>
                         <?php foreach ($ledgersByGroup[$gid] ?? [] as $l): ?>
                             <tr class="coa-node" data-parent-of="m<?= e($digit) ?> g<?= $gid ?>" data-name="<?= e(strtolower($l['name'] . ' ' . $l['code'])) ?>">
@@ -473,9 +473,9 @@ $coaRowPill = static function (string $status): string {
                                 <td><?= e(ucfirst((string) $l['type'])) ?></td>
                                 <td><?= $statusPill((string) $l['status']) ?></td>
                                 <td><div class="coa-row-actions">
-                                    <a class="coa-action" href="<?= e(url('admin/reports-center.php?report=ledger-report&ledger_id=' . (int) $l['id'])) ?>">View</a>
-                                    <a class="coa-action" href="<?= e(url('admin/create-account.php?edit_id=' . (int) $l['id'])) ?>">Edit</a>
-                                    <a class="coa-action" href="<?= e(url('admin/audit-trail.php')) ?>">History</a>
+                                    <a class="coa-action is-icon" href="<?= e(url('admin/reports-center.php?report=ledger-report&ledger_id=' . (int) $l['id'])) ?>" title="View ledger statement" aria-label="View ledger statement"><?= icon('eye') ?></a>
+                                    <a class="coa-action is-icon" href="<?= e(url('admin/create-account.php?edit_id=' . (int) $l['id'])) ?>" title="Edit ledger" aria-label="Edit ledger"><?= icon('edit') ?></a>
+                                    <a class="coa-action is-icon" href="<?= e(url('admin/audit-trail.php')) ?>" title="Change history" aria-label="Change history"><?= icon('history') ?></a>
                                 </div></td>
                             </tr>
                         <?php endforeach; ?>
