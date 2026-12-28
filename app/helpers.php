@@ -920,6 +920,7 @@ function site_for_path(string $path): string
         'admin/manage-clients.php' => true,
         'dashboard.php' => true,
         'attachment-download.php' => true,
+        'message-reply.php' => true,
     ];
     // Sign-in and the small pages around it. Each portal site has its own
     // session, so each serves these itself: a link to one stays on the site.
@@ -8686,7 +8687,7 @@ function message_send_emails(int $messageId): int
     if (!$message) {
         return 0;
     }
-    $peopleStmt = db()->prepare("SELECT u.id, u.name, u.email, u.role
+    $peopleStmt = db()->prepare("SELECT u.id, u.name, u.email, u.role, u.password_hash
         FROM message_thread_participants p INNER JOIN users u ON u.id = p.user_id
         WHERE p.thread_id = :t AND u.id <> :s AND u.status = 'active'");
     $peopleStmt->execute(['t' => (int) $message['thread_id'], 's' => (int) $message['sender_id']]);
@@ -8719,13 +8720,22 @@ function message_send_emails(int $messageId): int
             $path = $isClient ? 'dashboard.php?view=messages&thread_id=' : 'admin/messages.php?thread_id=';
             $path .= (int) $message['thread_id'];
             $link = WORK_URL !== '' ? site_url('work', $path) : mail_public_url($path);
+            // The reply page is served by the work portal only.
+            $replyLink = WORK_URL !== ''
+                ? site_url('work', 'message-reply.php?t=' . message_reply_token($messageId, (int) $person['id'], (string) $person['password_hash']))
+                : '';
             $html = '<p>Hello ' . e((string) $person['name']) . ',</p>'
                 . '<p><strong>' . e($from) . '</strong> sent you a message' . ($topic !== '' ? ' about <strong>' . e($topic) . '</strong>' : '') . ':</p>'
                 . '<div style="background:#f2f6f9;border-left:4px solid #1676A3;border-radius:6px;padding:12px 16px;margin:14px 0;">' . nl2br(e($text)) . '</div>'
                 . (!empty($message['attachment_name']) ? '<p>File attached: ' . e((string) $message['attachment_name']) . '</p>' : '')
-                . '<p style="margin:22px 0"><a href="' . e($link) . '" style="background:#1676A3;color:#ffffff;text-decoration:none;padding:11px 24px;border-radius:999px;font-weight:bold;display:inline-block">Open chat</a></p>'
-                . '<p style="font-size:12px;color:#66748c">Please reply in the portal. Replies to this email are not added to the chat.</p>';
-            $result = send_app_email((string) $person['email'], 'New message from ' . $sender, branded_email_html('New message', $html));
+                . '<p style="margin:22px 0 12px">'
+                . ($replyLink !== '' ? '<a href="' . e($replyLink) . '" style="background:#1676A3;border:2px solid #1676A3;color:#ffffff;text-decoration:none;padding:10px 28px;border-radius:999px;font-weight:bold;display:inline-block;margin:0 10px 10px 0">Reply</a>' : '')
+                . '<a href="' . e($link) . '" style="background:#ffffff;border:2px solid #1676A3;color:#1676A3;text-decoration:none;padding:10px 24px;border-radius:999px;font-weight:bold;display:inline-block;margin:0 0 10px 0">Open chat</a></p>'
+                . '<p style="font-size:12px;color:#66748c">' . ($replyLink !== ''
+                    ? 'The Reply button sends your answer to the chat without signing in. It works for ' . MESSAGE_REPLY_DAYS . ' days and answers in your name, so please do not forward this email.'
+                    : 'Please reply in the portal.')
+                . ' Answers sent with your email program\'s own Reply are not added to the chat.</p>';
+            $result = send_app_email((string) $person['email'], 'New message from ' . $sender, branded_email_html('New message', $html, 'This is an automated message from the {brand} portal.'));
             if (!empty($result['ok'])) {
                 $sent++;
             } else {
@@ -8744,6 +8754,98 @@ function message_send_emails(int $messageId): int
         }
     }
     return $sent;
+}
+
+/** How long the Reply button in a message email works. */
+const MESSAGE_REPLY_DAYS = 7;
+const MESSAGE_REPLY_MAX_LENGTH = 5000;
+
+/** The key that signs reply links: made once, kept with the settings. */
+function message_reply_secret(): string
+{
+    $read = static fn (): string => (string) db()->query("SELECT setting_value FROM settings
+        WHERE company_id = 0 AND setting_key = 'message_reply_secret'")->fetchColumn();
+    $secret = $read();
+    if ($secret === '') {
+        db()->prepare("INSERT IGNORE INTO settings (company_id, setting_key, setting_value) VALUES (0, 'message_reply_secret', ?)")
+            ->execute([bin2hex(random_bytes(32))]);
+        $secret = $read();
+    }
+    if (strlen($secret) < 64) {
+        throw new RuntimeException('The key for reply links is missing.');
+    }
+
+    return $secret;
+}
+
+/**
+ * The code in an email's Reply button: this person may answer this message,
+ * until this date. Nothing is stored. The password hash is part of the
+ * signature, so changing the password ends every link sent before it.
+ */
+function message_reply_token(int $messageId, int $userId, string $passwordHash, ?int $expires = null): string
+{
+    $expires ??= time() + MESSAGE_REPLY_DAYS * 86400;
+    $signed = $messageId . '.' . $userId . '.' . $expires;
+
+    return $signed . '.' . hash_hmac('sha256', 'message-reply|' . $signed . '|' . $passwordHash, message_reply_secret());
+}
+
+/**
+ * Who may answer what with this code, or null when it is wrong, too old, or
+ * the person has since left the chat or lost their account.
+ */
+function message_reply_context(string $token): ?array
+{
+    if (!preg_match('/^([1-9]\d{0,9})\.([1-9]\d{0,9})\.(\d{10})\.[0-9a-f]{64}$/', $token, $part) || (int) $part[3] < time()) {
+        return null;
+    }
+    $stmt = db()->prepare("SELECT m.id AS message_id, m.thread_id, m.body, m.attachment_name, m.created_at,
+            t.subject, t.client_id, s.name AS sender_name, u.id AS user_id, u.name AS user_name, u.role AS user_role, u.password_hash,
+            (SELECT COUNT(*) FROM message_thread_participants x WHERE x.thread_id = t.id) AS people
+        FROM messages m
+        INNER JOIN message_threads t ON t.id = m.thread_id
+        INNER JOIN users s ON s.id = m.sender_id
+        INNER JOIN users u ON u.id = :u AND u.status = 'active'
+        INNER JOIN message_thread_participants p ON p.thread_id = t.id AND p.user_id = u.id
+        WHERE m.id = :m AND m.sender_id <> u.id
+          AND (u.role <> 'customer' OR EXISTS (SELECT 1 FROM client_profiles cp WHERE cp.user_id = u.id AND cp.is_active = 1))");
+    $stmt->execute(['u' => (int) $part[2], 'm' => (int) $part[1]]);
+    $context = $stmt->fetch();
+    if (!$context || !hash_equals(message_reply_token((int) $part[1], (int) $part[2], (string) $context['password_hash'], (int) $part[3]), $token)) {
+        return null;
+    }
+    unset($context['password_hash']);
+
+    return $context;
+}
+
+/** Add an answer given through an email's Reply button. Returns an error, or null. */
+function message_reply_send(array $context, string $body): ?string
+{
+    $body = trim($body);
+    if ($body === '') {
+        return 'Please type your reply first.';
+    }
+    if (mb_strlen($body) > MESSAGE_REPLY_MAX_LENGTH) {
+        return 'Please keep your reply under ' . number_format(MESSAGE_REPLY_MAX_LENGTH) . ' characters.';
+    }
+    $threadId = (int) $context['thread_id'];
+    $userId = (int) $context['user_id'];
+    $recent = db()->prepare('SELECT COUNT(*) FROM messages WHERE sender_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 10 MINUTE)');
+    $recent->execute([$userId]);
+    if ((int) $recent->fetchColumn() >= 20) {
+        return 'Too many messages in a short time. Please wait 10 minutes, or reply in the portal.';
+    }
+    db()->prepare('INSERT INTO messages (thread_id, sender_id, body) VALUES (?, ?, ?)')->execute([$threadId, $userId, $body]);
+    db()->prepare('UPDATE message_threads SET updated_at = NOW(), is_archived = 0 WHERE id = ?')->execute([$threadId]);
+    // Read up to the message they answered. Anything newer stays unread.
+    db()->prepare('UPDATE message_thread_participants SET last_read_at = GREATEST(COALESCE(last_read_at, ?), ?) WHERE thread_id = ? AND user_id = ?')
+        ->execute([$context['created_at'], $context['created_at'], $threadId, $userId]);
+    log_activity('message_thread', $threadId, 'replied', 'Message sent with the Reply button in an email.', $userId);
+    notify_message_by_email($threadId, $userId);
+
+    return null;
 }
 
 function unread_message_thread_count(int $userId): int
