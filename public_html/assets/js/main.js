@@ -4,6 +4,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (isApplicationPage) {
     document.querySelectorAll('input[placeholder], textarea[placeholder]').forEach((field) => {
+      if (field.closest('.chat-app')) { return; }
       field.removeAttribute('placeholder');
     });
   }
@@ -1289,9 +1290,223 @@ document.addEventListener('DOMContentLoaded', () => {
             e.preventDefault();
         }
     });
-    window.addEventListener('scroll', function (e) {
-        if (e.target && e.target.closest && e.target.closest('.row-menu-list')) { return; }
-        closeAll(null);
-    }, true);
-    window.addEventListener('resize', function () { closeAll(null); });
+    // Scrolling or resizing (a phone's address bar hiding counts) moves the open
+    // list with its button; it closes only when the button leaves the screen.
+    function follow(e) {
+        if (e && e.target && e.target.closest && e.target.closest('.row-menu-list')) { return; }
+        var open = document.querySelector('details.row-menu[open]');
+        if (!open) { return; }
+        var r = open.querySelector('.row-menu-toggle').getBoundingClientRect();
+        if (r.bottom < 0 || r.top > window.innerHeight) { open.open = false; return; }
+        place(open);
+    }
+    window.addEventListener('scroll', follow, true);
+    window.addEventListener('resize', follow);
+})();
+
+/* Tables everywhere: a row with two or more action buttons gets one "Actions"
+   menu instead (coloured items with icons), like the hand-built menus above.
+   The buttons and forms themselves are moved, not copied, so what each one
+   does is unchanged; a button that belongs to a larger form keeps that form.
+   Left as they are: rows with fields to fill in (inline editing, reason
+   boxes), script-driven buttons (type="button"), icon-only buttons, and any
+   table or cell marked data-no-row-menu. */
+(function () {
+    var ICONS = {"eye":"<svg class=\"ui-icon\" data-icon=\"eye\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z\"></path><path d=\"M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6\"></path></svg>","edit":"<svg class=\"ui-icon\" data-icon=\"edit\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 20h9\"></path><path d=\"M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z\"></path></svg>","trash":"<svg class=\"ui-icon\" data-icon=\"trash\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3.5 6h17\"></path><path d=\"M9.5 6V4.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V6\"></path><path d=\"M5.5 6l.9 13.1a1.5 1.5 0 0 0 1.5 1.4h8.2a1.5 1.5 0 0 0 1.5-1.4L18.5 6\"></path><path d=\"M10 10.5v6\"></path><path d=\"M14 10.5v6\"></path></svg>","badge-check":"<svg class=\"ui-icon\" data-icon=\"badge-check\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76\"></path><path d=\"m9 12 2 2 4-4\"></path></svg>","close":"<svg class=\"ui-icon\" data-icon=\"close\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 6L6 18\"></path><path d=\"M6 6l12 12\"></path></svg>","lock":"<svg class=\"ui-icon\" data-icon=\"lock\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z\"></path><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"></path></svg>","printer":"<svg class=\"ui-icon\" data-icon=\"printer\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 9V3h12v6\"></path><path d=\"M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2\"></path><path d=\"M6 14h12v7H6z\"></path></svg>","download":"<svg class=\"ui-icon\" data-icon=\"download\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"></path><path d=\"M7 10l5 5 5-5\"></path><path d=\"M12 15V3\"></path></svg>","reports":"<svg class=\"ui-icon\" data-icon=\"reports\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 19h16\"></path><path d=\"M7 16V8\"></path><path d=\"M12 16V5\"></path><path d=\"M17 16v-3\"></path></svg>","history":"<svg class=\"ui-icon\" data-icon=\"history\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 12a9 9 0 1 0 2.64-6.36L3 8\"></path><path d=\"M3 3v5h5\"></path><path d=\"M12 7v5l3 2\"></path></svg>","messages":"<svg class=\"ui-icon\" data-icon=\"messages\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\"></path></svg>","external":"<svg class=\"ui-icon\" data-icon=\"external\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"></path><path d=\"M15 3h6v6\"></path><path d=\"M10 14L21 3\"></path></svg>","key":"<svg class=\"ui-icon\" data-icon=\"key\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 2l-2 2\"></path><path d=\"M15.5 7.5L19 4\"></path><path d=\"M21 2l-8.6 8.6\"></path><path d=\"M11.4 10.6a5 5 0 1 0 2 2z\"></path></svg>","calendar":"<svg class=\"ui-icon\" data-icon=\"calendar\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 2v4\"></path><path d=\"M16 2v4\"></path><path d=\"M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"></path><path d=\"M3 10h18\"></path></svg>","journal":"<svg class=\"ui-icon\" data-icon=\"journal\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 19.5A2.5 2.5 0 0 1 6.5 17H20\"></path><path d=\"M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z\"></path><path d=\"M9 7h7\"></path><path d=\"M9 11h5\"></path></svg>","upload":"<svg class=\"ui-icon\" data-icon=\"upload\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"></path><path d=\"M17 8l-5-5-5 5\"></path><path d=\"M12 3v12\"></path></svg>","link":"<svg class=\"ui-icon\" data-icon=\"link\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7\"></path><path d=\"M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7\"></path></svg>","save":"<svg class=\"ui-icon\" data-icon=\"save\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 3h11l3 3v15a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z\"></path><path d=\"M8 3v6h7V3\"></path><path d=\"M8 15h8\"></path></svg>","plus":"<svg class=\"ui-icon\" data-icon=\"plus\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 5v14\"></path><path d=\"M5 12h14\"></path></svg>","chevron-right":"<svg class=\"ui-icon\" data-icon=\"chevron-right\" aria-hidden=\"true\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 6l6 6-6 6\"></path></svg>"};
+    var RULES = [
+        [/\b(force delete|delete|remove|discard|void)\b/, 'red', 'trash'],
+        [/\b(reject|decline|terminate|disconnect)\b/, 'red', 'close'],
+        [/\b(suspend|deactivate|unpublish|unpost|reverse|cancel|close|waive|lock|archive|switch (?:company )?off|ignore|reopen)\b/, 'amber', 'lock'],
+        [/\b(approve|accept|activate|publish|complete|confirm|post|connect|receive|hand over|mark (?:read|replied)|restore|unlock|switch (?:company )?on)\b/, 'green', 'badge-check'],
+        [/\b(print|tag)\b/, 'teal', 'printer'],
+        [/\b(download|pdf|excel|export|csv|xlsx|\.zpl)\b/, 'teal', 'download'],
+        [/\b(history|log|audit)\b/, 'gray', 'history'],
+        [/\b(journal|ledger|statement|report|salary sheet|payslip|invoice|recipes?)\b/, 'teal', 'journal'],
+        [/\b(reply|message|send)\b/, 'blue', 'messages'],
+        [/\b(edit|modify|rename|move|split|map|change)\b/, 'purple', 'edit'],
+        [/\b(view|open|preview|details|show|books)\b/, 'blue', 'eye'],
+        [/\b(new|add|create|record)\b/, 'green', 'plus'],
+        [/\b(duplicate|copy|clone)\b/, 'blue', 'plus'],
+        [/\b(upload|version)\b/, 'blue', 'upload'],
+        [/\b(save)\b/, 'green', 'save']
+    ];
+    var STYLE_CLASSES = ['button', 'btn', 'secondary', 'soft', 'ghost', 'danger', 'danger-outline', 'success', 'primary',
+        'is-compact', 'small', 'sm', 'btn-sm', 'btn-secondary', 'btn-danger', 'btn-success', 'btn-primary', 'is-small',
+        'coa-action', 'mbw-view-all', 'reference-link', 'mbw-delete-action'];
+    var ACTION = 'a.button, a.btn, a.coa-action, a.mbw-view-all, a.reference-link, button, input[type="submit"]';
+    var FIELD = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), select, textarea';
+    var formSeq = 0;
+
+    function labelOf(el) {
+        var text = (el.tagName === 'INPUT' ? el.value : el.textContent) || '';
+        text = text.replace(/\s+/g, ' ').trim();
+        return text || el.getAttribute('aria-label') || el.getAttribute('title') || '';
+    }
+    function isAction(el) {
+        if (el.closest('.row-menu, .row-menu-list')) { return false; }
+        if (el.tagName === 'BUTTON' && (el.getAttribute('type') || '').toLowerCase() === 'button') { return false; }
+        if (el.classList.contains('is-icon') || el.classList.contains('is-square')) { return false; }
+        if (el.hidden) { return false; }
+        return labelOf(el) !== '' && (el.tagName === 'INPUT' ? el.value.trim() !== '' : el.textContent.trim() !== '');
+    }
+    function toneFor(el, label) {
+        var text = label.toLowerCase();
+        if (el.classList.contains('danger') || el.classList.contains('btn-danger') || el.classList.contains('mbw-delete-action')) { return ['red', 'trash']; }
+        for (var i = 0; i < RULES.length; i++) { if (RULES[i][0].test(text)) { return [RULES[i][1], RULES[i][2]]; } }
+        return ['slate', 'chevron-right'];
+    }
+    function restyle(el, label) {
+        var tone = toneFor(el, label);
+        STYLE_CLASSES.forEach(function (c) { el.classList.remove(c); });
+        el.classList.add('row-menu-item', 'tone-' + tone[0]);
+        el.setAttribute('role', 'menuitem');
+        if (el.tagName === 'INPUT') { return; }
+        el.querySelectorAll('svg, .ui-icon').forEach(function (icon) { icon.remove(); });
+        el.insertAdjacentHTML('afterbegin', ICONS[tone[1]] || '');
+        if (el.tagName === 'A' && el.target === '_blank' && !el.querySelector('.row-menu-ext')) {
+            el.insertAdjacentHTML('beforeend', ' <span class="row-menu-ext">&#8599;</span>');
+        }
+    }
+    /* What to move for one action: its own small form if the form holds nothing
+       else visible, otherwise the element itself (keeping its form by id). */
+    function unitOf(el, cell) {
+        var form = el.form || el.closest('form');
+        if (form && cell.contains(form) && !form.querySelector(FIELD)) {
+            var visible = Array.prototype.filter.call(form.querySelectorAll(ACTION), isAction);
+            if (visible.length <= 1 || visible.every(function (b) { return b.form === form; })) { return form; }
+        }
+        if ((el.tagName === 'BUTTON' || el.tagName === 'INPUT') && el.form && !cell.contains(el.form)) {
+            if (!el.form.id) { el.form.id = 'rowmenu-form-' + (++formSeq); }
+            el.setAttribute('form', el.form.id);
+        }
+        return el;
+    }
+    function enhanceCell(cell) {
+        if (cell.dataset.rowMenuDone || cell.closest('[data-no-row-menu]') || cell.querySelector('.row-menu')) { return; }
+        var row = cell.closest('tr');
+        if (!row || row.querySelector(FIELD)) { return; }
+        var actions = Array.prototype.filter.call(cell.querySelectorAll(ACTION), isAction);
+        if (actions.length < 2) { return; }
+        cell.dataset.rowMenuDone = '1';
+        var menu = document.createElement('details');
+        menu.className = 'row-menu row-menu-auto';
+        var summary = document.createElement('summary');
+        summary.className = 'row-menu-toggle';
+        summary.setAttribute('aria-label', 'Actions');
+        summary.innerHTML = 'Actions ' + ('<svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>');
+        var list = document.createElement('div');
+        list.className = 'row-menu-list';
+        list.setAttribute('role', 'menu');
+        menu.appendChild(summary);
+        menu.appendChild(list);
+        var anchor = actions[0];
+        var firstUnit = unitOf(anchor, cell);
+        firstUnit.parentNode.insertBefore(menu, firstUnit);
+        var moved = [];
+        actions.forEach(function (el) {
+            var unit = unitOf(el, cell);
+            if (moved.indexOf(unit) === -1) { moved.push(unit); list.appendChild(unit); }
+            restyle(el, labelOf(el));
+        });
+        // Wrappers left empty (e.g. <div class="actions">) are tidied away.
+        Array.prototype.slice.call(cell.querySelectorAll('div, span, p')).forEach(function (box) {
+            if (!box.contains(menu) && !box.textContent.trim() && !box.querySelector('img, svg, input, select, textarea, button, a')) { box.remove(); }
+        });
+    }
+    /* Menus a page built itself (e.g. the voucher register) get the same icons and colours. */
+    function decorate(root) {
+        (root || document).querySelectorAll('.voucher-action-item:not([data-row-menu-done])').forEach(function (item) {
+            item.setAttribute('data-row-menu-done', '1');
+            var label = labelOf(item);
+            var tone = item.classList.contains('is-danger') ? ['red', 'trash'] : toneFor(item, label);
+            item.classList.add('row-menu-item', 'tone-' + tone[0]);
+            if (item.tagName !== 'INPUT') { item.insertAdjacentHTML('afterbegin', ICONS[tone[1]] || ''); }
+        });
+    }
+    function enhance(root) {
+        (root || document).querySelectorAll('table td').forEach(enhanceCell);
+        decorate(root);
+    }
+    var pending = false;
+    function schedule() {
+        if (pending) { return; }
+        pending = true;
+        (window.requestAnimationFrame || setTimeout)(function () { pending = false; enhance(document); });
+    }
+    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', function () { enhance(document); }); }
+    else { enhance(document); }
+    if (window.MutationObserver) {
+        new MutationObserver(function (records) {
+            for (var i = 0; i < records.length; i++) {
+                for (var j = 0; j < records[i].addedNodes.length; j++) {
+                    var n = records[i].addedNodes[j];
+                    if (n.nodeType === 1 && !(n.classList && (n.classList.contains('row-menu-list') || n.classList.contains('row-menu')))
+                        && (n.tagName === 'TR' || n.tagName === 'TBODY' || n.tagName === 'TABLE' || (n.querySelector && n.querySelector('table')))) { schedule(); return; }
+                }
+            }
+        }).observe(document.body, { childList: true, subtree: true });
+    }
+})();
+
+/* Chat-style Messages: search, auto-scroll, growing box, Enter to send, file name, Client/Team switch. */
+(function () {
+  var app = document.querySelector('[data-chat-app]');
+  if (!app) { return; }
+  var body = app.querySelector('[data-chat-body]');
+  var fit = function () {
+    var top = app.getBoundingClientRect().top + window.scrollY;
+    app.style.height = Math.max(420, window.innerHeight - top - 28) + 'px';
+  };
+  fit();
+  window.addEventListener('resize', fit);
+  if (body) { body.scrollTop = body.scrollHeight; }
+
+  var filter = app.querySelector('[data-chat-filter]');
+  if (filter) {
+    filter.addEventListener('input', function () {
+      var q = filter.value.trim().toLowerCase();
+      app.querySelectorAll('.chat-item').forEach(function (item) {
+        item.hidden = q !== '' && (item.getAttribute('data-chat-search') || '').indexOf(q) === -1;
+      });
+    });
+  }
+
+  var composer = app.querySelector('[data-chat-composer]');
+  if (composer) {
+    var text = composer.querySelector('[data-chat-text]');
+    var grow = function () { text.style.height = 'auto'; text.style.height = Math.min(text.scrollHeight, 140) + 'px'; };
+    text.addEventListener('input', grow);
+    text.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(hover: hover)').matches) {
+        e.preventDefault();
+        if (text.value.trim() !== '') { composer.requestSubmit ? composer.requestSubmit() : composer.submit(); }
+      }
+    });
+    var file = composer.querySelector('[data-chat-file]');
+    var fileName = composer.querySelector('[data-chat-file-name]');
+    if (file && fileName) {
+      file.addEventListener('change', function () {
+        var f = file.files && file.files[0];
+        fileName.hidden = !f;
+        fileName.textContent = f ? '📎 ' + f.name : '';
+      });
+    }
+    composer.addEventListener('submit', function () {
+      var btn = composer.querySelector('.chat-send');
+      if (btn) { setTimeout(function () { btn.disabled = true; }, 0); }
+    });
+    if (!('ontouchstart' in window)) { text.focus(); }
+  }
+
+  var form = app.querySelector('[data-chat-new]');
+  if (form) {
+    var sync = function () {
+      var kind = (form.querySelector('[data-chat-kind]:checked') || {}).value || 'client';
+      form.querySelectorAll('[data-chat-for]').forEach(function (el) {
+        el.hidden = el.getAttribute('data-chat-for') !== kind;
+      });
+    };
+    form.querySelectorAll('[data-chat-kind]').forEach(function (r) { r.addEventListener('change', sync); });
+    sync();
+  }
 })();
