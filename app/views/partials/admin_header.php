@@ -125,19 +125,11 @@ $headerHospitalityActive = in_array($headerScript, $headerHospitalityScripts, tr
 $headerHospitalityView = (string) ($_GET['view'] ?? '');
 $headerHospitalityMenu = '';
 if ($headerHospitality) {
-    $hospLinks = [
-        ['dashboard', 'Dashboard', 'dashboard'],
-        ['ingredients', 'Ingredients', 'box'],
-        ['menu-items', 'Menu Items', 'receipt-voucher'],
-        ['recipes', 'Recipes', 'journal'],
-        ['sales-upload', 'Sales Upload & Costing', 'documents'],
-        ['reports', 'Reports', 'reports'],
-        ['settings', 'Settings', 'sliders'],
-    ];
+    require_once __DIR__ . '/../../hospitality_engine.php';
     $headerHospitalityMenu = '<div class="mbw-nav-parent mbw-nav-sub' . ($headerHospitalityActive ? ' is-open' : '') . '" data-nav-parent="hospitality">'
         . '<a href="#" data-nav-toggle aria-expanded="' . ($headerHospitalityActive ? 'true' : 'false') . '">'
         . icon('services') . 'Hospitality Accounting<span class="mbw-nav-caret">' . icon('chevron') . '</span></a><div class="mbw-subnav">';
-    foreach ($hospLinks as [$hospView, $hospLabel, $hospIcon]) {
+    foreach (hospitality_screens() as $hospView => [$hospLabel, $hospIcon]) {
         $isActive = $headerHospitalityActive && ($headerHospitalityView === $hospView || ($headerHospitalityView === '' && $hospView === 'dashboard'));
         $headerHospitalityMenu .= '<a class="' . ($isActive ? 'is-active' : '') . '" href="' . e(url('admin/hospitality.php?view=' . $hospView)) . '">'
             . icon($hospIcon) . e($hospLabel) . '</a>';

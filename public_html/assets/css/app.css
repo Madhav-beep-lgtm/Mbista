@@ -278,10 +278,6 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .recipe-preview-meta { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin:16px 0; }
 .recipe-preview-meta dt { color:var(--color-text-muted); font-size:12px; }
 .recipe-preview-meta dd { margin:4px 0 0; overflow-wrap:anywhere; }
-.hosp-upload-heading { gap:12px; flex-wrap:wrap; }
-.hosp-upload-heading h2 { flex:1; min-width:180px; }
-.hosp-upload-heading > .button { margin-left:auto; }
-.hosp-upload-heading .mbw-card-toggle { margin-left:0; }
 .hosp-upload-toolbar { display:flex; align-items:flex-end; flex-wrap:wrap; gap:16px; }
 .hosp-workbook-field { flex:1 1 360px; min-width:0; max-width:640px; display:grid; gap:8px; }
 .hosp-workbook-field > span { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px 16px; }
@@ -748,16 +744,16 @@ canvas { max-width: 100%; }
 .party-directory-identity, .party-panel-head, .audit-approve-actions,
 .accounting-page-head, .accounting-actions, .company-pin-feature-row,
 .users-filter-actions, .cr-actions, .fa-model-card-head, .fa-form-actions,
-.fa-approval-actions, .hosp-pack-actions, .hosp-pack-dialog-head,
+.fa-approval-actions, .hosp-pack-dialog-head,
 .hosp-pack-dialog-tools, .ov-kpi-top, .jw-aml-filter-actions {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3);
 }
-.party-directory-avatar, .stat-icon, .mbw-kpi-icon, .hosp-pack-mark {
+.party-directory-avatar, .stat-icon, .mbw-kpi-icon {
   display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center;
   border-radius: var(--radius-control); background: var(--color-primary-soft); color: var(--color-primary);
 }
 .party-directory-subtext, .party-directory-empty, .fa-eyebrow, .fa-side-note,
-.hosp-pack-note, .hosp-pack-name, .cr-kpi-sub, .text-muted { color: var(--color-text-muted); }
+.hosp-pack-note, .cr-kpi-sub, .text-muted { color: var(--color-text-muted); }
 .text-danger, .audit-old { color: var(--color-danger); }
 .audit-new { color: var(--color-success); }
 .inline-form, .party-notes-form, .audit-reject-form, .fa-batch-form,
@@ -771,7 +767,7 @@ canvas { max-width: 100%; }
 .party-panel-tabs a { padding: 9px 11px; color: var(--color-text-muted); white-space: nowrap; }
 .party-panel-tabs a.is-active { color: var(--color-primary); box-shadow: inset 0 -2px var(--color-primary); }
 .party-ledger-table, .mbw-table { width: 100%; border-collapse: collapse; }
-.party-document-list, .reference-menu, .fa-side-nav, .hosp-pack-list { display: grid; gap: var(--space-2); }
+.party-document-list, .reference-menu, .fa-side-nav { display: grid; gap: var(--space-2); }
 .reference-search, .fa-money-input, .fa-small-input { min-width: 130px; }
 .rc-report-view, .rpt-statement, .admin-page { display: grid; gap: var(--space-4); }
 .rpt-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
@@ -823,7 +819,6 @@ canvas { max-width: 100%; }
 .cr-kpis, .ov-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
 .fa-revaluation-layout { display: grid; grid-template-columns: minmax(190px, 240px) minmax(0, 1fr); gap: var(--space-4); }
 .fa-batch-status { display: inline-flex; padding: 4px 8px; border-radius: 999px; background: var(--color-primary-soft); color: var(--color-primary); font-size: var(--font-size-xs); }
-.hosp-pack-mark-one { color: var(--color-primary); font-weight: 750; }
 .hosp-pack-dialog { width: min(920px, calc(100vw - 28px)); max-height: calc(100vh - 28px); padding: 0; overflow: hidden; }
 .hosp-pack-dialog-body { max-height: calc(100vh - 150px); padding: var(--space-4); overflow: auto; }
 .admin-dashboard-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--space-4); }
@@ -887,7 +882,7 @@ body:has(.ov-kpis) .admin-content { display: grid; gap: var(--space-4); }
 .accounting-dashboard-page .mbw-kpi-grid { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--space-3); }
 .accounting-dashboard-page .mbw-kpi { min-height: 100px; padding: 14px; align-items: flex-start; }
 .accounting-dashboard-page .mbw-kpi-value { margin-top: 5px; font-size: 22px; }
-.hospitality-page .mbw-kpi-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; margin-block: 12px 18px; }
+.hospitality-page .mbw-kpi-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; margin-block: 0; }
 .hospitality-page .mbw-kpi { min-height: 88px; padding: 14px 16px; align-items: center; gap: 12px; }
 .hospitality-page .mbw-kpi > div { min-width: 0; }
 .hospitality-page .mbw-kpi-label { font-size: 12px; line-height: 1.4; }
@@ -1200,6 +1195,105 @@ body:has(.ov-kpis) .admin-content { display: grid; gap: var(--space-4); }
 .column-view-control > span + button + span { display:none; }
 .column-view-control .button.secondary { width:auto; min-height:28px; height:28px; padding:0 12px; border:1px solid var(--color-border); border-radius:999px; background:var(--color-surface); box-shadow:none; color:var(--color-text); font-size:12px; font-weight:600; }
 .column-view-control .button.secondary[aria-pressed="true"] { border-color:var(--color-primary); background:var(--color-primary-soft); color:var(--color-primary); }
+
+/* Hospitality: one rhythm for every tab. The stack sets the gaps, so a dialog
+   or a notice between two cards cannot close them up. */
+.hosp-stack { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-4); margin-top:var(--space-4); }
+.hosp-stack > *, .hosp-stack .mbw-card + .mbw-card { margin-block:0; min-width:0; }
+.hosp-stack > script, .hosp-stack > dialog:not([open]) { display:none; }
+.hosp-stack > form { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-4); }
+.hosp-stack .mbw-card-head { gap:10px 12px; }
+.hosp-stack .mbw-card-head h2 { display:flex; align-items:center; gap:9px; min-width:0; font-size:16px; }
+.hosp-stack .mbw-card-head h2 > .ui-icon { flex:0 0 auto; width:19px; height:19px; color:var(--color-primary); }
+.hosp-stack .mbw-card-head > .mbw-card-tools { margin-left:auto; }
+.hosp-stack .mbw-card-head > .mbw-pill { margin-right:auto; }
+.hosp-stack .mbw-card-tools form { margin:0; }
+.hosp-stack .mbw-card-tools .button, .hosp-row-action .button { min-height:34px; padding:6px 13px; font-size:13px; }
+.hosp-head-note { margin-left:auto; color:var(--color-text-muted); font-size:12.5px; }
+.hosp-two { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:var(--space-4); align-items:start; }
+.hosp-foot { margin:10px 0 0; color:var(--color-text-muted); font-size:12.5px; line-height:1.6; }
+.hosp-stack > .hosp-foot { margin:0; }
+.hosp-after { margin-top:14px; }
+.hosp-stack .mbw-card .notice { margin-block:14px; }
+.hosp-stack .mbw-card .notice:last-child { margin-bottom:0; }
+.hosp-edit-grid td { padding-inline:6px !important; } .hosp-edit-grid td > :is(input,select) { width:92px; min-width:0; }
+.hosp-edit-grid td > .hosp-edit-qty { width:66px; min-width:66px; } .hosp-edit-grid td > .hosp-edit-date { width:104px; min-width:104px; } .hosp-edit-grid td > .hosp-edit-vat { min-width:76px; } .hosp-edit-grid td > :is(.hosp-edit-category,.hosp-edit-payment_type,.hosp-edit-invoice_no) { width:118px; } .hosp-edit-grid td > .hosp-edit-item { width:190px; }
+.hosp-edit-grid td.hosp-row-action > .button { width:32px; min-height:32px; padding:0; justify-content:center; }
+.hosp-scroll tr.hosp-row-why > td { padding-top:0; border-top:0; color:var(--color-danger,#b42318); font-size:12.5px; }
+.hosp-add-label { display:grid; gap:4px; margin:0; } .hosp-add-label > span { color:var(--color-text-muted); font-size:12px; font-weight:400; }
+.hosp-list { margin:8px 0 0; padding-left:18px; }
+.hosp-sub { display:block; margin-bottom:8px; font-size:13px; }
+.hosp-kpi-sub { display:block; color:var(--color-text-muted); font-size:12px; line-height:1.4; }
+/* Tables keep to their card: long ones scroll under a heading that stays put. */
+.hosp-scroll { max-height:620px; overflow:auto; border:1px solid var(--color-border); border-radius:10px; }
+.hosp-scroll > table { width:100%; margin:0; border:0; font-size:13px; }
+.hosp-scroll > table :is(th,td) { padding:9px 11px; vertical-align:middle; }
+.hosp-scroll > table > thead th { position:sticky; top:0; z-index:2; white-space:nowrap; }
+.hosp-scroll > table > tfoot :is(th,td) { position:sticky; bottom:0; z-index:1; background:var(--color-surface-muted); font-weight:700; }
+.hosp-scroll > table .is-numeric, .hosp-scroll > table > tfoot th { white-space:nowrap; }
+.hosp-scroll :is(input[type="text"],input[type="number"],select) { min-height:36px; height:36px; padding:5px 9px; font-size:13px; }
+.hosp-scroll td.hosp-row-action { width:1%; text-align:right; white-space:nowrap; }
+.hosp-scroll td.hosp-row-action form { display:inline; margin:0; }
+.hosp-scroll tr.hosp-total > td { background:var(--color-surface-muted); font-weight:700; }
+.hosp-scroll tr.hosp-row-error > td { background:var(--color-danger-soft,rgba(220,53,69,.08)); }
+.hosp-scroll tr.is-inactive { opacity:.6; }
+.hosp-table-foot { display:flex; align-items:center; flex-wrap:wrap; gap:10px 12px; margin-top:12px; color:var(--color-text-muted); font-size:13px; }
+.hosp-ingredients input { width:100%; }
+.hosp-ingredients td:nth-child(3) { width:92px; } .hosp-ingredients td:nth-child(4) { width:120px; } .hosp-ingredients :is(td:nth-child(5),td:nth-child(6)) { width:86px; }
+.hosp-ingredients .is-numeric input { text-align:right; }
+.hosp-small-link { display:inline-flex; align-items:center; gap:4px; font-size:12px; }
+.hosp-small-link .ui-icon { width:13px; height:13px; }
+.hosp-icon-button { width:34px; padding:0 !important; justify-content:center; }
+/* Something to do, said once, with the button beside it. */
+.hosp-callout, .hosp-start { display:flex; align-items:center; flex-wrap:wrap; gap:12px 14px; }
+.hosp-callout { padding:12px 16px; border:1px solid #f0d9a8; border-radius:var(--radius-panel); background:#fffaf0; }
+.mbw-card .hosp-callout { margin-bottom:14px; }
+.hosp-callout > div, .hosp-start > div { flex:1 1 260px; min-width:0; display:grid; gap:2px; }
+.hosp-callout small, .hosp-start small { color:var(--color-text-muted); font-size:12.5px; line-height:1.5; }
+.hosp-callout form { margin:0; }
+.hosp-stack .mbw-chip { display:grid; width:36px; height:36px; flex:0 0 36px; place-items:center; }
+/* Reports: the period, and the quick ways to change it. */
+.hosp-period { display:flex; align-items:flex-end; justify-content:space-between; flex-wrap:wrap; gap:12px 18px; }
+.hosp-period-form { display:flex; align-items:flex-end; flex-wrap:wrap; gap:12px; margin:0; }
+.hosp-period-form label { display:grid; gap:6px; margin:0; font-size:13px; }
+.hosp-period-form input { width:170px; height:40px; min-height:40px; }
+.hosp-period-form .button { min-height:40px; }
+.hosp-period-quick { display:flex; flex-wrap:wrap; gap:8px; }
+.hosp-period-quick .button { min-height:34px; padding:6px 13px; font-size:13px; }
+.hosp-period-quick .button.is-active { border-color:var(--color-primary); background:var(--color-primary-soft); color:var(--color-primary); }
+/* Management pack: tick, picture and name on the left, ways to open on the right. */
+.hosp-pack-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; margin-bottom:12px; }
+.hosp-pack-bar small { color:var(--color-text-muted); font-size:12.5px; }
+.hosp-pack-all { display:inline-flex; align-items:center; gap:9px; margin:0; font-weight:600; }
+.hosp-pack-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,470px),1fr)); gap:10px; }
+.hosp-pack-row { display:flex; align-items:center; justify-content:space-between; gap:12px; min-width:0; padding:10px 14px; border:1px solid var(--color-border); border-radius:10px; background:var(--color-surface); }
+.hosp-pack-row:has(input:checked) { border-color:color-mix(in srgb,var(--color-primary) 35%,var(--color-border)); }
+.hosp-pack-row.is-open { background:var(--color-primary-soft); }
+.hosp-pack-pick { display:flex; align-items:center; gap:12px; flex:1; min-width:0; margin:0; font-weight:400; cursor:pointer; }
+.hosp-pack-pick > input, .hosp-pack-all > input { flex:0 0 auto; margin:0; }
+.hosp-pack-name { display:grid; gap:1px; min-width:0; }
+.hosp-pack-name strong { color:var(--color-text); font-size:14px; }
+.hosp-pack-name small { color:var(--color-text-muted); font-size:12px; line-height:1.4; }
+.hosp-pack-actions { display:flex; align-items:center; flex:0 0 auto; gap:10px; }
+.hosp-pack-actions .button { min-height:34px; padding:6px 13px; font-size:13px; }
+.hosp-file-link { font-size:12.5px; font-weight:600; }
+.hosp-pack-note { margin:0 0 10px; font-size:12.5px; line-height:1.6; }
+.hosp-pack-dialog, .hosp-dialog { border:1px solid var(--color-border); border-radius:14px; box-shadow:0 24px 60px rgba(20,40,60,.28); }
+.hosp-dialog { width:min(960px,calc(100vw - 32px)); max-height:calc(100vh - 32px); padding:20px; overflow:auto; }
+.hosp-pack-dialog-head { padding:14px 18px; border-bottom:1px solid var(--color-border); }
+.hosp-pack-dialog-head h3 { margin:0; font-size:16px; }
+.hosp-method { color:var(--color-text-muted); font-size:12.5px; line-height:1.7; }
+.hosp-method summary { cursor:pointer; font-weight:600; }
+.hosp-method p { margin:8px 0 0; }
+.hosp-pair { display:grid; grid-template-columns:minmax(0,1fr) 96px; align-items:center; gap:10px; }
+@media print { .hosp-scroll { max-height:none; overflow:visible; border:0; } .hosp-scroll > table > thead th, .hosp-scroll > table > tfoot :is(th,td) { position:static; } .hosp-callout, .hosp-period, .hosp-table-foot { display:none; } }
+@media (max-width:640px) {
+  .hosp-pack-row { flex-wrap:wrap; }
+  .hosp-pack-pick { flex-basis:100%; }
+  .hosp-pack-actions { margin-left:30px; }
+  .hosp-period-form label { flex:1 1 130px; } .hosp-period-form input { width:100%; }
+  .hosp-head-note { margin-left:0; flex-basis:100%; }
+}
 
 /* SOURCE: layout.css */
 /* Shared public and authenticated layout systems. */

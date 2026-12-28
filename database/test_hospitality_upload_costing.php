@@ -33,6 +33,9 @@ function hupc_cleanup(): void
             $table = is_int($k) ? $t : $k;
             db()->exec("DELETE FROM `$table` WHERE company_id=$s");
         }
+        foreach (['inventory_ledger_mappings', 'ledgers', 'ledger_groups'] as $table) {
+            db()->exec("DELETE FROM `$table` WHERE company_id=$s");
+        }
         db()->exec("DELETE FROM client_profiles WHERE books_company_id=$s");
         db()->exec("DELETE FROM fiscal_years WHERE company_id=$s");
         db()->exec("DELETE FROM companies WHERE id=$s");
@@ -154,6 +157,45 @@ ok(str_contains($reason, 'Chicken price revised'), 'the recalculation reason is 
 $momoLine2 = db()->query("SELECT * FROM hospitality_costing_lines WHERE company_id=$cidA AND sale_date='2026-08-01' AND menu_item_id=$miMomo")->fetch();
 ok(near((float) $momoLine2['unit_cost'], $expectedUnit2), 'new costing uses the updated ingredient rate');
 ok((int) db()->query("SELECT COUNT(*) FROM hospitality_costing_runs WHERE company_id=$cidA")->fetchColumn() === 2, 're-costing replaces runs instead of duplicating them');
+
+echo "== A second sheet for the same day, waiting days, deleted sales ==\n";
+$state = hospitality_costing_state($cidA, '2026-08-01', '2026-08-31');
+ok($state['days'] === 2 && $state['waiting'] === [] && $state['gone'] === [], 'nothing is waiting once every day is costed');
+$firstUpload = $uploadA;
+db()->prepare("INSERT INTO hospitality_sales_uploads (company_id, fiscal_year_id, file_name, date_from, date_to, row_count, status, posted_by, posted_at)
+        VALUES (:cid, :fy, 'aug-evening.xlsx', '2026-08-02', '2026-08-02', 1, 'posted', :by, NOW())")->execute(['cid' => $cidA, 'fy' => $fyA, 'by' => $actorId]);
+$uploadA = $uploadA2 = (int) db()->lastInsertId();
+db()->prepare("INSERT INTO hospitality_sales_upload_lines (upload_id, company_id, sale_date, category, item_name, qty, gross_amount, discount, vat_amount, taxable_amount)
+        VALUES (?, ?, '2026-08-02', 'Food', 'Chicken Momo', 4, 1200, 0, 130, 1000)")->execute([$uploadA2, $cidA]);
+ok(hospitality_costing_state($cidA, '2026-08-01', '2026-08-31')['waiting'] === ['2026-08-02'], 'extra sales put only their own day back to waiting');
+$both = hospitality_upload_costing($cidA, $fyA, $uploadA2, $actorId);
+$dayTwo = db()->query("SELECT COUNT(*) n, SUM(net_sales) s FROM hospitality_costing_lines WHERE company_id=$cidA AND sale_date='2026-08-02'")->fetch();
+ok($both['ok'] === true && (int) $dayTwo['n'] === 2 && near((float) $dayTwo['s'], 2250.0), "the second sheet adds to the day's cost and does not replace the first sheet's");
+$problems = hospitality_cost_problems($cidA, '2026-08-01', '2026-08-31');
+ok(array_column($problems, 'name') === ['Mystery Dish', 'No Recipe Item'], 'dishes without a cost are listed once each, biggest sales first');
+$salesTotals = hospitality_sales_totals($cidA, '2026-08-01', '2026-08-31');
+ok($salesTotals['lines'] === 5 && $salesTotals['days'] === 2 && near((float) $salesTotals['net_sales'], 5457.97), 'sales totals count every sale, costed or not');
+db()->exec("DELETE FROM hospitality_sales_upload_lines WHERE upload_id=$uploadA2");
+$refreshed = hospitality_costing_refresh($cidA, $fyA, '2026-08-01', '2026-08-31', $actorId);
+ok($refreshed['ok'] === true && near((float) db()->query("SELECT SUM(net_sales) FROM hospitality_costing_lines WHERE company_id=$cidA AND sale_date='2026-08-02'")->fetchColumn(), 1250.0), 'deleting the second sheet takes its cost away');
+db()->exec("DELETE FROM hospitality_sales_upload_lines WHERE upload_id=$firstUpload AND sale_date='2026-08-02'");
+$refreshed = hospitality_costing_refresh($cidA, $fyA, '2026-08-01', '2026-08-31', $actorId);
+ok((int) $refreshed['removed'] === 1 && (int) db()->query("SELECT COUNT(*) FROM hospitality_costing_runs WHERE company_id=$cidA AND costing_date='2026-08-02'")->fetchColumn() === 0, 'a day with no sales left keeps no cost');
+db()->prepare("INSERT INTO hospitality_sales_upload_lines (upload_id, company_id, sale_date, category, item_name, qty, gross_amount, discount, vat_amount, taxable_amount)
+        VALUES (?, ?, '2026-08-02', 'Food', 'Chicken Momo', 5, 1500, 0, 172.57, 1250)")->execute([$firstUpload, $cidA]);
+hospitality_costing_refresh($cidA, $fyA, '2026-08-01', '2026-08-31', $actorId);
+$uploadA = $firstUpload;
+$run2 = db()->query("SELECT * FROM hospitality_costing_runs WHERE company_id=$cidA AND costing_date='2026-08-02'")->fetch();
+ok($run2 !== false, 'sales put back are costed again');
+
+echo "== Standard stock ledgers ==\n";
+require_once __DIR__ . '/../app/inventory_mapping.php';
+$standard = inventory_mapping_autocreate($cidB, $actorId);
+ok($standard['errors'] === [] && inventory_mapping_gaps($cidB) === [], 'every standard ledger is opened AND accepted' . ($standard['errors'] ? ': ' . implode(' ', $standard['errors']) : ''));
+db()->exec("DELETE FROM inventory_ledger_mappings WHERE company_id=$cidB AND purpose='purchase_returns'");
+db()->exec("UPDATE ledgers SET type='expense' WHERE company_id=$cidB AND legacy_code='INV-PURCHASE-RETURNS'");
+$again = inventory_mapping_autocreate($cidB, $actorId);
+ok($again['errors'] === [] && $again['created'] === [], 'an unused ledger opened under the wrong heading is put right, not duplicated');
 
 echo "== Tenant isolation + deletes ==\n";
 $foreign = hospitality_upload_costing($cidB, $fyB, $uploadA, $actorId);

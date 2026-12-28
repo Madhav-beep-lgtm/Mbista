@@ -744,6 +744,7 @@ function hospitality_workbook_reconcile(array $items, array $invoices): array
             'item_range' => ['', ''],
             'invoice_range' => ['', ''],
             'blocked_by_rows' => true,
+            'bad_days' => [],
         ];
     }
 
@@ -807,6 +808,18 @@ function hospitality_workbook_reconcile(array $items, array $invoices): array
             $dayGaps[] = $date . ' (out by ' . number_format(abs($gap), 2) . ')';
         }
     }
+    // Which days to look at. Any column, not only the total: a discount typed
+    // on one sheet and left off the other can still leave the totals equal.
+    $badDays = array_merge($onlyItems, $onlyInvoices);
+    foreach (array_intersect($itemDates, $invoiceDates) as $date) {
+        foreach (array_keys($columns) as $field) {
+            if (abs(round((float) ($items['days'][$date][$field] ?? 0) - (float) ($invoices['days'][$date][$field] ?? 0), 2)) > HOSPITALITY_WORKBOOK_TOLERANCE) {
+                $badDays[] = $date;
+                break;
+            }
+        }
+    }
+    sort($badDays);
     if ($dayGaps !== []) {
         $problems[] = 'These days do not balance between the two sheets: ' . implode(', ', array_slice($dayGaps, 0, 8))
             . (count($dayGaps) > 8 ? ' and ' . (count($dayGaps) - 8) . ' more' : '') . '.';
@@ -819,6 +832,7 @@ function hospitality_workbook_reconcile(array $items, array $invoices): array
         'item_range' => [$itemFirst, $itemLast],
         'invoice_range' => [$invoiceFirst, $invoiceLast],
         'blocked_by_rows' => false,
+        'bad_days' => array_values(array_map('strval', $badDays)),
     ];
 }
 
@@ -1100,6 +1114,29 @@ function hospitality_workbook_editor_to_cells(array $editorRows, string $sheet):
     }
 
     return $out;
+}
+
+/**
+ * The editor's rows as posted: the ones drawn as boxes, plus the ones that were
+ * not. Those travel together in one field, because PHP reads only so many
+ * fields off a form and a busy month at nine boxes a row is past that.
+ */
+function hospitality_workbook_editor_rows(array $drawn, string $kept): array
+{
+    $rows = [];
+    foreach ((array) json_decode($kept, true) as $index => $row) {
+        if (is_array($row)) {
+            $rows[(int) $index] = array_map(static fn ($v): string => is_scalar($v) ? (string) $v : '', $row);
+        }
+    }
+    foreach ($drawn as $index => $row) {
+        if (is_array($row)) {
+            $rows[(int) $index] = $row;
+        }
+    }
+    ksort($rows);
+
+    return array_values($rows);
 }
 
 /**

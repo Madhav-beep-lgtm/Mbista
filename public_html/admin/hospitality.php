@@ -40,10 +40,11 @@ $canExport = user_can_do('hospitality', 'export');
 $allowedViews = ['dashboard', 'ingredients', 'menu-items', 'recipes', 'reports', 'sales-upload', 'sheet-editor', 'settings'];
 $legacyViews = ['mapping' => 'sales-upload', 'costing' => 'sales-upload', 'gp' => 'reports'];
 $view = (string) ($_GET['view'] ?? 'dashboard');
-if (isset($legacyViews[$view]) && !isset($_GET['export'])) {
-    redirect('admin/hospitality.php?view=' . $legacyViews[$view]);
+if (isset($legacyViews[$view])) {
+    // The dates come along: an old bookmark for March still opens March.
+    redirect('admin/hospitality.php?' . http_build_query(['view' => $legacyViews[$view]] + array_intersect_key($_GET, ['from' => 1, 'to' => 1])));
 }
-if (!in_array($view, $allowedViews, true) && !isset($legacyViews[$view])) {
+if (!in_array($view, $allowedViews, true)) {
     $view = 'dashboard';
 }
 $canPost = user_can_do('hospitality', 'create');
@@ -78,7 +79,15 @@ function jw_enum_like(?string $value, array $allowed, string $fallback): string
 }
 
 // Uploaded day-sheets are held (web-inaccessible) between preview and post.
-$salesUploadDir = __DIR__ . '/../uploads/hospitality-sales';
+// A folder per company. It used to be one folder for everybody, so the Sheet
+// Editor offered each company the sheets every other company had just uploaded.
+$salesUploadRoot = __DIR__ . '/../uploads/hospitality-sales';
+$salesUploadDir = $salesUploadRoot . '/company-' . $companyId;
+// The same for a sheet half corrected: it stays with the company it was opened in.
+if (isset($_SESSION['hospitality_sheet_editor'])
+    && (int) ($_SESSION['hospitality_sheet_editor']['company_id'] ?? 0) !== $companyId) {
+    unset($_SESSION['hospitality_sheet_editor']);
+}
 
 function hospitality_sales_prepare_dir(string $dir): void
 {
@@ -89,7 +98,7 @@ function hospitality_sales_prepare_dir(string $dir): void
     if (!is_file($htaccess)) {
         file_put_contents($htaccess, "Require all denied\n");
     }
-    foreach (glob($dir . '/*.{csv,xlsx}', GLOB_BRACE) ?: [] as $stale) {
+    foreach (glob($dir . '/*.{csv,xlsx,name}', GLOB_BRACE) ?: [] as $stale) {
         if (filemtime($stale) < time() - 6 * 3600) {
             @unlink($stale);
         }
@@ -171,6 +180,25 @@ if ($rangeFrom > $rangeTo) {
 }
 
 $disclaimer = 'Estimated and for management reference only. No accounting entry has been posted.';
+
+/**
+ * Bring recipe cost in line after sales were posted or taken out, and say in
+ * words how it went. Never stands in the way of the posting it follows: the
+ * sales are already in the books, and the cost can be worked out again later.
+ */
+$costFollowsSales = static function () use ($companyId, $fiscalYearId, $fyStart, $fyEnd, $userId): string {
+    try {
+        $costed = hospitality_costing_refresh($companyId, $fiscalYearId, $fyStart, $fyEnd, $userId);
+    } catch (Throwable $costError) {
+        error_log('Hospitality costing after posting: ' . $costError->getMessage());
+        return ' The recipe cost could not be worked out just now; press Work out cost on the dashboard.';
+    }
+    if (!$costed['ok'] || (int) $costed['lines'] === 0) {
+        return '';
+    }
+    return ' Recipe cost worked out for ' . (int) $costed['costed'] . ' of ' . (int) $costed['lines'] . ' line(s)'
+        . ((int) $costed['costed'] < (int) $costed['lines'] ? ' — the dashboard lists what the rest still need.' : '.');
+};
 
 // ---------------------------------------------------------------------------
 // POST actions
@@ -579,58 +607,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('admin/hospitality.php?view=recipes&recipe=' . $recipeId);
     }
 
-    if ($action === 'save_mapping') {
-        require_permission('hospitality', 'edit');
-        $matchType = (string) ($_POST['match_type'] ?? 'description') === 'item' ? 'item' : 'description';
-        $itemId = (int) ($_POST['sales_item_id'] ?? 0);
-        $description = trim((string) ($_POST['sales_description'] ?? ''));
-        $menuItemId = (int) ($_POST['menu_item_id'] ?? 0);
-        $miStmt = db()->prepare('SELECT id FROM hospitality_menu_items WHERE id = :id AND company_id = :cid');
-        $miStmt->execute(['id' => $menuItemId, 'cid' => $companyId]);
-        if (!$miStmt->fetchColumn() || ($matchType === 'item' && $itemId <= 0) || ($matchType === 'description' && $description === '')) {
-            flash('error', 'Pick a valid menu item and a sales item id or description.');
-            redirect($back);
-        }
-        db()->prepare("INSERT INTO hospitality_sales_mappings (company_id, match_type, item_id, description_norm, menu_item_id, status, effective_from, effective_to, active, notes, created_by)
-                VALUES (:cid, :mt, :item, :norm, :mid, 'mapped', :ef, :et, 1, :notes, :by)")
-            ->execute([
-                'cid' => $companyId, 'mt' => $matchType,
-                'item' => $matchType === 'item' ? $itemId : null,
-                'norm' => $matchType === 'description' ? hospitality_normalize_desc($description) : null,
-                'mid' => $menuItemId,
-                'ef' => trim((string) ($_POST['effective_from'] ?? '')) ?: null,
-                'et' => trim((string) ($_POST['effective_to'] ?? '')) ?: null,
-                'notes' => trim((string) ($_POST['notes'] ?? '')) ?: null,
-                'by' => $userId,
-            ]);
-        log_activity('hospitality_mapping', (int) db()->lastInsertId(), 'created', 'Sales mapping approved (' . ($matchType === 'item' ? 'item #' . $itemId : '"' . $description . '"') . ' → menu item #' . $menuItemId . '). Original sale untouched.', $userId);
-        flash('success', 'Mapping saved. Recalculate affected dates (with a reason) to apply it to past costing.');
-        redirect($back);
-    }
-
-    if ($action === 'ignore_sales_item') {
-        require_permission('hospitality', 'edit');
-        $description = trim((string) ($_POST['sales_description'] ?? ''));
-        $itemId = (int) ($_POST['sales_item_id'] ?? 0);
-        if ($description === '' && $itemId <= 0) {
-            flash('error', 'Nothing to ignore.');
-            redirect($back);
-        }
-        db()->prepare("INSERT INTO hospitality_sales_mappings (company_id, match_type, item_id, description_norm, menu_item_id, status, ignore_reason, active, created_by)
-                VALUES (:cid, :mt, :item, :norm, NULL, 'ignored', :reason, 1, :by)")
-            ->execute([
-                'cid' => $companyId,
-                'mt' => $itemId > 0 ? 'item' : 'description',
-                'item' => $itemId > 0 ? $itemId : null,
-                'norm' => $itemId > 0 ? null : hospitality_normalize_desc($description),
-                'reason' => trim((string) ($_POST['ignore_reason'] ?? '')) ?: null,
-                'by' => $userId,
-            ]);
-        log_activity('hospitality_mapping', (int) db()->lastInsertId(), 'ignored', 'Sales item ignored for costing (' . ($itemId > 0 ? 'item #' . $itemId : '"' . $description . '"') . '). Original sale untouched.', $userId);
-        flash('success', 'Sales item marked as ignored for costing (the sale itself is unchanged).');
-        redirect($back);
-    }
-
     if ($action === 'delete_sales_vouchers') {
         // Removing a posting is an accounting act, not a housekeeping one, so
         // it needs the permission that posts as well as the one that runs this
@@ -680,29 +656,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 . $deleteResult['lines'] . ' item line(s) and ' . $deleteResult['invoices'] . ' invoice line(s) went with them'
                 . ($deleteResult['uploads'] > 0 ? ', and ' . $deleteResult['uploads'] . ' upload batch(es) are now empty and removed' : '')
                 . '.' . $skippedNote);
+            $costFollowsSales();
         }
         redirect($backToReport);
-    }
-
-    if ($action === 'generate_costing') {
-        require_permission('hospitality', 'create');
-        $date = $clampDate(trim((string) ($_POST['costing_date'] ?? '')));
-        $result = hospitality_generate_costing($companyId, $fiscalYearId, $date, $userId);
-        flash($result['ok'] ? 'success' : 'error', $result['ok']
-            ? 'Costing generated for ' . $date . ': ' . (int) $result['costed'] . ' of ' . (int) $result['lines'] . ' sales lines costed. ' . $disclaimer
-            : (string) ($result['error'] ?? 'Could not generate costing.'));
-        redirect('admin/hospitality.php?view=costing&from=' . $date . '&to=' . $date);
-    }
-
-    if ($action === 'recalculate_costing') {
-        require_permission('hospitality', 'adjust');
-        $date = $clampDate(trim((string) ($_POST['costing_date'] ?? '')));
-        $reason = trim((string) ($_POST['reason'] ?? ''));
-        $result = hospitality_generate_costing($companyId, $fiscalYearId, $date, $userId, true, $reason);
-        flash($result['ok'] ? 'success' : 'error', $result['ok']
-            ? 'Costing recalculated for ' . $date . ' — the old and new totals are kept in the audit history. ' . $disclaimer
-            : (string) ($result['error'] ?? 'Could not recalculate.'));
-        redirect('admin/hospitality.php?view=costing&from=' . $date . '&to=' . $date);
     }
 
     if ($action === 'save_settings') {
@@ -731,7 +687,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
         log_activity('hospitality_settings', $companyId, 'updated', 'Hospitality settings updated.', $userId);
         log_field_changes('hospitality_settings', $companyId, $old, hospitality_settings($companyId), $companyId, $userId);
-        flash('success', 'Hospitality settings saved (tenant-specific, audited).');
+        flash('success', 'Settings saved.');
         redirect('admin/hospitality.php?view=settings');
     }
 
@@ -740,11 +696,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // and an optional new category row — all together, all validated first.
     if ($action === 'save_inventory_mapping') {
         require_permission('hospitality', 'edit');
-        try {
-            inventory_mapping_save($companyId, (string) ($_POST['purpose'] ?? ''), (int) ($_POST['ledger_id'] ?? 0), $userId);
-            flash('success', 'Inventory posting ledger saved.');
-        } catch (Throwable $mapException) {
-            flash('error', $mapException->getMessage());
+        $mapNow = inventory_mapping_rows($companyId);
+        $mapSaved = 0;
+        $mapErrors = [];
+        foreach ((array) ($_POST['ledger'] ?? []) as $mapPurpose => $mapLedger) {
+            // Only what was changed is written; the rest is left exactly as it is.
+            if ((int) $mapLedger === (int) ($mapNow[(string) $mapPurpose]['ledger_id'] ?? 0)) {
+                continue;
+            }
+            try {
+                inventory_mapping_save($companyId, (string) $mapPurpose, (int) $mapLedger, $userId);
+                $mapSaved++;
+            } catch (Throwable $mapException) {
+                $mapErrors[] = $mapException->getMessage();
+            }
+        }
+        if ($mapErrors !== []) {
+            flash('error', implode(' ', $mapErrors));
+        }
+        if ($mapSaved > 0 || $mapErrors === []) {
+            flash($mapSaved > 0 ? 'success' : 'info', $mapSaved > 0 ? $mapSaved . ' stock ledger(s) saved.' : 'Nothing was changed.');
         }
         redirect('admin/hospitality.php?view=settings');
     }
@@ -904,41 +875,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('admin/hospitality.php?view=sales-upload');
     }
 
-    // Reference-only costing generated from an uploaded sheet's rows: one
-    // daily run per sale date. Re-running snapshots the previous totals into
-    // hospitality_recalc_history first, so the cost history is never lost.
-    if ($action === 'run_upload_costing') {
+    // Recipe cost of the uploaded sales, a day at a time: the days still waiting,
+    // or every day of the period after a recipe or price has changed. What each
+    // day said before goes to hospitality_recalc_history first.
+    if ($action === 'work_out_cost') {
         require_permission('hospitality', 'create');
-        $uploadId = (int) ($_POST['upload_id'] ?? 0);
-        $result = hospitality_upload_costing($companyId, $fiscalYearId, $uploadId, $userId, trim((string) ($_POST['reason'] ?? '')));
-        if ($result['ok']) {
-            $message = 'Costing saved: ' . count($result['runs']) . ' day(s), ' . (int) $result['costed'] . '/' . (int) $result['lines'] . ' rows costed.';
-            if ($result['skipped_dates'] !== []) {
-                $message .= ' Skipped dates outside the fiscal year: ' . implode(', ', $result['skipped_dates']) . '.';
-            }
-            if ((int) $result['costed'] < (int) $result['lines']) {
-                $message .= ' Rows that could not be costed are listed under Reports → exceptions with the reason (missing item or recipe).';
-            }
-            flash('success', $message);
+        $costFrom = $clampDate(trim((string) ($_POST['from'] ?? '')) ?: $fyStart);
+        $costTo = $clampDate(trim((string) ($_POST['to'] ?? '')) ?: $fyEnd);
+        $everyDay = (string) ($_POST['every_day'] ?? '') === '1';
+        $costBack = in_array((string) ($_POST['back_view'] ?? ''), ['dashboard', 'reports', 'sales-upload'], true) ? (string) $_POST['back_view'] : 'dashboard';
+        $costed = hospitality_costing_refresh($companyId, $fiscalYearId, $costFrom, $costTo, $userId, $everyDay,
+            $everyDay ? 'Worked out again with current recipes' : '');
+        if (!$costed['ok']) {
+            flash('error', (string) $costed['error']);
+        } elseif ((int) $costed['lines'] === 0) {
+            flash('info', 'The cost of every day in this period is already worked out.');
         } else {
-            flash('error', (string) $result['error']);
+            $left = (int) $costed['lines'] - (int) $costed['costed'];
+            $daysLeft = (int) ($costed['left'] ?? 0);
+            flash('success', 'Cost worked out for ' . count($costed['runs']) . ' day(s): ' . (int) $costed['costed'] . ' of ' . (int) $costed['lines'] . ' lines have a cost.'
+                . ($left > 0 ? ' The other ' . $left . ' are listed under "Dishes without a cost" with what each one needs.' : '')
+                . ($daysLeft > 0 ? ' ' . $daysLeft . ' day(s) are still to do: press Work out cost again.' : ''));
         }
-        redirect('admin/hospitality.php?view=sales-upload');
+        redirect('admin/hospitality.php?' . http_build_query(['view' => $costBack] + ($costBack === 'reports' ? ['from' => $costFrom, 'to' => $costTo] : [])));
     }
 
     if ($action === 'delete_costing_run') {
         require_permission('hospitality', 'adjust');
         $runId = (int) ($_POST['run_id'] ?? 0);
         if (hospitality_run_delete($companyId, $runId, $userId, trim((string) ($_POST['reason'] ?? '')))) {
-            flash('success', 'Costing run deleted — its last totals stay in the recalculation history.');
+            flash('success', 'Cost for that day removed. Its last totals are kept in the history.');
         } else {
-            flash('error', 'Costing run not found for this company.');
+            flash('error', 'That day was not found for this company.');
         }
         redirect('admin/hospitality.php?view=sales-upload');
     }
 
     if ($action === 'sales_upload_file') {
         require_permission('hospitality', 'create');
+        hospitality_sales_prepare_dir($salesUploadRoot);
         hospitality_sales_prepare_dir($salesUploadDir);
         $token = bin2hex(random_bytes(20));
 
@@ -1000,12 +975,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // spreadsheet that no longer matches what was uploaded is its own problem.
     if ($action === 'sheet_editor_check' || $action === 'sheet_editor_post') {
         require_permission('hospitality', 'create');
-        $editorItems = hospitality_workbook_editor_to_cells((array) ($_POST['item_rows'] ?? []), 'items');
-        $editorInvoices = hospitality_workbook_editor_to_cells((array) ($_POST['invoice_rows'] ?? []), 'invoices');
+        // Two tabs open on two companies: the rows on this form belong to the
+        // company it was drawn for, and must never be saved into another.
+        if ((int) ($_POST['sheet_company'] ?? 0) !== $companyId) {
+            flash('error', 'That sheet belongs to another company. Switch back to it, or upload the sheet again here.');
+            redirect('admin/hospitality.php?view=sheet-editor');
+        }
+        $postedItemRows = hospitality_workbook_editor_rows((array) ($_POST['item_rows'] ?? []), (string) ($_POST['item_rows_kept'] ?? ''));
+        $postedInvoiceRows = hospitality_workbook_editor_rows((array) ($_POST['invoice_rows'] ?? []), (string) ($_POST['invoice_rows_kept'] ?? ''));
+        $editorItems = hospitality_workbook_editor_to_cells($postedItemRows, 'items');
+        $editorInvoices = hospitality_workbook_editor_to_cells($postedInvoiceRows, 'invoices');
         $_SESSION['hospitality_sheet_editor'] = [
-            'items' => array_values((array) ($_POST['item_rows'] ?? [])),
-            'invoices' => array_values((array) ($_POST['invoice_rows'] ?? [])),
+            'items' => $postedItemRows,
+            'invoices' => $postedInvoiceRows,
             'file_name' => mb_substr(trim((string) ($_POST['file_name'] ?? '')), 0, 255),
+            'company_id' => $companyId,
+            'token' => (string) ($_SESSION['hospitality_sheet_editor']['token'] ?? ''),
         ];
         if ($action === 'sheet_editor_check') {
             flash('success', 'Checked. Anything still wrong is marked on its own row.');
@@ -1024,11 +1009,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('error', (string) $editorResult['error']);
             redirect('admin/hospitality.php?view=sheet-editor');
         }
+        // Posted, so the uploaded copy is no longer waiting for anybody.
+        $editorToken = (string) ($_SESSION['hospitality_sheet_editor']['token'] ?? '');
+        if ($editorToken !== '') {
+            hospitality_sales_forget_upload($salesUploadDir, $editorToken);
+        }
         unset($_SESSION['hospitality_sheet_editor']);
         flash('success', (int) $editorResult['rows'] . ' item line(s) and ' . (int) $editorResult['invoices'] . ' invoice(s) '
             . ($editorResult['needs_approval']
                 ? 'submitted — ' . (int) $editorResult['vouchers'] . ' daily voucher(s) awaiting approval.'
-                : 'posted as ' . (int) $editorResult['vouchers'] . ' daily sales voucher(s).'));
+                : 'posted as ' . (int) $editorResult['vouchers'] . ' daily sales voucher(s).')
+            . $costFollowsSales());
         redirect('admin/hospitality.php?view=sales-upload');
     }
 
@@ -1061,6 +1052,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'items' => hospitality_workbook_rows_to_editor($loaded['items']['rows'], 'items'),
             'invoices' => hospitality_workbook_rows_to_editor($loaded['invoices']['rows'], 'invoices'),
             'file_name' => trim((string) @file_get_contents($salesUploadDir . '/' . $loadToken . '.name')),
+            'company_id' => $companyId,
+            'token' => $loadToken,
         ];
         redirect('admin/hospitality.php?view=sheet-editor');
     }
@@ -1105,7 +1098,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             . ($result['needs_approval']
                 ? 'submitted — ' . (int) $result['vouchers'] . ' daily voucher(s) are awaiting approval.'
                 : 'posted as ' . (int) $result['vouchers'] . ' daily sales voucher(s). See them in the Voucher Register.')
-            . ((int) $result['menu_created'] > 0 ? ' ' . (int) $result['menu_created'] . ' new menu item(s) were added from the sheet.' : ''));
+            . ((int) $result['menu_created'] > 0 ? ' ' . (int) $result['menu_created'] . ' new menu item(s) were added from the sheet.' : '')
+            . $costFollowsSales());
         redirect('admin/hospitality.php?view=sales-upload');
     }
 
@@ -1251,77 +1245,186 @@ $pageHero = false;
 $bodyClass = 'admin-layout accounting-module-page hospitality-page';
 include __DIR__ . '/../../app/views/partials/admin_header.php';
 ?>
-<nav class="mbw-tabbar" aria-label="Hospitality sections" style="flex-wrap:wrap">
-    <?php foreach ([
-        'dashboard' => ['Dashboard', 'home'],
-        'ingredients' => ['Ingredients', 'box'],
-        'menu-items' => ['Menu Items', 'receipt-voucher'],
-        'recipes' => ['Recipes', 'layers'],
-        'sales-upload' => ['Sales Upload', 'documents'],
-        'sheet-editor' => ['Sheet Editor', 'edit'],
-        'reports' => ['Reports', 'reports'],
-        'settings' => ['Settings', 'sliders'],
-    ] as $tabView => [$tabLabel, $tabIcon]): ?>
-        <a class="mbw-tab <?= $view === $tabView || (($legacyViews[$view] ?? '') === $tabView) ? 'is-active' : '' ?>" href="<?= e(url('admin/hospitality.php?view=' . $tabView)) ?>"><?= icon($tabIcon) ?> <?= e($tabLabel) ?></a>
+<nav class="mbw-tabbar" aria-label="Hospitality sections">
+    <?php foreach (hospitality_screens() as $tabView => [$tabLabel, $tabIcon]): ?>
+        <a class="mbw-tab <?= $view === $tabView ? 'is-active' : '' ?>" href="<?= e(url('admin/hospitality.php?view=' . $tabView)) ?>"><?= icon($tabIcon) ?> <?= e($tabLabel) ?></a>
     <?php endforeach; ?>
 </nav>
+<?php
+// ---------------------------------------------------------------------------
+// Pieces more than one screen uses
+// ---------------------------------------------------------------------------
+/** Money and percentages, with a dash where the answer is not known. */
+$money = static fn (?float $n): string => $n === null ? '—' : $sym . number_format($n, 2);
+$pct = static fn (?float $n): string => $n === null ? '—' : number_format($n, 1) . '%';
+$dateSpan = static fn (string $a, string $b): string => $a === $b ? app_date($a) : app_date($a) . ' – ' . app_date($b);
 
-<?php if ($view === 'dashboard'): ?>
-    <?php
-    $today = hospitality_summary($companyId, $todayInFy, $todayInFy);
-    $mtdFrom = $clampDate(date('Y-m-01', strtotime($todayInFy)));
-    $mtd = hospitality_summary($companyId, $mtdFrom, $todayInFy);
-    $topItems = array_slice(hospitality_grouped($companyId, $mtdFrom, $todayInFy, 'menu_item'), 0, 8);
-    $categories = hospitality_grouped($companyId, $mtdFrom, $todayInFy, 'category');
-    $lowItems = $topItems;
-    usort($lowItems, static fn (array $a, array $b): int => ($a['gp_pct'] ?? 999) <=> ($b['gp_pct'] ?? 999));
-    ?>
-    <section class="mbw-kpi-grid" aria-label="Hospitality summary">
-        <?php foreach ([
-            ['Today Net Sales', $sym . $fmt($today['costed_net_sales']), 'wallet', 'tone-blue'],
-            ['Today Est. Cost', $sym . $fmt($today['est_cost']), 'box', 'tone-amber'],
-            ['Today Est. GP', $sym . $fmt($today['est_gp']), 'analytics', 'tone-green'],
-            ['Today Est. GP %', $fmt($today['weighted_gp_pct']) . ($today['weighted_gp_pct'] !== null ? '%' : ''), 'pie', 'tone-green'],
-            ['MTD Net Sales', $sym . $fmt($mtd['costed_net_sales']), 'wallet', 'tone-blue'],
-            ['MTD Est. GP', $sym . $fmt($mtd['est_gp']), 'analytics', 'tone-green'],
-            ['Weighted GP % (MTD)', $fmt($mtd['weighted_gp_pct']) . ($mtd['weighted_gp_pct'] !== null ? '%' : ''), 'pie', 'tone-green'],
-            ['Costed Sales % (MTD)', $fmt($mtd['completeness_pct']) . ($mtd['completeness_pct'] !== null ? '%' : ''), 'reconcile', 'tone-teal'],
-            ['Unmapped Sales', (string) $mtd['unmapped_count'] . ' (' . $sym . $fmt($mtd['unmapped_value']) . ')', 'search', 'tone-amber'],
-            ['Missing Recipes', (string) $mtd['missing_recipe_count'], 'journal', 'tone-red'],
-            ['Missing Costs', (string) $mtd['missing_cost_count'], 'tag', 'tone-red'],
-            ['Simple Avg Item GP %', $fmt($mtd['simple_avg_item_gp_pct']) . ($mtd['simple_avg_item_gp_pct'] !== null ? '%' : ''), 'layers', 'tone-gray'],
-        ] as [$kpiLabel, $kpiValue, $kpiIcon, $kpiTone]): ?>
-            <article class="mbw-kpi"><div><span class="mbw-kpi-label"><?= e($kpiLabel) ?></span><div class="mbw-kpi-value" style="font-size:1.02rem"><?= e($kpiValue) ?></div></div><span class="mbw-chip <?= e($kpiTone) ?>"><?= icon($kpiIcon) ?></span></article>
+/** A row of headline figures: label, value, a line beneath it, icon, tone. */
+$kpiRow = static function (array $cards, string $label): void { ?>
+    <section class="mbw-kpi-grid" aria-label="<?= e($label) ?>">
+        <?php foreach ($cards as [$kpiLabel, $kpiValue, $kpiSub, $kpiIcon, $kpiTone]): ?>
+            <article class="mbw-kpi">
+                <div><span class="mbw-kpi-label"><?= e($kpiLabel) ?></span><div class="mbw-kpi-value"><?= e($kpiValue) ?></div><small class="hosp-kpi-sub"><?= e($kpiSub) ?></small></div>
+                <span class="mbw-chip <?= e($kpiTone) ?>"><?= icon($kpiIcon) ?></span>
+            </article>
         <?php endforeach; ?>
     </section>
+<?php };
 
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px">
+/** "Work out cost", wherever there are sales waiting for it. */
+$costButton = static function (string $backView, string $from, string $to, string $label, bool $everyDay = false): void { ?>
+    <form method="post"<?= $everyDay ? ' data-confirm="Work out the cost of every day in this period again, using today\'s recipes and prices? The earlier figures are kept in the history. Your sales and accounts are not touched."' : '' ?>>
+        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+        <input type="hidden" name="action" value="work_out_cost">
+        <input type="hidden" name="back_view" value="<?= e($backView) ?>">
+        <input type="hidden" name="from" value="<?= e($from) ?>">
+        <input type="hidden" name="to" value="<?= e($to) ?>">
+        <?php if ($everyDay): ?><input type="hidden" name="every_day" value="1"><?php endif; ?>
+        <button type="submit" class="button<?= $everyDay ? ' secondary' : '' ?>"><?= icon('reconcile') ?><?= e($label) ?></button>
+    </form>
+<?php };
+$costNotice = static function (string $backView, string $from, string $to) use ($companyId, $canCost, $costButton): void {
+    $state = hospitality_costing_state($companyId, $from, $to);
+    $waiting = count($state['waiting']);
+    if ($waiting === 0 && $state['gone'] === []) {
+        return;
+    } ?>
+    <div class="hosp-callout">
+        <span class="mbw-chip tone-amber"><?= icon('reconcile') ?></span>
+        <div>
+            <strong><?= $waiting > 0 ? $waiting . ' of ' . (int) $state['days'] . ' day' . ($state['days'] === 1 ? '' : 's') . ' of sales have no up-to-date cost' : 'Some costs belong to sales that were deleted' ?></strong>
+            <small>Cost and gross profit stay blank until it is worked out from your recipes. Your accounts are not touched.</small>
+        </div>
+        <?php if ($canCost) { $costButton($backView, $from, $to, 'Work out cost'); } ?>
+    </div>
+<?php };
+
+/** Dishes without a cost: what is wrong with each, and the way to put it right. */
+$problemTable = static function (array $rows, int $limit = 0) use ($fmt, $canEdit): void {
+    $why = [
+        'unmapped' => ['Not on the menu list', 'tone-amber', 'Add menu item'],
+        'missing_recipe' => ['No recipe', 'tone-red', 'Add recipe'],
+        'draft_recipe' => ['Recipe still a draft', 'tone-amber', 'Open recipes'],
+        'missing_cost' => ['An ingredient has no price', 'tone-red', 'See cost sheet'],
+        'invalid_conversion' => ['Ingredient units do not convert', 'tone-red', 'See cost sheet'],
+        'no_quantity' => ['Sold with no quantity', 'tone-gray', ''],
+    ];
+    $shown = $limit > 0 ? array_slice($rows, 0, $limit) : $rows; ?>
+    <div class="hosp-scroll"><table data-columns="all">
+        <thead><tr><th>Dish</th><th>What is missing</th><th class="is-numeric">Days</th><th class="is-numeric">Qty</th><th class="is-numeric">Sales</th><th></th></tr></thead>
+        <tbody>
+            <?php foreach ($shown as $row): ?>
+                <?php
+                [$whyLabel, $whyTone, $fixLabel] = $why[(string) $row['status']] ?? [ucfirst(str_replace('_', ' ', (string) $row['status'])), 'tone-gray', ''];
+                $menuItemId = (int) ($row['menu_item_id'] ?? 0);
+                $fixLink = match ((string) $row['status']) {
+                    'unmapped' => ['view' => 'menu-items', 'new' => 1, 'name' => (string) $row['name'], 'category' => (string) ($row['category'] ?? '')],
+                    'missing_recipe' => ['view' => 'recipes', 'menu_item' => $menuItemId, 'new' => 1],
+                    'missing_cost', 'invalid_conversion' => ['view' => 'recipes', 'recipe' => (int) ($row['recipe_id'] ?? 0)],
+                    default => ['view' => 'recipes', 'menu_item' => $menuItemId],
+                };
+                ?>
+                <tr>
+                    <td><strong><?= e((string) $row['name']) ?></strong><?php if ((string) ($row['category'] ?? '') !== ''): ?> <small class="text-muted"><?= e((string) $row['category']) ?></small><?php endif; ?></td>
+                    <td><span class="mbw-pill <?= e($whyTone) ?>" title="<?= e((string) ($row['warning'] ?? '')) ?>"><?= e($whyLabel) ?></span></td>
+                    <td class="is-numeric"><?= (int) $row['days'] ?></td>
+                    <td class="is-numeric"><?= e(rtrim(rtrim(number_format((float) $row['qty'], 3), '0'), '.')) ?></td>
+                    <td class="is-numeric"><?= $fmt((float) $row['net_sales']) ?></td>
+                    <td class="hosp-row-action"><?php if ($canEdit && $fixLabel !== ''): ?><a class="button secondary" href="<?= e(url('admin/hospitality.php?' . http_build_query($fixLink))) ?>"><?= e($fixLabel) ?></a><?php endif; ?></td>
+                </tr>
+            <?php endforeach; ?>
+        </tbody>
+    </table></div>
+<?php };
+?>
+<div class="hosp-stack">
+<?php if ($view === 'dashboard'): ?>
+    <?php
+    $mtdFrom = $clampDate(date('Y-m-01', strtotime($todayInFy)));
+    $mtd = hospitality_summary($companyId, $mtdFrom, $todayInFy);
+    $mtdSales = hospitality_sales_totals($companyId, $mtdFrom, $todayInFy);
+    // Books kept from invoices have no sheet; their costed lines are the sales.
+    $mtdNet = $mtdSales['lines'] > 0 ? $mtdSales['net_sales'] : (float) $mtd['eligible_net_sales'];
+    // The same days of last month, so a month half gone is not set against a whole one.
+    $lastFrom = date('Y-m-01', strtotime($mtdFrom . ' -1 day'));
+    $lastTo = min(date('Y-m-t', strtotime($lastFrom)), date('Y-m-d', strtotime($lastFrom . ' +' . (int) ((strtotime($todayInFy) - strtotime($mtdFrom)) / 86400) . ' days')));
+    $lastNet = $lastFrom >= $fyStart ? hospitality_sales_totals($companyId, $lastFrom, $lastTo)['net_sales'] : 0.0;
+    $salesTrend = $lastNet > 0.004
+        ? 'Same days last month: ' . $money($lastNet)
+        : $mtdSales['days'] . ' trading day' . ($mtdSales['days'] === 1 ? '' : 's') . ' so far';
+    $yearSales = hospitality_sales_totals($companyId, $fyStart, $todayInFy);
+    $lastDay = (string) ($yearSales['last_day'] ?? '');
+    $daySummary = $lastDay !== '' ? hospitality_summary($companyId, $lastDay, $lastDay) : null;
+    $daySales = $lastDay !== '' ? hospitality_sales_totals($companyId, $lastDay, $lastDay) : null;
+    $topItems = array_slice(hospitality_grouped($companyId, $mtdFrom, $todayInFy, 'menu_item'), 0, 8);
+    $categories = hospitality_grouped($companyId, $mtdFrom, $todayInFy, 'category');
+    $problems = hospitality_cost_problems($companyId, $mtdFrom, $todayInFy);
+    $costed = $mtd['costed_net_sales'] > 0.004;
+    $reportsLink = url('admin/hospitality.php?' . http_build_query(['view' => 'reports', 'from' => $mtdFrom, 'to' => $todayInFy]));
+    ?>
+    <?php $costNotice('dashboard', $fyStart, $fyEnd); ?>
+    <?php $kpiRow([
+        ['Sales this month', $money($mtdNet), $salesTrend, 'wallet', 'tone-blue'],
+        ['Recipe cost', $costed ? $money($mtd['est_cost']) : '—', $costed ? $pct($mtd['est_cost'] / $mtd['costed_net_sales'] * 100) . ' of the sales it covers' : 'Not worked out yet', 'box', 'tone-amber'],
+        ['Gross profit', $costed ? $money($mtd['est_gp']) : '—', $costed ? 'Estimate from recipes' : 'Not worked out yet', 'analytics', 'tone-green'],
+        ['Gross profit %', $pct($mtd['weighted_gp_pct']), $costed ? $pct($mtdNet > 0.004 ? min(100.0, $mtd['costed_net_sales'] / $mtdNet * 100) : null) . ' of sales have a cost' : 'Not worked out yet', 'pie', 'tone-purple'],
+    ], 'This month'); ?>
+
+    <?php if ($daySummary !== null): ?>
+        <section class="mbw-card">
+            <div class="mbw-card-head"><h2><?= icon('calendar') ?>Last trading day: <?= e(app_date($lastDay)) ?></h2>
+                <div class="mbw-card-tools"><a class="button secondary" href="<?= e(url('admin/hospitality.php?' . http_build_query(['view' => 'reports', 'from' => $lastDay, 'to' => $lastDay]))) ?>"><?= icon('reports') ?>Open the day</a></div></div>
+            <div class="mbw-stat-row">
+                <div class="mbw-stat"><span>Sales</span><strong><?= e($money($daySales['net_sales'])) ?></strong></div>
+                <div class="mbw-stat"><span>Items sold</span><strong><?= e(rtrim(rtrim(number_format($daySales['qty'], 3), '0'), '.')) ?></strong></div>
+                <div class="mbw-stat"><span>Recipe cost</span><strong><?= e($daySummary['costed_net_sales'] > 0.004 ? $money($daySummary['est_cost']) : '—') ?></strong></div>
+                <div class="mbw-stat"><span>Gross profit</span><strong><?= e($daySummary['costed_net_sales'] > 0.004 ? $money($daySummary['est_gp']) : '—') ?></strong></div>
+                <div class="mbw-stat"><span>Gross profit %</span><strong><?= e($pct($daySummary['weighted_gp_pct'])) ?></strong></div>
+            </div>
+        </section>
+    <?php elseif ($mtdNet <= 0.004): ?>
+        <section class="mbw-card hosp-start">
+            <span class="mbw-chip tone-blue"><?= icon('upload') ?></span>
+            <div><strong>No sales uploaded in this fiscal year yet</strong><small>Upload your daily sales sheet and this page fills in by itself.</small></div>
+            <a class="button" href="<?= e(url('admin/hospitality.php?view=sales-upload')) ?>"><?= icon('upload') ?>Upload sales</a>
+        </section>
+    <?php endif; ?>
+
+    <?php if ($problems !== []): ?>
         <section class="mbw-card" data-collapsible>
-            <div class="mbw-card-head"><h2>Top Menu Items (month to date)</h2><a class="mbw-view-all" href="<?= e(url('admin/hospitality.php?view=gp')) ?>">All items →</a></div>
-            <div style="overflow-x:auto"><table>
-                <thead><tr><th>Item</th><th class="is-numeric">Net Sales</th><th class="is-numeric">Est. GP</th><th class="is-numeric">GP %</th></tr></thead>
+            <div class="mbw-card-head"><h2><?= icon('tasks') ?>Dishes without a cost (<?= count($problems) ?>)</h2>
+                <?php if (count($problems) > 6): ?><div class="mbw-card-tools"><a class="button secondary" href="<?= e($reportsLink) ?>#dishes-without-cost">See all</a></div><?php endif; ?></div>
+            <?php $problemTable($problems, 6); ?>
+        </section>
+    <?php endif; ?>
+
+    <?php if ($topItems !== []): ?>
+    <div class="hosp-two">
+        <section class="mbw-card" data-collapsible>
+            <div class="mbw-card-head"><h2><?= icon('star') ?>Best sellers this month</h2><div class="mbw-card-tools"><a class="button secondary" href="<?= e($reportsLink) ?>#items">See all</a></div></div>
+            <div class="hosp-scroll"><table data-columns="all">
+                <thead><tr><th>Dish</th><th class="is-numeric">Sales</th><th class="is-numeric">Gross profit</th><th class="is-numeric">GP %</th></tr></thead>
                 <tbody>
-                    <?php if ($topItems === []): ?><tr><td colspan="4">No costed sales yet — generate Daily Costing first.</td></tr><?php endif; ?>
                     <?php foreach ($topItems as $row): ?>
-                        <tr><td><?= e($row['group']) ?></td><td class="is-numeric"><?= $fmt($row['net_sales']) ?></td><td class="is-numeric"><?= $fmt($row['est_gp']) ?></td><td class="is-numeric"><?= $fmt($row['gp_pct']) ?><?= $row['gp_pct'] !== null ? '%' : '' ?></td></tr>
+                        <tr><td><?= e($row['group']) ?></td><td class="is-numeric"><?= $fmt($row['net_sales']) ?></td><td class="is-numeric"><?= $fmt($row['est_gp']) ?></td><td class="is-numeric"><?= e($pct($row['gp_pct'])) ?></td></tr>
                     <?php endforeach; ?>
                 </tbody>
             </table></div>
         </section>
         <section class="mbw-card" data-collapsible>
-            <div class="mbw-card-head"><h2>Category-wise (month to date)</h2></div>
-            <div style="overflow-x:auto"><table>
-                <thead><tr><th>Category</th><th class="is-numeric">Net Sales</th><th class="is-numeric">Est. Cost</th><th class="is-numeric">Est. GP</th><th class="is-numeric">Weighted GP %</th><th class="is-numeric">Sales Contrib.</th></tr></thead>
+            <div class="mbw-card-head"><h2><?= icon('pie') ?>By category this month</h2><div class="mbw-card-tools"><a class="button secondary" href="<?= e($reportsLink) ?>#categories">See all</a></div></div>
+            <div class="hosp-scroll"><table data-columns="all">
+                <thead><tr><th>Category</th><th class="is-numeric">Sales</th><th class="is-numeric">Cost</th><th class="is-numeric">GP %</th><th class="is-numeric">Share of sales</th></tr></thead>
                 <tbody>
-                    <?php if ($categories === []): ?><tr><td colspan="6">No costed sales yet.</td></tr><?php endif; ?>
                     <?php foreach ($categories as $row): ?>
-                        <tr><td><?= e($row['group']) ?></td><td class="is-numeric"><?= $fmt($row['net_sales']) ?></td><td class="is-numeric"><?= $fmt($row['est_cost']) ?></td><td class="is-numeric"><?= $fmt($row['est_gp']) ?></td><td class="is-numeric"><?= $fmt($row['gp_pct']) ?><?= $row['gp_pct'] !== null ? '%' : '' ?></td><td class="is-numeric"><?= $fmt($row['sales_contribution_pct']) ?><?= $row['sales_contribution_pct'] !== null ? '%' : '' ?></td></tr>
+                        <tr><td><?= e($row['group']) ?></td><td class="is-numeric"><?= $fmt($row['net_sales']) ?></td><td class="is-numeric"><?= $fmt($row['est_cost']) ?></td><td class="is-numeric"><?= e($pct($row['gp_pct'])) ?></td><td class="is-numeric"><?= e($pct($row['sales_contribution_pct'])) ?></td></tr>
                     <?php endforeach; ?>
                 </tbody>
             </table></div>
-            
         </section>
     </div>
+    <p class="hosp-foot">Both tables cover dishes that have a recipe cost. <?= e($disclaimer) ?></p>
+    <?php endif; ?>
 
 <?php elseif ($view === 'ingredients'): ?>
     <?php
@@ -1347,37 +1450,38 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         }
     }
     ?>
-    <div class="actions"><a class="button secondary" href="<?= e(url('admin/items.php')) ?>">Item master</a></div>
-
     <section class="mbw-card">
         <div class="mbw-card-head">
-            <h2>Ingredient Master (<?= count($ingredients) ?>)</h2>
-            <?php if ($canEdit): ?>
-                <form method="post" style="margin:0">
-                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                    <input type="hidden" name="action" value="sync_ingredients">
-                    <input type="hidden" name="back_view" value="ingredients">
-                    <button type="submit" class="secondary" style="min-height:30px;padding:3px 12px"><?= icon('reconcile') ?>Refresh from inventory</button>
-                </form>
-            <?php endif; ?>
+            <h2><?= icon('box') ?>Ingredients (<?= count($ingredients) ?>)</h2>
+            <div class="mbw-card-tools">
+                <a class="button secondary" href="<?= e(url('admin/items.php')) ?>"><?= icon('inventory') ?>Item list</a>
+                <?php if ($canEdit): ?>
+                    <form method="post">
+                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                        <input type="hidden" name="action" value="sync_ingredients">
+                        <input type="hidden" name="back_view" value="ingredients">
+                        <button type="submit" class="button secondary"><?= icon('reconcile') ?>Refresh from inventory</button>
+                    </form>
+                <?php endif; ?>
+            </div>
         </div>
         <?php if (!$canEdit): ?><div class="notice">You have view-only access to this list.</div><?php endif; ?>
         <form method="post">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="save_ingredient_recipe">
             <input type="hidden" name="back_view" value="ingredients">
-            <div style="overflow-x:auto"><table>
+            <div class="hosp-scroll"><table class="hosp-ingredients" data-columns="all">
                 <thead><tr>
-                    <th>Item</th><th>Category</th>
-                    <th class="is-numeric">Cost / purchase unit</th>
-                    <th>Recipe unit</th><th class="is-numeric">Recipe units per purchase unit</th>
+                    <th>Ingredient</th>
+                    <th class="is-numeric">Price you pay</th>
+                    <th>Recipe unit</th><th class="is-numeric">How many in one purchase unit</th>
                     <th class="is-numeric">Wastage %</th><th class="is-numeric">Yield %</th>
                     <th class="is-numeric">Cost / recipe unit</th>
                     <th>Used in</th><th>Status</th>
                 </tr></thead>
                 <tbody>
                     <?php if ($ingredients === []): ?>
-                        <tr><td colspan="10">No ingredients yet — tick <em>Use as a recipe ingredient</em> on an inventory item and it will appear here.</td></tr>
+                        <tr><td colspan="9">No ingredients yet — tick <em>Use as a recipe ingredient</em> on an inventory item and it will appear here.</td></tr>
                     <?php endif; ?>
                     <?php foreach ($ingredients as $ingredient): ?>
                         <?php
@@ -1385,11 +1489,11 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         $rowId = (int) $ingredient['id'];
                         $isLinked = ($ingredient['inventory_item_id'] ?? null) !== null;
                         ?>
-                        <tr<?= (int) $ingredient['active'] === 1 ? '' : ' style="opacity:.6"' ?>>
+                        <tr<?= (int) $ingredient['active'] === 1 ? '' : ' class="is-inactive"' ?>>
                             <td>
-                                <strong><?= e((string) $ingredient['code']) ?></strong> — <?= e((string) $ingredient['name']) ?>
+                                <strong><?= e((string) $ingredient['name']) ?></strong> <small class="text-muted"><?= e((string) $ingredient['code']) ?><?= (string) ($ingredient['category'] ?? '') !== '' ? ' · ' . e((string) $ingredient['category']) : '' ?></small>
                                 <?php if ($isLinked): ?>
-                                    <br><a style="font-size:12px" href="<?= e(url('admin/items.php?edit_id=' . (int) $ingredient['inventory_item_id'])) ?>">Inventory item <?= e((string) ($ingredient['item_sku'] ?? '')) ?> →</a>
+                                    <br><a class="hosp-small-link" href="<?= e(url('admin/items.php?edit_id=' . (int) $ingredient['inventory_item_id'])) ?>"><?= icon('link') ?>Stock item <?= e((string) ($ingredient['item_sku'] ?? '')) ?></a>
                                 <?php else: ?>
                                     <br><span class="mbw-pill tone-amber">Not linked to an item</span>
                                 <?php endif; ?>
@@ -1397,34 +1501,33 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                     <input type="hidden" name="recipe[<?= $rowId ?>][label]" value="<?= e((string) $ingredient['code']) ?>">
                                 <?php endif; ?>
                             </td>
-                            <td><?= e((string) ($ingredient['category'] ?? '—')) ?></td>
-                            <td class="is-numeric"><?= $fmt((float) $ingredient['purchase_cost'], 4) ?><br><small style="color:var(--mbw-muted)">per <?= e((string) $ingredient['purchase_unit']) ?></small></td>
+                            <td class="is-numeric"><?= $fmt((float) $ingredient['purchase_cost']) ?><br><small class="text-muted">per <?= e((string) $ingredient['purchase_unit']) ?></small></td>
                             <td><?php if ($canEdit): ?>
-                                <input type="text" name="recipe[<?= $rowId ?>][recipe_unit]" maxlength="40" value="<?= e((string) $ingredient['recipe_unit']) ?>" style="width:90px">
+                                <input type="text" name="recipe[<?= $rowId ?>][recipe_unit]" maxlength="40" value="<?= e((string) $ingredient['recipe_unit']) ?>">
                             <?php else: ?><?= e((string) $ingredient['recipe_unit']) ?><?php endif; ?></td>
                             <td class="is-numeric"><?php if ($canEdit): ?>
-                                <input type="number" step="0.0001" min="0.0001" name="recipe[<?= $rowId ?>][conversion_factor]" value="<?= e(number_format((float) $ingredient['conversion_factor'], 4, '.', '')) ?>" style="width:110px;text-align:right">
+                                <input type="number" step="0.0001" min="0.0001" name="recipe[<?= $rowId ?>][conversion_factor]" value="<?= e(rtrim(rtrim(number_format((float) $ingredient['conversion_factor'], 4, '.', ''), '0'), '.')) ?>">
                             <?php else: ?><?= e(rtrim(rtrim(number_format((float) $ingredient['conversion_factor'], 4, '.', ''), '0'), '.')) ?><?php endif; ?></td>
                             <td class="is-numeric"><?php if ($canEdit): ?>
-                                <input type="number" step="0.01" min="0" max="99.99" name="recipe[<?= $rowId ?>][wastage_pct]" value="<?= e(number_format((float) $ingredient['wastage_pct'], 2, '.', '')) ?>" style="width:80px;text-align:right">
+                                <input type="number" step="0.01" min="0" max="99.99" name="recipe[<?= $rowId ?>][wastage_pct]" value="<?= e(rtrim(rtrim(number_format((float) $ingredient['wastage_pct'], 2, '.', ''), '0'), '.')) ?>">
                             <?php else: ?><?= e(number_format((float) $ingredient['wastage_pct'], 2)) ?><?php endif; ?></td>
                             <td class="is-numeric"><?php if ($canEdit): ?>
-                                <input type="number" step="0.01" min="0.01" max="100" name="recipe[<?= $rowId ?>][yield_pct]" value="<?= e(number_format((float) $ingredient['yield_pct'], 2, '.', '')) ?>" style="width:80px;text-align:right">
+                                <input type="number" step="0.01" min="0.01" max="100" name="recipe[<?= $rowId ?>][yield_pct]" value="<?= e(rtrim(rtrim(number_format((float) $ingredient['yield_pct'], 2, '.', ''), '0'), '.')) ?>">
                             <?php else: ?><?= e(number_format((float) $ingredient['yield_pct'], 2)) ?><?php endif; ?></td>
                             <td class="is-numeric"><?= $unitCost['ok']
                                 ? $fmt($unitCost['unit_cost'], 4)
                                 : '<span class="mbw-pill tone-red">' . e((string) $unitCost['error']) . '</span>' ?></td>
-                            <td><?= (int) $ingredient['used_in'] > 0 ? '<span class="mbw-pill tone-blue">' . (int) $ingredient['used_in'] . ' recipe(s)</span>' : '—' ?></td>
+                            <td><?= (int) $ingredient['used_in'] > 0 ? '<span class="mbw-pill tone-blue">' . (int) $ingredient['used_in'] . ((int) $ingredient['used_in'] === 1 ? ' recipe' : ' recipes') . '</span>' : '—' ?></td>
                             <td><span class="mbw-pill <?= (int) $ingredient['active'] === 1 ? 'tone-green' : 'tone-gray' ?>"><?= (int) $ingredient['active'] === 1 ? 'Active' : 'Inactive' ?></span></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>
             </table></div>
             <?php if ($canEdit && $ingredients !== []): ?>
-                <div style="margin-top:12px"><button type="submit"><?= icon('badge-check') ?>Save recipe settings</button></div>
+                <div class="hosp-table-foot"><button type="submit" class="button"><?= icon('save') ?>Save ingredients</button></div>
             <?php endif; ?>
         </form>
-        <p style="margin:10px 0 0;color:var(--mbw-muted);font-size:12px">
+        <p class="hosp-foot">
             Cost per recipe unit = purchase cost ÷ conversion, adjusted for wastage and yield.
             Un-ticking an item on the item master deactivates the ingredient; it is not deleted.
             <?php if ($unlinkedCount > 0): ?>
@@ -1453,19 +1556,19 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     ?>
     <?php if ($canEdit && ($editMenuItem || isset($_GET['new']))): ?>
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2><?= $editMenuItem ? 'Edit menu item' : 'New menu item' ?></h2><a class="mbw-view-all" href="<?= e(url('admin/hospitality.php?view=menu-items')) ?>">Cancel</a></div>
+        <div class="mbw-card-head"><h2><?= icon($editMenuItem ? 'edit' : 'plus') ?><?= $editMenuItem ? 'Edit menu item' : 'New menu item' ?></h2><div class="mbw-card-tools"><a class="button secondary" href="<?= e(url('admin/hospitality.php?view=menu-items')) ?>">Cancel</a></div></div>
         <form method="post" class="workspace-form-grid">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="save_menu_item">
             <input type="hidden" name="back_view" value="menu-items">
             <input type="hidden" name="menu_item_id" value="<?= e((int) ($editMenuItem['id'] ?? 0)) ?>">
             <label>Code<input type="text" name="code" maxlength="40" required value="<?= e($editMenuItem['code'] ?? '') ?>" placeholder="CHK-MOMO"></label>
-            <label>Name<input type="text" name="name" maxlength="160" required value="<?= e($editMenuItem['name'] ?? '') ?>" placeholder="Chicken Momo (10 pcs)"></label>
+            <label>Name<input type="text" name="name" maxlength="160" required value="<?= e($editMenuItem['name'] ?? mb_substr(trim((string) ($_GET['name'] ?? '')), 0, 160)) ?>" placeholder="Chicken Momo (10 pcs)"></label>
             <label>Name (Nepali)<input type="text" name="name_np" maxlength="160" value="<?= e($editMenuItem['name_np'] ?? '') ?>"></label>
             <label>Category
                 <select name="category">
                     <?php foreach (['Food', 'Beverage', 'Bakery', 'Bar', 'Catering', 'Accommodation Add-ons', 'Other'] as $categoryOption): ?>
-                        <option value="<?= e($categoryOption) ?>" <?= (string) ($editMenuItem['category'] ?? 'Food') === $categoryOption ? 'selected' : '' ?>><?= e($categoryOption) ?></option>
+                        <option value="<?= e($categoryOption) ?>" <?= strcasecmp((string) ($editMenuItem['category'] ?? $_GET['category'] ?? 'Food'), $categoryOption) === 0 ? 'selected' : '' ?>><?= e($categoryOption) ?></option>
                     <?php endforeach; ?>
                 </select>
             </label>
@@ -1474,14 +1577,14 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <label class="checkbox-line" style="align-self:end"><input type="checkbox" name="tax_inclusive" <?= (int) ($editMenuItem['tax_inclusive'] ?? 0) === 1 ? 'checked' : '' ?>> Price is tax-inclusive</label>
             <label class="checkbox-line" style="align-self:end"><input type="checkbox" name="active" <?= (int) ($editMenuItem['active'] ?? 1) === 1 ? 'checked' : '' ?>> Active</label>
             <label class="workspace-span-2">Notes<input type="text" name="notes" maxlength="255" value="<?= e($editMenuItem['notes'] ?? '') ?>"></label>
-            <div class="workspace-span-2"><button type="submit"><?= icon('badge-check') ?>Save Menu Item</button></div>
+            <div class="workspace-span-all"><button type="submit" class="button"><?= icon('save') ?>Save menu item</button></div>
         </form>
     </section>
     <?php endif; ?>
-    <?php if ($canEdit): ?><div class="actions"><a class="button" href="<?= e(url('admin/hospitality.php?view=menu-items&new=1')) ?>">New menu item</a><a class="button secondary" href="<?= e(url('admin/hospitality.php?view=sales-upload')) ?>">Sales upload</a></div><?php endif; ?>
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Menu Items (<?= count($menuItems) ?>)</h2></div>
-        <div style="overflow-x:auto"><table>
+        <div class="mbw-card-head"><h2><?= icon('receipt-voucher') ?>Menu items (<?= count($menuItems) ?>)</h2>
+            <?php if ($canEdit): ?><div class="mbw-card-tools"><a class="button" href="<?= e(url('admin/hospitality.php?view=menu-items&new=1')) ?>"><?= icon('plus') ?>New menu item</a></div><?php endif; ?></div>
+        <div class="hosp-scroll"><table data-columns="all">
             <thead><tr><th>Code</th><th>Name</th><th>Category</th><th class="is-numeric">Std. price</th><th>Unit</th><th>Recipes</th><th>Status</th><th></th></tr></thead>
             <tbody>
                 <?php if ($menuItems === []): ?><tr><td colspan="8">No menu items yet.</td></tr><?php endif; ?>
@@ -1496,9 +1599,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                             ? '<span class="mbw-pill ' . ($menuItem['active_version'] !== null ? 'tone-green">v' . (int) $menuItem['active_version'] . ' active' : 'tone-amber">draft only') . '</span> (' . (int) $menuItem['recipe_count'] . ')'
                             : '<span class="mbw-pill tone-red">No recipe</span>' ?></td>
                         <td><span class="mbw-pill <?= (int) $menuItem['active'] === 1 ? 'tone-green' : 'tone-gray' ?>"><?= (int) $menuItem['active'] === 1 ? 'Active' : 'Inactive' ?></span></td>
-                        <td style="white-space:nowrap">
-                            <?php if ($canEdit): ?><a class="button secondary" style="min-height:30px;padding:3px 10px" href="<?= e(url('admin/hospitality.php?view=menu-items&item=' . (int) $menuItem['id'])) ?>">Edit</a><?php endif; ?>
-                            <a class="button secondary" style="min-height:30px;padding:3px 10px" href="<?= e(url('admin/hospitality.php?view=recipes&menu_item=' . (int) $menuItem['id'])) ?>">Recipes</a>
+                        <td class="hosp-row-action">
+                            <?php if ($canEdit): ?><a class="button secondary" href="<?= e(url('admin/hospitality.php?view=menu-items&item=' . (int) $menuItem['id'])) ?>">Edit</a><?php endif; ?>
+                            <a class="button secondary" href="<?= e(url('admin/hospitality.php?view=recipes&menu_item=' . (int) $menuItem['id'])) ?>">Recipes</a>
                         </td>
                     </tr>
                 <?php endforeach; ?>
@@ -1507,7 +1610,6 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     </section>
 
 <?php elseif ($view === 'recipes'): ?>
-    <?php if ($canEdit) include __DIR__.'/../../app/views/partials/recipe_import.php'; ?>
     <?php
     $menuFilter = (int) ($_GET['menu_item'] ?? 0);
     $recipeId = (int) ($_GET['recipe'] ?? 0);
@@ -1539,10 +1641,18 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     $allIngredients->execute(['cid' => $companyId]);
     $allIngredients = $allIngredients->fetchAll();
     ?>
-    <?php if ($canEdit && (!$openRecipe || (string) $openRecipe['status'] === 'draft')): ?>
+    <?php
+    // The list comes first; the form opens when it is asked for, when a draft
+    // is being edited, or for a dish that has no recipe to show.
+    $recipeFormOpen = $canEdit && ($openRecipe
+        ? (string) $openRecipe['status'] === 'draft'
+        : (isset($_GET['new']) || ($menuFilter > 0 && $recipes === [])));
+    ?>
+    <?php if ($canEdit) include __DIR__ . '/../../app/views/partials/recipe_import.php'; ?>
+    <?php if ($recipeFormOpen): ?>
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2><?= $openRecipe ? 'Edit Draft Recipe — ' . e($openRecipe['mi_code'] ?? $openRecipe['menu_item_code']) . ' v' . (int) $openRecipe['version'] : 'New Recipe (saved as draft)' ?></h2>
-            <?php if ($openRecipe): ?><a class="mbw-view-all" href="<?= e(url('admin/hospitality.php?view=recipes')) ?>">Close</a><?php endif; ?></div>
+        <div class="mbw-card-head"><h2><?= icon($openRecipe ? 'edit' : 'plus') ?><?= $openRecipe ? 'Edit draft — ' . e($openRecipe['mi_code'] ?? $openRecipe['menu_item_code']) . ' v' . (int) $openRecipe['version'] : 'New recipe (saved as a draft)' ?></h2>
+            <div class="mbw-card-tools"><a class="button secondary" href="<?= e(url('admin/hospitality.php?view=recipes')) ?>">Close</a></div></div>
         <form method="post" class="workspace-form-grid" id="recipe-form">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="save_recipe">
@@ -1567,10 +1677,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <label>Packaging cost per batch<input type="number" step="0.01" min="0" name="packaging_cost" value="<?= e(number_format((float) ($openRecipe['packaging_cost'] ?? 0), 2, '.', '')) ?>"></label>
             <label>Other direct cost per batch<input type="number" step="0.01" min="0" name="other_cost" value="<?= e(number_format((float) ($openRecipe['other_cost'] ?? 0), 2, '.', '')) ?>"></label>
             <label class="workspace-span-2">Notes<input type="text" name="notes" maxlength="255" value="<?= e($openRecipe['notes'] ?? '') ?>"></label>
-            <div class="workspace-span-2">
-                <strong style="font-size:13px;color:var(--mbw-heading)">Ingredient lines</strong>
-                <table id="recipe-lines" style="margin-top:6px">
-                    <thead><tr><th>Ingredient</th><th class="is-numeric" style="width:140px">Quantity (recipe unit)</th><th style="width:200px">Notes</th></tr></thead>
+            <div class="workspace-span-all">
+                <strong class="hosp-sub">Ingredients in this recipe</strong>
+                <div class="hosp-scroll"><table id="recipe-lines" data-columns="all">
+                    <thead><tr><th>Ingredient (recipe unit)</th><th class="is-numeric">Quantity</th><th>Notes</th><th></th></tr></thead>
                     <tbody>
                         <?php $lineRows = $openLines !== [] ? $openLines : array_fill(0, 3, null); ?>
                         <?php foreach ($lineRows as $lineRow): ?>
@@ -1583,45 +1693,75 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                 </select></td>
                                 <td class="is-numeric"><input type="number" step="0.0001" min="0" name="line_qty[]" value="<?= $lineRow !== null ? e(number_format((float) $lineRow['quantity'], 4, '.', '')) : '' ?>"></td>
                                 <td><input type="text" name="line_notes[]" maxlength="255" value="<?= e($lineRow['notes'] ?? '') ?>"></td>
+                                <td class="hosp-row-action"><button type="button" class="button secondary hosp-icon-button" data-recipe-line-remove title="Remove this ingredient" aria-label="Remove this ingredient"><?= icon('trash') ?></button></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
-                </table>
-                <button type="button" class="button secondary" style="margin-top:6px" onclick="var t=document.querySelector('#recipe-lines tbody');var r=t.rows[0].cloneNode(true);r.querySelectorAll('input').forEach(function(i){i.value='';});r.querySelector('select').selectedIndex=0;t.appendChild(r);">+ Ingredient row</button>
+                </table></div>
+                <button type="button" class="button secondary hosp-after" id="recipe-line-add"><?= icon('plus') ?>Add ingredient</button>
             </div>
-            <div class="workspace-span-2"><button type="submit"><?= icon('journal') ?>Save Draft</button></div>
+            <div class="workspace-span-all"><button type="submit" class="button"><?= icon('save') ?>Save draft</button></div>
         </form>
+        <script>
+        (function () {
+            var body = document.querySelector('#recipe-lines tbody');
+            if (!body) { return; }
+            function empty(row) {
+                row.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+                var select = row.querySelector('select');
+                select.selectedIndex = 0;
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            // Copied from a clean line as the page arrived, before anything on
+            // the page dresses the dropdown up, so a new line starts plain.
+            var blank = body.rows[0].cloneNode(true);
+            blank.querySelectorAll('input').forEach(function (i) { i.value = ''; i.removeAttribute('value'); });
+            blank.querySelectorAll('option[selected]').forEach(function (o) { o.removeAttribute('selected'); });
+            document.getElementById('recipe-line-add').addEventListener('click', function () {
+                var row = blank.cloneNode(true);
+                row.querySelector('select').selectedIndex = 0;
+                body.appendChild(row);
+                row.querySelector('select').focus();
+            });
+            body.addEventListener('click', function (event) {
+                var button = event.target.closest('[data-recipe-line-remove]');
+                if (!button) { return; }
+                var row = button.closest('tr');
+                if (body.rows.length > 1) { row.remove(); } else { empty(row); }
+            });
+        })();
+        </script>
     </section>
     <?php endif; ?>
 
     <?php if ($openRecipe && $recipeCostSheet): ?>
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Recipe Cost Sheet — <?= e(($openRecipe['mi_code'] ?? $openRecipe['menu_item_code']) . ' v' . $openRecipe['version']) ?>
+        <div class="mbw-card-head"><h2><?= icon('coins') ?>Cost sheet — <?= e(($openRecipe['mi_code'] ?? $openRecipe['menu_item_code']) . ' v' . $openRecipe['version']) ?>
             <span class="mbw-pill <?= $openRecipe['status'] === 'active' ? 'tone-green' : ($openRecipe['status'] === 'draft' ? 'tone-amber' : 'tone-gray') ?>"><?= e(ucfirst((string) $openRecipe['status'])) ?></span></h2>
             <div class="mbw-card-tools">
-                <button type="button" class="button secondary" onclick="window.print()" aria-label="Export PDF" title="Export PDF"><?= icon('documents') ?></button>
+                <button type="button" class="button secondary" onclick="window.print()"><?= icon('printer') ?>Print / PDF</button>
                 <?php if ($canEdit): ?>
                     <?php if ((string) $openRecipe['status'] === 'draft'): ?>
-                        <form method="post" style="display:inline" data-confirm="Activate this recipe from <?= e($openRecipe['effective_from']) ?>? Any overlapping active version is end-dated the day before (history preserved).">
+                        <form method="post" data-confirm="Activate this recipe from <?= e($openRecipe['effective_from']) ?>? Any overlapping active version is end-dated the day before (history preserved).">
                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="recipe_status"><input type="hidden" name="target" value="activate"><input type="hidden" name="recipe_id" value="<?= (int) $openRecipe['id'] ?>">
-                            <button type="submit"><?= icon('badge-check') ?>Activate</button>
+                            <button type="submit" class="button"><?= icon('badge-check') ?>Activate</button>
                         </form>
                     <?php endif; ?>
-                    <form method="post" style="display:inline">
+                    <form method="post">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="recipe_status"><input type="hidden" name="target" value="duplicate"><input type="hidden" name="recipe_id" value="<?= (int) $openRecipe['id'] ?>">
-                        <button type="submit" class="button secondary">New Version</button>
+                        <button type="submit" class="button secondary"><?= icon('plus') ?>New version</button>
                     </form>
                     <?php if ((string) $openRecipe['status'] !== 'archived'): ?>
-                        <form method="post" style="display:inline" data-confirm="Archive this recipe version? It stays available in history.">
+                        <form method="post" data-confirm="Archive this recipe version? It stays available in history.">
                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="recipe_status"><input type="hidden" name="target" value="archive"><input type="hidden" name="recipe_id" value="<?= (int) $openRecipe['id'] ?>">
-                            <button type="submit" class="button secondary">Archive</button>
+                            <button type="submit" class="button secondary"><?= icon('history') ?>Archive</button>
                         </form>
                     <?php endif; ?>
                 <?php endif; ?>
             </div>
         </div>
         <?php if ($recipeCostSheet['errors'] !== []): ?><div class="notice error"><?= e(implode(' | ', $recipeCostSheet['errors'])) ?></div><?php endif; ?>
-        <div style="overflow-x:auto"><table>
+        <div class="hosp-scroll"><table data-columns="all">
             <thead><tr><th>Ingredient</th><th class="is-numeric">Qty</th><th>Unit</th><th class="is-numeric">Ref. cost / recipe unit</th><th>Wastage / Yield</th><th class="is-numeric">Line cost</th></tr></thead>
             <tbody>
                 <?php foreach ($recipeCostSheet['lines'] as $line): ?>
@@ -1634,246 +1774,108 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <td class="is-numeric"><?= $line['line_cost'] !== null ? $fmt($line['line_cost']) : 'N/A' ?></td>
                     </tr>
                 <?php endforeach; ?>
-                <tr style="font-weight:700"><td colspan="5">Total ingredient cost<?= $recipeCostSheet['prep_wastage_pct'] > 0 ? ' (+' . e(number_format($recipeCostSheet['prep_wastage_pct'], 1)) . '% prep wastage → ' . $fmt($recipeCostSheet['adjusted_ingredient_total']) . ')' : '' ?></td><td class="is-numeric"><?= $fmt($recipeCostSheet['ingredient_total']) ?></td></tr>
+                <tr class="hosp-total"><td colspan="5">Total ingredient cost<?= $recipeCostSheet['prep_wastage_pct'] > 0 ? ' (+' . e(number_format($recipeCostSheet['prep_wastage_pct'], 1)) . '% prep wastage → ' . $fmt($recipeCostSheet['adjusted_ingredient_total']) . ')' : '' ?></td><td class="is-numeric"><?= $fmt($recipeCostSheet['ingredient_total']) ?></td></tr>
                 <tr><td colspan="5">Packaging + other direct cost per batch</td><td class="is-numeric"><?= $fmt($recipeCostSheet['packaging_cost'] + $recipeCostSheet['other_cost']) ?></td></tr>
-                <tr style="font-weight:700"><td colspan="5">Total batch cost</td><td class="is-numeric"><?= $fmt($recipeCostSheet['batch_cost']) ?></td></tr>
-                <tr style="font-weight:800"><td colspan="5">Estimated cost per portion (<?= $fmt($recipeCostSheet['portions'], 3) ?> portions)</td><td class="is-numeric"><?= $fmt($recipeCostSheet['cost_per_portion'], 4) ?></td></tr>
+                <tr class="hosp-total"><td colspan="5">Total batch cost</td><td class="is-numeric"><?= $fmt($recipeCostSheet['batch_cost']) ?></td></tr>
+                <tr class="hosp-total"><td colspan="5">Estimated cost per portion (<?= $fmt($recipeCostSheet['portions'], 3) ?> portions)</td><td class="is-numeric"><?= $fmt($recipeCostSheet['cost_per_portion'], 4) ?></td></tr>
                 <?php foreach (['kitchen_wastage' => 'General kitchen wastage (setting)', 'packaging' => 'Packaging % (setting)', 'other_variable' => 'Other variable % (setting)'] as $ovKey => $ovLabel): ?>
                     <?php if ((float) $recipeCostSheet['overlay'][$ovKey] > 0): ?>
                         <tr><td colspan="5"><?= e($ovLabel) ?> — shown separately</td><td class="is-numeric">+<?= $fmt($recipeCostSheet['overlay'][$ovKey], 4) ?></td></tr>
                     <?php endif; ?>
                 <?php endforeach; ?>
-                <tr style="font-weight:800"><td colspan="5">Effective cost per portion used for costing</td><td class="is-numeric"><?= $fmt($recipeCostSheet['effective_cost_per_portion'], 4) ?></td></tr>
+                <tr class="hosp-total"><td colspan="5">Effective cost per portion used for costing</td><td class="is-numeric"><?= $fmt($recipeCostSheet['effective_cost_per_portion'], 4) ?></td></tr>
             </tbody>
         </table></div>
-        <p style="margin:8px 0 0;color:var(--mbw-muted);font-size:12px"><?= e($disclaimer) ?></p>
+        <p class="hosp-foot"><?= e($disclaimer) ?></p>
     </section>
     <?php endif; ?>
 
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Recipes (<?= count($recipes) ?>)</h2><?php if ($menuFilter > 0): ?><a class="mbw-view-all" href="<?= e(url('admin/hospitality.php?view=recipes')) ?>">Show all</a><?php endif; ?></div>
-        <div style="overflow-x:auto"><table>
+        <div class="mbw-card-head"><h2><?= icon('journal') ?>Recipes (<?= count($recipes) ?>)</h2><div class="mbw-card-tools">
+            <?php if ($menuFilter > 0): ?><a class="button secondary" href="<?= e(url('admin/hospitality.php?view=recipes')) ?>">Show all</a><?php endif; ?>
+            <?php if ($canEdit && !$recipeFormOpen): ?><a class="button" href="<?= e(url('admin/hospitality.php?' . http_build_query(['view' => 'recipes', 'new' => 1] + ($menuFilter > 0 ? ['menu_item' => $menuFilter] : [])))) ?>"><?= icon('plus') ?>New recipe</a><?php endif; ?>
+        </div></div>
+        <div class="hosp-scroll"><table data-columns="all">
             <thead><tr><th>Menu item</th><th>Recipe</th><th>Version</th><th>Effective</th><th class="is-numeric">Portions</th><th>Status</th><th></th></tr></thead>
             <tbody>
-                <?php if ($recipes === []): ?><tr><td colspan="7">No recipes yet.</td></tr><?php endif; ?>
+                <?php if ($recipes === []): ?><tr><td colspan="7"><?= $menuFilter > 0 ? 'No recipe for this menu item yet.' : 'No recipes yet.' ?></td></tr><?php endif; ?>
                 <?php foreach ($recipes as $recipe): ?>
                     <tr>
                         <td><strong><?= e($recipe['mi_code']) ?></strong> <?= e($recipe['mi_name']) ?></td>
                         <td><?= e($recipe['name']) ?></td>
                         <td>v<?= (int) $recipe['version'] ?></td>
-                        <td><small><?= e($recipe['effective_from']) ?><?= $recipe['effective_to'] ? ' → ' . e($recipe['effective_to']) : ' → open' ?></small></td>
-                        <td class="is-numeric"><?= $fmt((float) $recipe['portions'], 3) ?></td>
+                        <td><?= e(app_date($recipe['effective_from'])) ?><?= $recipe['effective_to'] ? ' – ' . e(app_date($recipe['effective_to'])) : ' onwards' ?></td>
+                        <td class="is-numeric"><?= e(rtrim(rtrim(number_format((float) $recipe['portions'], 3), '0'), '.')) ?></td>
                         <td><span class="mbw-pill <?= $recipe['status'] === 'active' ? 'tone-green' : ($recipe['status'] === 'draft' ? 'tone-amber' : 'tone-gray') ?>"><?= e(ucfirst((string) $recipe['status'])) ?></span></td>
-                        <td><a class="button secondary" style="min-height:30px;padding:3px 10px" href="<?= e(url('admin/hospitality.php?view=recipes&recipe=' . (int) $recipe['id'])) ?>">Cost sheet</a></td>
+                        <td class="hosp-row-action"><a class="button secondary" href="<?= e(url('admin/hospitality.php?view=recipes&recipe=' . (int) $recipe['id'])) ?>">Cost sheet</a></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
         </table></div>
     </section>
 
-<?php elseif ($view === 'mapping'): ?>
+<?php elseif ($view === 'reports'): ?>
     <?php
-    // Unmapped queue: eligible sales in the range without an approved mapping.
-    $queue = [];
-    foreach (hospitality_eligible_sales_lines($companyId, $rangeFrom, $rangeTo) as $sale) {
-        $mapping = hospitality_resolve_mapping($companyId, $sale['item_id'] !== null ? (int) $sale['item_id'] : null, (string) $sale['description'], (string) $sale['issued_on']);
-        if ($mapping === null) {
-            $key = ($sale['item_id'] !== null ? 'i' . $sale['item_id'] : 'd' . hospitality_normalize_desc((string) $sale['description']));
-            if (!isset($queue[$key])) {
-                $queue[$key] = ['item_id' => $sale['item_id'], 'description' => (string) $sale['description'], 'qty' => 0.0, 'value' => 0.0, 'first' => (string) $sale['issued_on'], 'invoice_no' => (string) $sale['invoice_no']];
-            }
-            $queue[$key]['qty'] += (float) $sale['quantity'];
-            $queue[$key]['value'] += (float) $sale['taxable_amount'];
-        }
-    }
-    $mappingsStmt = db()->prepare('SELECT sm.*, m.code AS mi_code, m.name AS mi_name FROM hospitality_sales_mappings sm
-        LEFT JOIN hospitality_menu_items m ON m.id = sm.menu_item_id
-        WHERE sm.company_id = :cid ORDER BY sm.id DESC LIMIT 200');
-    $mappingsStmt->execute(['cid' => $companyId]);
-    $mappings = $mappingsStmt->fetchAll();
-    $allMenuItems = db()->prepare('SELECT id, code, name FROM hospitality_menu_items WHERE company_id = :cid AND active = 1 ORDER BY code');
-    $allMenuItems->execute(['cid' => $companyId]);
-    $allMenuItems = $allMenuItems->fetchAll();
-    ?>
-    <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Unmapped Sales Items (<?= count($queue) ?>)</h2>
-            <form method="get" style="display:flex;gap:8px;align-items:center">
-                <input type="hidden" name="view" value="mapping">
-                <input type="date" name="from" value="<?= e($rangeFrom) ?>" min="<?= e($fyStart) ?>" max="<?= e($fyEnd) ?>">
-                <input type="date" name="to" value="<?= e($rangeTo) ?>" min="<?= e($fyStart) ?>" max="<?= e($fyEnd) ?>">
-                <button type="submit" class="button secondary" style="min-height:32px">Filter</button>
-            </form>
-        </div>
-        <div style="overflow-x:auto"><table>
-            <thead><tr><th>Sales description</th><th>Item ID</th><th>First sale / invoice</th><th class="is-numeric">Qty</th><th class="is-numeric">Sales value</th><th style="min-width:340px">Map to menu item / Ignore</th></tr></thead>
-            <tbody>
-                <?php if ($queue === []): ?><tr><td colspan="6">No unmapped sales in this range.</td></tr><?php endif; ?>
-                <?php foreach ($queue as $entry): ?>
-                    <tr>
-                        <td><?= e($entry['description']) ?></td>
-                        <td><?= $entry['item_id'] !== null ? '#' . (int) $entry['item_id'] : '—' ?></td>
-                        <td><small><?= e($entry['first']) ?> · <?= e($entry['invoice_no']) ?></small></td>
-                        <td class="is-numeric"><?= $fmt($entry['qty'], 3) ?></td>
-                        <td class="is-numeric"><?= $fmt($entry['value']) ?></td>
-                        <td>
-                            <?php if ($canEdit): ?>
-                            <form method="post" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                <input type="hidden" name="action" value="save_mapping">
-                                <input type="hidden" name="back_view" value="mapping">
-                                <input type="hidden" name="match_type" value="<?= $entry['item_id'] !== null ? 'item' : 'description' ?>">
-                                <input type="hidden" name="sales_item_id" value="<?= (int) ($entry['item_id'] ?? 0) ?>">
-                                <input type="hidden" name="sales_description" value="<?= e($entry['description']) ?>">
-                                <select name="menu_item_id" required style="min-height:32px;max-width:220px">
-                                    <option value="">Map to…</option>
-                                    <?php foreach ($allMenuItems as $mi): ?><option value="<?= (int) $mi['id'] ?>"><?= e($mi['code'] . ' — ' . $mi['name']) ?></option><?php endforeach; ?>
-                                </select>
-                                <button type="submit" class="button secondary" style="min-height:32px;padding:4px 10px">Map</button>
-                            </form>
-                            <form method="post" style="display:flex;gap:6px;align-items:center;margin-top:4px">
-                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                <input type="hidden" name="action" value="ignore_sales_item">
-                                <input type="hidden" name="back_view" value="mapping">
-                                <input type="hidden" name="sales_item_id" value="<?= (int) ($entry['item_id'] ?? 0) ?>">
-                                <input type="hidden" name="sales_description" value="<?= e($entry['description']) ?>">
-                                <input type="text" name="ignore_reason" placeholder="Ignore reason (optional)" maxlength="255" style="min-height:32px">
-                                <button type="submit" class="button secondary" style="min-height:32px;padding:4px 10px">Ignore</button>
-                            </form>
-                            <?php else: ?><span style="color:var(--mbw-muted);font-size:12px">No mapping permission</span><?php endif; ?>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table></div>
-        
-    </section>
-    <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Approved Mappings &amp; Ignores</h2></div>
-        <div style="overflow-x:auto"><table>
-            <thead><tr><th>Match</th><th>Menu item</th><th>Status</th><th>Effective</th><th>Notes / reason</th></tr></thead>
-            <tbody>
-                <?php if ($mappings === []): ?><tr><td colspan="5">No mappings yet.</td></tr><?php endif; ?>
-                <?php foreach ($mappings as $mapping): ?>
-                    <tr>
-                        <td><?= $mapping['match_type'] === 'item' ? 'Item #' . (int) $mapping['item_id'] : '"' . e((string) $mapping['description_norm']) . '"' ?></td>
-                        <td><?= $mapping['mi_code'] ? e($mapping['mi_code'] . ' — ' . $mapping['mi_name']) : '—' ?></td>
-                        <td><span class="mbw-pill <?= $mapping['status'] === 'mapped' ? 'tone-green' : 'tone-gray' ?>"><?= e(ucfirst((string) $mapping['status'])) ?></span><?= (int) $mapping['active'] !== 1 ? ' <span class="mbw-pill tone-red">inactive</span>' : '' ?></td>
-                        <td><small><?= e($mapping['effective_from'] ?? 'always') ?><?= $mapping['effective_to'] ? ' → ' . e($mapping['effective_to']) : '' ?></small></td>
-                        <td><small><?= e((string) ($mapping['notes'] ?? $mapping['ignore_reason'] ?? '')) ?></small></td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table></div>
-    </section>
-
-<?php elseif ($view === 'costing'): ?>
-    <?php
-    $linesStmt = db()->prepare('SELECT * FROM hospitality_costing_lines WHERE company_id = :cid AND sale_date BETWEEN :f AND :t ORDER BY sale_date DESC, id ASC LIMIT 500');
-    $linesStmt->execute(['cid' => $companyId, 'f' => $rangeFrom, 't' => $rangeTo]);
-    $costingLines = $linesStmt->fetchAll();
-    $runsStmt = db()->prepare('SELECT r.*, u.name AS generated_name FROM hospitality_costing_runs r LEFT JOIN users u ON u.id = r.generated_by
-        WHERE r.company_id = :cid AND r.costing_date BETWEEN :f AND :t ORDER BY r.costing_date DESC');
-    $runsStmt->execute(['cid' => $companyId, 'f' => $rangeFrom, 't' => $rangeTo]);
-    $runs = $runsStmt->fetchAll();
-    $statusTones = ['costed' => 'tone-green', 'unmapped' => 'tone-amber', 'ignored' => 'tone-gray', 'missing_recipe' => 'tone-red', 'draft_recipe' => 'tone-amber', 'missing_cost' => 'tone-red', 'invalid_conversion' => 'tone-red', 'no_quantity' => 'tone-gray'];
-    ?>
-    <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Daily Costing</h2>
-            <form method="get" style="display:flex;gap:8px;align-items:center">
-                <input type="hidden" name="view" value="costing">
-                <input type="date" name="from" value="<?= e($rangeFrom) ?>" min="<?= e($fyStart) ?>" max="<?= e($fyEnd) ?>">
-                <input type="date" name="to" value="<?= e($rangeTo) ?>" min="<?= e($fyStart) ?>" max="<?= e($fyEnd) ?>">
-                <button type="submit" class="button secondary" style="min-height:32px">Filter</button>
-            </form>
-        </div>
-        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
-            <?php if ($canCost): ?>
-            <form method="post" style="display:flex;gap:8px;align-items:flex-end">
-                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                <input type="hidden" name="action" value="generate_costing">
-                <label>Generate for date<input type="date" name="costing_date" value="<?= e($todayInFy) ?>" min="<?= e($fyStart) ?>" max="<?= e($fyEnd) ?>" required></label>
-                <button type="submit"><?= icon('reconcile') ?>Generate Costing</button>
-            </form>
-            <?php endif; ?>
-            <?php if ($canRecalc): ?>
-            <form method="post" style="display:flex;gap:8px;align-items:flex-end" data-confirm="Recalculate this date with CURRENT recipes and costs? The existing snapshot totals are saved to the audit history first, and the original sales records are never touched.">
-                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                <input type="hidden" name="action" value="recalculate_costing">
-                <label>Recalculate date<input type="date" name="costing_date" value="<?= e($todayInFy) ?>" min="<?= e($fyStart) ?>" max="<?= e($fyEnd) ?>" required></label>
-                <label>Reason (required)<input type="text" name="reason" maxlength="255" required placeholder="e.g. mapping added for momo"></label>
-                <button type="submit" class="button secondary">Recalculate</button>
-            </form>
-            <?php endif; ?>
-        </div>
-        <?php if ($runs !== []): ?>
-            <p style="margin:10px 0 0;color:var(--mbw-muted);font-size:12px">
-                Runs in range: <?php foreach ($runs as $i => $run): ?><?= $i > 0 ? ' · ' : '' ?><?= e($run['costing_date']) ?> (<?= e($run['status']) ?><?= $run['recalculated_at'] ? ', recalculated' : '' ?>)<?php endforeach; ?>
-            </p>
-        <?php endif; ?>
-    </section>
-    <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Costing Lines (<?= count($costingLines) ?>)</h2></div>
-        <div style="overflow-x:auto"><table>
-            <thead><tr><th>Date</th><th>Invoice</th><th>Sales item</th><th>Menu item</th><th class="is-numeric">Net qty</th><th class="is-numeric">Gross</th><th class="is-numeric">Disc.</th><th class="is-numeric">VAT</th><th class="is-numeric">Net sales</th><th>Recipe</th><th class="is-numeric">Unit cost</th><th class="is-numeric">Est. cost</th><th class="is-numeric">Est. GP</th><th class="is-numeric">GP %</th><th>Status</th></tr></thead>
-            <tbody>
-                <?php if ($costingLines === []): ?><tr><td colspan="15">No costing snapshots in this range. Generate costing for a date with sales.</td></tr><?php endif; ?>
-                <?php foreach ($costingLines as $line): ?>
-                    <tr>
-                        <td><small><?= e($line['sale_date']) ?></small></td>
-                        <td><small><?= e($line['invoice_no'] ?? ('#' . $line['invoice_id'])) ?></small></td>
-                        <td><?= e($line['description'] ?? '') ?></td>
-                        <td><?= $line['menu_item_code'] ? e($line['menu_item_code']) : '—' ?></td>
-                        <td class="is-numeric"><?= $fmt((float) $line['net_qty'], 3) ?></td>
-                        <td class="is-numeric"><?= $fmt((float) $line['gross_sales']) ?></td>
-                        <td class="is-numeric"><?= $fmt((float) $line['discount']) ?></td>
-                        <td class="is-numeric"><?= $fmt((float) $line['vat']) ?></td>
-                        <td class="is-numeric"><?= $fmt((float) $line['net_sales']) ?></td>
-                        <td><?= $line['recipe_version'] !== null ? 'v' . (int) $line['recipe_version'] : '—' ?></td>
-                        <td class="is-numeric"><?= $line['unit_cost'] !== null ? $fmt((float) $line['unit_cost'], 4) : 'N/A' ?></td>
-                        <td class="is-numeric"><?= $line['total_cost'] !== null ? $fmt((float) $line['total_cost']) : 'N/A' ?></td>
-                        <td class="is-numeric"><?= $line['gross_profit'] !== null ? $fmt((float) $line['gross_profit']) : 'N/A' ?></td>
-                        <td class="is-numeric"><?= $line['gp_pct'] !== null ? $fmt((float) $line['gp_pct']) . '%' : 'N/A' ?></td>
-                        <td><span class="mbw-pill <?= e($statusTones[(string) $line['status']] ?? 'tone-gray') ?>"><?= e(str_replace('_', ' ', (string) $line['status'])) ?></span><?= $line['warning'] ? '<br>' : '' ?></td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table></div>
-        <p style="margin:8px 0 0;color:var(--mbw-muted);font-size:12px"><?= e($disclaimer) ?> Snapshots hold the recipe and costs as at the sale date.</p>
-    </section>
-
-<?php elseif ($view === 'gp' || $view === 'reports'): ?>
-    <?php
-    $reportKey = (string) ($_GET['report'] ?? ($view === 'gp' ? 'item' : 'consolidated'));
     $summary = hospitality_summary($companyId, $rangeFrom, $rangeTo);
     $categoryRows = hospitality_grouped($companyId, $rangeFrom, $rangeTo, 'category');
     $itemRows = hospitality_grouped($companyId, $rangeFrom, $rangeTo, 'menu_item');
-    $periodRows = hospitality_grouped($companyId, $rangeFrom, $rangeTo, 'period_day');
-    $exceptions = hospitality_exceptions($companyId, $rangeFrom, $rangeTo);
+    $problems = hospitality_cost_problems($companyId, $rangeFrom, $rangeTo);
+    $periodSales = hospitality_sales_totals($companyId, $rangeFrom, $rangeTo);
+    $periodNet = $periodSales['lines'] > 0 ? $periodSales['net_sales'] : (float) $summary['eligible_net_sales'];
+    $costed = $summary['costed_net_sales'] > 0.004;
     // Previous equivalent period (immediately preceding, same length).
     $spanDays = (int) ((strtotime($rangeTo) - strtotime($rangeFrom)) / 86400) + 1;
     $prevTo = date('Y-m-d', strtotime($rangeFrom . ' -1 day'));
     $prevFrom = date('Y-m-d', strtotime($prevTo . ' -' . ($spanDays - 1) . ' days'));
     $prevComparable = $prevFrom >= $fyStart;
     $prevSummary = $prevComparable ? hospitality_summary($companyId, $prevFrom, $prevTo) : null;
+    $prevNet = $prevComparable ? hospitality_sales_totals($companyId, $prevFrom, $prevTo)['net_sales'] : 0.0;
+    if ($prevSummary !== null && $prevNet <= 0.004) {
+        $prevNet = (float) $prevSummary['eligible_net_sales'];
+    }
     ?>
-    <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2><?= $view === 'gp' ? 'Estimated Gross Profit' : 'Hospitality Reports' ?> — <?= e(($fiscalYear['label'] ?? '') . ' · ' . $rangeFrom . ' → ' . $rangeTo) ?></h2>
-            <div class="mbw-card-tools">
-                <form method="get" style="display:flex;gap:8px;align-items:center">
-                    <input type="hidden" name="view" value="<?= e($view) ?>">
-                    <input type="hidden" name="report" value="<?= e($reportKey) ?>">
-                    <input type="date" name="from" value="<?= e($rangeFrom) ?>" min="<?= e($fyStart) ?>" max="<?= e($fyEnd) ?>">
-                    <input type="date" name="to" value="<?= e($rangeTo) ?>" min="<?= e($fyStart) ?>" max="<?= e($fyEnd) ?>">
-                    <button type="submit" class="button secondary" style="min-height:32px">Apply</button>
-                </form>
-                <?php // Exporting lives in the Management pack below, where each report
-                      // is named and can be marked. Three identical download arrows
-                      // told nobody which was which. ?>
+    <section class="mbw-card">
+        <div class="mbw-card-head"><h2><?= icon('reports') ?>Reports: <?= e($dateSpan($rangeFrom, $rangeTo)) ?></h2>
+            <?php if ($canCost && $costed && $periodSales['lines'] > 0): ?><div class="mbw-card-tools"><?php $costButton('reports', $rangeFrom, $rangeTo, 'Work out cost again', true); ?></div><?php endif; ?></div>
+        <div class="hosp-period">
+            <form method="get" class="hosp-period-form">
+                <input type="hidden" name="view" value="reports">
+                <label>From<input type="date" name="from" value="<?= e($rangeFrom) ?>" min="<?= e($fyStart) ?>" max="<?= e($fyEnd) ?>"></label>
+                <label>To<input type="date" name="to" value="<?= e($rangeTo) ?>" min="<?= e($fyStart) ?>" max="<?= e($fyEnd) ?>"></label>
+                <button type="submit" class="button"><?= icon('search') ?>Show</button>
+            </form>
+            <div class="hosp-period-quick" role="group" aria-label="Quick periods">
+                <?php
+                $monthStart = date('Y-m-01', strtotime($todayInFy));
+                $lastMonth = date('Y-m-01', strtotime($monthStart . ' -1 day'));
+                $lastDay = (string) (hospitality_sales_totals($companyId, $fyStart, $todayInFy)['last_day'] ?? '');
+                foreach (array_filter([
+                    $lastDay !== '' ? ['Last trading day', $lastDay, $lastDay] : null,
+                    ['This month', $clampDate($monthStart), $todayInFy],
+                    $lastMonth >= $fyStart ? ['Last month', $lastMonth, date('Y-m-t', strtotime($lastMonth))] : null,
+                    ['Whole fiscal year', $fyStart, $todayInFy],
+                ]) as [$quickLabel, $quickFrom, $quickTo]): ?>
+                    <a class="button secondary<?= $quickFrom === $rangeFrom && $quickTo === $rangeTo ? ' is-active' : '' ?>" href="<?= e(url('admin/hospitality.php?' . http_build_query(['view' => 'reports', 'from' => $quickFrom, 'to' => $quickTo]))) ?>"><?= e($quickLabel) ?></a>
+                <?php endforeach; ?>
             </div>
         </div>
-        <p style="margin:0;color:var(--mbw-muted);font-size:12px">Generated <?= e(date('Y-m-d H:i')) ?> by <?= e((string) ($currentUser['name'] ?? '')) ?> · <?= e($company['name']) ?> · Estimated management report. No accounting entry posted.</p>
     </section>
-
+    <?php $costNotice('reports', $rangeFrom, $rangeTo); ?>
+    <?php $kpiRow([
+        ['Sales', $money($periodNet), $periodSales['days'] . ' trading day' . ($periodSales['days'] === 1 ? '' : 's') . ', before VAT', 'wallet', 'tone-blue'],
+        ['Recipe cost', $costed ? $money($summary['est_cost']) : '—', $costed ? $pct($summary['est_cost'] / $summary['costed_net_sales'] * 100) . ' of the sales it covers' : 'Not worked out yet', 'box', 'tone-amber'],
+        ['Gross profit', $costed ? $money($summary['est_gp']) : '—', $costed ? 'Estimate from recipes' : 'Not worked out yet', 'analytics', 'tone-green'],
+        ['Gross profit %', $pct($summary['weighted_gp_pct']), $costed ? 'Plain average per dish ' . $pct($summary['simple_avg_item_gp_pct']) : 'Not worked out yet', 'pie', 'tone-purple'],
+    ], 'This period'); ?>
+    <?php if ($costed): ?>
+    <div class="mbw-stat-row">
+        <div class="mbw-stat"><span>Sales with a cost</span><strong><?= e($money($summary['costed_net_sales'])) ?></strong></div>
+        <div class="mbw-stat"><span>Sales without a cost</span><strong><?= e($money($summary['uncosted_value'])) ?></strong></div>
+        <div class="mbw-stat"><span>Share with a cost</span><strong><?= e($pct($summary['completeness_pct'])) ?></strong></div>
+        <div class="mbw-stat"><span>Dishes with a cost</span><strong><?= (int) $summary['items_sold'] ?></strong></div>
+        <div class="mbw-stat"><span>Gross profit per item sold</span><strong><?= e($money($summary['gp_per_unit'])) ?></strong></div>
+    </div>
+    <?php endif; ?>
     <?php
     require_once __DIR__ . '/../../app/hospitality_management_report.php';
     // Which sections the reader has asked to SEE. Viewing is separate from
@@ -1890,41 +1892,40 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     ?>
     <section class="mbw-card" data-collapsible>
         <div class="mbw-card-head">
-            <h2><?= icon('reports') ?>Management pack</h2>
-            <div class="mbw-card-tools hosp-pack-tools">
-                <span class="hosp-pack-mark">
-                    <label><input type="checkbox" id="hospPackAll" form="hospPackForm" checked> Mark all</label>
-                    <span id="hospPackCount">10 marked</span>
-                </span>
+            <h2><?= icon('documents') ?>Management pack</h2>
+            <div class="mbw-card-tools">
                 <?php if ($canExport): ?>
                     <button type="submit" form="hospPackForm" name="export" value="pack" class="button secondary"
-                            title="Every marked section, one workbook, one sheet each"><?= icon('analytics') ?>Excel</button>
+                            title="Every marked report in one Excel file, one sheet each"><?= icon('download') ?>Excel</button>
                     <button type="submit" form="hospPackForm" name="export" value="pack_pdf" class="button secondary"
-                            title="Every marked section, one PDF"><?= icon('documents') ?>PDF</button>
+                            title="Every marked report in one PDF"><?= icon('download') ?>PDF</button>
                 <?php endif; ?>
-                <a class="mbw-view-all" href="<?= e(url('admin/report-schedules.php?report_key=hospitality-pack')) ?>"><?= icon('calendar') ?>Schedule</a>
+                <a class="button secondary" href="<?= e(url('admin/report-schedules.php?report_key=hospitality-pack')) ?>"><?= icon('calendar') ?>Schedule</a>
             </div>
         </div>
-        <p style="margin:0 0 10px;color:var(--mbw-muted);font-size:12.5px">
-            <?= e($rangeFrom) ?> → <?= e($rangeTo) ?>. Mark what the meeting needs; everything marked comes out as
-            <strong>one workbook, one sheet per section</strong>. <strong>View</strong> opens a section here in full
-            detail without leaving the page.
-        </p>
         <form method="get" id="hospPackForm">
             <input type="hidden" name="view" value="<?= e($view) ?>">
             <input type="hidden" name="from" value="<?= e($rangeFrom) ?>">
             <input type="hidden" name="to" value="<?= e($rangeTo) ?>">
+            <div class="hosp-pack-bar">
+                <label class="hosp-pack-all"><input type="checkbox" id="hospPackAll" checked> Mark all</label>
+                <span class="mbw-pill tone-blue" id="hospPackCount"><?= count(hospitality_pack_sections()) ?> marked</span>
+                <small>Marked reports go into one file, one sheet each. View opens a report here.</small>
+            </div>
             <div class="hosp-pack-list">
+                <?php $packIcons = hospitality_pack_icons(); ?>
                 <?php foreach (hospitality_pack_sections() as $packKey => [$packLabel, $packWhat]): ?>
                     <?php $isShown = in_array($packKey, $packViewing, true); ?>
+                    <?php [$packIcon, $packTone] = $packIcons[$packKey] ?? ['reports', 'tone-gray']; ?>
                     <div class="hosp-pack-row<?= $isShown ? ' is-open' : '' ?>">
-                        <label class="hosp-pack-mark-one">
+                        <label class="hosp-pack-pick">
                             <input type="checkbox" name="section[]" value="<?= e($packKey) ?>" checked>
+                            <span class="mbw-chip <?= e($packTone) ?>"><?= icon($packIcon) ?></span>
+                            <span class="hosp-pack-name">
+                                <strong><?= e($packLabel) ?></strong>
+                                <small><?= e($packWhat) ?></small>
+                            </span>
                         </label>
-                        <div class="hosp-pack-name">
-                            <strong><?= e($packLabel) ?></strong>
-                            <small><?= e($packWhat) ?></small>
-                        </div>
                         <div class="hosp-pack-actions">
                             <?php // The href is the working no-JS path: it renders the section
                                   // into the page below. With JS the click is caught and the
@@ -1934,14 +1935,12 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                data-title="<?= e($packLabel) ?>"
                                href="<?= e($packLink($isShown
                                 ? ['show' => array_values(array_diff($packViewing, [$packKey]))]
-                                : ['show' => array_merge($packViewing, [$packKey])])) ?>#pack-<?= e($packKey) ?>">
-                                <?= $isShown ? 'Hide' : 'View' ?>
-                            </a>
+                                : ['show' => array_merge($packViewing, [$packKey])])) ?>#pack-<?= e($packKey) ?>"><?= icon('eye') ?><?= $isShown ? 'Hide' : 'View' ?></a>
                             <?php if ($canExport): ?>
-                                <a class="button secondary" href="<?= e($packLink(['export' => 'pack', 'section' => [$packKey]])) ?>"
-                                   title="This section only, as Excel"><?= icon('analytics') ?></a>
-                                <a class="button secondary" href="<?= e($packLink(['export' => 'pack_pdf', 'section' => [$packKey]])) ?>"
-                                   title="This section only, as PDF"><?= icon('documents') ?></a>
+                                <a class="hosp-file-link" href="<?= e($packLink(['export' => 'pack', 'section' => [$packKey]])) ?>"
+                                   title="<?= e($packLabel) ?> as Excel">Excel</a>
+                                <a class="hosp-file-link" href="<?= e($packLink(['export' => 'pack_pdf', 'section' => [$packKey]])) ?>"
+                                   title="<?= e($packLabel) ?> as PDF">PDF</a>
                             <?php endif; ?>
                         </div>
                     </div>
@@ -1952,9 +1951,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <div class="hosp-pack-dialog-head">
                 <h3 id="hospPackDialogTitle">Section</h3>
                 <div class="hosp-pack-dialog-tools">
-                    <a id="hospPackDialogXlsx" class="button secondary" href="#" title="This section as Excel"><?= icon('analytics') ?>Excel</a>
-                    <a id="hospPackDialogPdf" class="button secondary" href="#" title="This section as PDF"><?= icon('documents') ?>PDF</a>
-                    <button type="button" class="button secondary" data-close-pack-dialog>Close</button>
+                    <a id="hospPackDialogXlsx" class="button secondary" href="#" title="This report as Excel"><?= icon('download') ?>Excel</a>
+                    <a id="hospPackDialogPdf" class="button secondary" href="#" title="This report as PDF"><?= icon('download') ?>PDF</a>
+                    <button type="button" class="button secondary" data-close-pack-dialog><?= icon('close') ?>Close</button>
                 </div>
             </div>
             <div id="hospPackDialogBody" class="hosp-pack-dialog-body"><p>Loading...</p></div>
@@ -2044,75 +2043,65 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <h2><?= icon('reports') ?><?= e((string) $shownSection['title']) ?></h2>
                 <div class="mbw-card-tools">
                     <?php if ($canExport): ?>
-                        <a class="mbw-view-all" href="<?= e($packLink(['export' => 'pack', 'section' => [$shownKey]])) ?>">Excel</a>
-                        <a class="mbw-view-all" href="<?= e($packLink(['export' => 'pack_pdf', 'section' => [$shownKey]])) ?>">PDF</a>
+                        <a class="button secondary" href="<?= e($packLink(['export' => 'pack', 'section' => [$shownKey]])) ?>"><?= icon('download') ?>Excel</a>
+                        <a class="button secondary" href="<?= e($packLink(['export' => 'pack_pdf', 'section' => [$shownKey]])) ?>"><?= icon('download') ?>PDF</a>
                     <?php endif; ?>
-                    <a class="mbw-view-all" href="<?= e($packLink(['show' => array_values(array_diff($packViewing, [$shownKey]))])) ?>">Hide</a>
+                    <a class="button secondary" href="<?= e($packLink(['show' => array_values(array_diff($packViewing, [$shownKey]))])) ?>">Hide</a>
                 </div>
             </div>
             <?php if ((string) $shownSection['note'] !== ''): ?>
-                <p style="margin:0 0 10px;color:var(--mbw-muted);font-size:12px"><?= e((string) $shownSection['note']) ?></p>
+                <p class="hosp-pack-note"><?= e((string) $shownSection['note']) ?></p>
             <?php endif; ?>
             <?php hospitality_pack_render_table($shownSection, $fmt); ?>
         </section>
     <?php endforeach; ?>
 
-    <section class="mbw-kpi-grid" aria-label="Consolidated summary">
-        <?php foreach ([
-            ['Net Sales (costed)', $sym . $fmt($summary['costed_net_sales']), 'wallet', 'tone-blue'],
-            ['Estimated Recipe Cost', $sym . $fmt($summary['est_cost']), 'box', 'tone-amber'],
-            ['Estimated Gross Profit', $sym . $fmt($summary['est_gp']), 'analytics', 'tone-green'],
-            ['Consolidated Weighted GP %', $fmt($summary['weighted_gp_pct']) . ($summary['weighted_gp_pct'] !== null ? '%' : ''), 'pie', 'tone-green'],
-            ['Simple Avg Item GP % (secondary)', $fmt($summary['simple_avg_item_gp_pct']) . ($summary['simple_avg_item_gp_pct'] !== null ? '%' : ''), 'layers', 'tone-gray'],
-            ['Successfully Costed Sales %', $fmt($summary['completeness_pct']) . ($summary['completeness_pct'] !== null ? '%' : ''), 'reconcile', 'tone-teal'],
-            ['Est. GP per Sale', $sym . $fmt($summary['gp_per_sale']), 'receipt-voucher', 'tone-blue'],
-            ['Est. GP per Unit', $sym . $fmt($summary['gp_per_unit']), 'tag', 'tone-blue'],
-            ['Uncosted Sales (shown apart)', $sym . $fmt($summary['uncosted_value']), 'search', 'tone-amber'],
-        ] as [$kpiLabel, $kpiValue, $kpiIcon, $kpiTone]): ?>
-            <article class="mbw-kpi"><div><span class="mbw-kpi-label"><?= e($kpiLabel) ?></span><div class="mbw-kpi-value" style="font-size:1.0rem"><?= e($kpiValue) ?></div></div><span class="mbw-chip <?= e($kpiTone) ?>"><?= icon($kpiIcon) ?></span></article>
-        <?php endforeach; ?>
-    </section>
-
     <?php if ($prevSummary !== null): ?>
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Comparison with previous equivalent period (<?= e($prevFrom . ' → ' . $prevTo) ?>)</h2></div>
-        <div style="overflow-x:auto"><table>
+        <div class="mbw-card-head"><h2><?= icon('trend-up') ?>Against the period before (<?= e($dateSpan($prevFrom, $prevTo)) ?>)</h2></div>
+        <div class="hosp-scroll"><table data-columns="all">
             <thead><tr><th>Measure</th><th class="is-numeric">Current</th><th class="is-numeric">Previous</th><th class="is-numeric">Change</th><th class="is-numeric">Change %</th></tr></thead>
             <tbody>
                 <?php foreach ([
-                    ['Net sales (costed)', $summary['costed_net_sales'], $prevSummary['costed_net_sales']],
-                    ['Estimated cost', $summary['est_cost'], $prevSummary['est_cost']],
-                    ['Estimated GP', $summary['est_gp'], $prevSummary['est_gp']],
+                    ['Sales', $periodNet, $prevNet],
+                    ...($costed || $prevSummary['costed_net_sales'] > 0.004 ? [
+                        ['Sales with a cost', $summary['costed_net_sales'], $prevSummary['costed_net_sales']],
+                        ['Recipe cost', $summary['est_cost'], $prevSummary['est_cost']],
+                        ['Gross profit', $summary['est_gp'], $prevSummary['est_gp']],
+                    ] : []),
                 ] as [$measureLabel, $cur, $prev]): ?>
                     <tr><td><?= e($measureLabel) ?></td><td class="is-numeric"><?= $fmt($cur) ?></td><td class="is-numeric"><?= $fmt($prev) ?></td>
                         <td class="is-numeric"><?= $fmt($cur - $prev) ?></td>
-                        <td class="is-numeric"><?= $prev != 0.0 ? $fmt(($cur - $prev) / abs($prev) * 100) . '%' : 'N/A' ?></td></tr>
+                        <td class="is-numeric"><?= $prev != 0.0 ? $fmt(($cur - $prev) / abs($prev) * 100) . '%' : '—' ?></td></tr>
                 <?php endforeach; ?>
-                <tr><td>Weighted GP ratio</td>
+                <?php if ($summary['weighted_gp_pct'] !== null && $prevSummary['weighted_gp_pct'] !== null): ?>
+                <tr><td>Gross profit %</td>
                     <td class="is-numeric"><?= $fmt($summary['weighted_gp_pct']) ?><?= $summary['weighted_gp_pct'] !== null ? '%' : '' ?></td>
                     <td class="is-numeric"><?= $fmt($prevSummary['weighted_gp_pct']) ?><?= $prevSummary['weighted_gp_pct'] !== null ? '%' : '' ?></td>
                     <td class="is-numeric" colspan="2"><?= ($summary['weighted_gp_pct'] !== null && $prevSummary['weighted_gp_pct'] !== null)
-                        ? $fmt($summary['weighted_gp_pct'] - $prevSummary['weighted_gp_pct']) . ' percentage-point movement' : 'N/A — comparison data incomplete' ?></td></tr>
+                        ? $fmt($summary['weighted_gp_pct'] - $prevSummary['weighted_gp_pct']) . ' points' : '' ?></td></tr>
+                <?php endif; ?>
             </tbody>
         </table></div>
     </section>
     <?php else: ?>
-        <div class="notice">Previous-period comparison: N/A — the preceding equivalent period falls outside the selected fiscal year.</div>
+        <p class="hosp-foot">There is no comparison with the period before, because it falls outside this fiscal year.</p>
     <?php endif; ?>
 
-    <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Category-Wise Estimated GP</h2></div>
-        <div style="overflow-x:auto"><table>
-            <thead><tr><th>Category</th><th class="is-numeric">Items</th><th class="is-numeric">Net qty</th><th class="is-numeric">Gross</th><th class="is-numeric">Disc.</th><th class="is-numeric">VAT</th><th class="is-numeric">Net sales</th><th class="is-numeric">Est. cost</th><th class="is-numeric">Est. GP</th><th class="is-numeric">Weighted GP %</th><th class="is-numeric">Sales contrib.</th><th class="is-numeric">GP contrib.</th></tr></thead>
+    <?php if ($costed): ?>
+    <section class="mbw-card" data-collapsible id="categories">
+        <div class="mbw-card-head"><h2><?= icon('pie') ?>Gross profit by category</h2></div>
+        <div class="hosp-scroll"><table data-columns="all">
+            <thead><tr><th>Category</th><th class="is-numeric">Dishes</th><th class="is-numeric">Qty</th><th class="is-numeric">Gross</th><th class="is-numeric">Discount</th><th class="is-numeric">VAT</th><th class="is-numeric">Sales</th><th class="is-numeric">Recipe cost</th><th class="is-numeric">Gross profit</th><th class="is-numeric">GP %</th><th class="is-numeric">Share of sales</th><th class="is-numeric">Share of profit</th></tr></thead>
             <tbody>
                 <?php if ($categoryRows === []): ?><tr><td colspan="12">No valid costed sales in this range.</td></tr><?php endif; ?>
                 <?php $catTotals = ['net' => 0.0, 'cost' => 0.0, 'gp' => 0.0]; ?>
                 <?php foreach ($categoryRows as $row): ?>
                     <?php $catTotals['net'] += $row['net_sales']; $catTotals['cost'] += $row['est_cost']; $catTotals['gp'] += $row['est_gp']; ?>
                     <tr>
-                        <td><a href="<?= e(url('admin/hospitality.php?view=gp&report=item&from=' . $rangeFrom . '&to=' . $rangeTo)) ?>"><?= e($row['group']) ?></a></td>
+                        <td><strong><?= e($row['group']) ?></strong></td>
                         <td class="is-numeric"><?= (int) $row['item_count'] ?></td>
-                        <td class="is-numeric"><?= $fmt($row['net_qty'], 3) ?></td>
+                        <td class="is-numeric"><?= e(rtrim(rtrim(number_format($row['net_qty'], 3), '0'), '.')) ?></td>
                         <td class="is-numeric"><?= $fmt($row['gross_sales']) ?></td>
                         <td class="is-numeric"><?= $fmt($row['discount']) ?></td>
                         <td class="is-numeric"><?= $fmt($row['vat']) ?></td>
@@ -2125,78 +2114,75 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     </tr>
                 <?php endforeach; ?>
                 <?php if ($categoryRows !== []): ?>
-                    <tr style="font-weight:700"><td colspan="6">Total</td><td class="is-numeric"><?= $fmt($catTotals['net']) ?></td><td class="is-numeric"><?= $fmt($catTotals['cost']) ?></td><td class="is-numeric"><?= $fmt($catTotals['gp']) ?></td><td class="is-numeric"><?= $catTotals['net'] != 0.0 ? $fmt($catTotals['gp'] / $catTotals['net'] * 100) . '%' : 'N/A' ?></td><td colspan="2"></td></tr>
+                    <tr class="hosp-total"><td colspan="6">Total</td><td class="is-numeric"><?= $fmt($catTotals['net']) ?></td><td class="is-numeric"><?= $fmt($catTotals['cost']) ?></td><td class="is-numeric"><?= $fmt($catTotals['gp']) ?></td><td class="is-numeric"><?= $catTotals['net'] != 0.0 ? $fmt($catTotals['gp'] / $catTotals['net'] * 100) . '%' : 'N/A' ?></td><td colspan="2"></td></tr>
                 <?php endif; ?>
             </tbody>
         </table></div>
         
     </section>
 
-    <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Item-Wise Estimated GP</h2></div>
-        <div style="overflow-x:auto"><table>
-            <thead><tr><th>Menu item</th><th class="is-numeric">Qty</th><th class="is-numeric">Ret.</th><th class="is-numeric">Net qty</th><th class="is-numeric">Net sales</th><th class="is-numeric">Avg price</th><th class="is-numeric">Avg cost</th><th class="is-numeric">Est. cost</th><th class="is-numeric">Est. GP</th><th class="is-numeric">GP %</th><th class="is-numeric">Sales contrib.</th><th class="is-numeric">GP contrib.</th><th class="is-numeric">Txns</th><th>Last sale</th></tr></thead>
+    <section class="mbw-card" data-collapsible id="items">
+        <div class="mbw-card-head"><h2><?= icon('receipt-voucher') ?>Gross profit by dish</h2></div>
+        <?php
+        // Returns, and the number of bills, only exist where the sales came from
+        // invoices; a column of noughts tells nobody anything.
+        $hasReturns = array_filter($itemRows, static fn (array $r): bool => $r['qty_returned'] > 0) !== [];
+        $qtyText = static fn (float $q): string => rtrim(rtrim(number_format($q, 3), '0'), '.');
+        ?>
+        <div class="hosp-scroll"><table data-columns="all">
+            <thead><tr><th>Dish</th><?php if ($hasReturns): ?><th class="is-numeric">Sold</th><th class="is-numeric">Returned</th><?php endif; ?><th class="is-numeric"><?= $hasReturns ? 'Net qty' : 'Qty' ?></th><th class="is-numeric">Sales</th><th class="is-numeric">Average price</th><th class="is-numeric">Cost each</th><th class="is-numeric">Recipe cost</th><th class="is-numeric">Gross profit</th><th class="is-numeric">GP %</th><th class="is-numeric">Share of sales</th><th class="is-numeric">Share of profit</th><th>Last sold</th></tr></thead>
             <tbody>
-                <?php if ($itemRows === []): ?><tr><td colspan="14">No valid costed sales in this range.</td></tr><?php endif; ?>
                 <?php foreach ($itemRows as $row): ?>
                     <tr>
-                        <td><a href="<?= e(url('admin/hospitality.php?view=costing&from=' . $rangeFrom . '&to=' . $rangeTo)) ?>"><?= e($row['group']) ?></a></td>
-                        <td class="is-numeric"><?= $fmt($row['qty_sold'], 3) ?></td>
-                        <td class="is-numeric"><?= $fmt($row['qty_returned'], 3) ?></td>
-                        <td class="is-numeric"><?= $fmt($row['net_qty'], 3) ?></td>
+                        <td><?php if ($row['menu_item_id'] > 0): ?><a href="<?= e(url('admin/hospitality.php?view=recipes&menu_item=' . $row['menu_item_id'])) ?>" title="Open its recipe"><?= e($row['group']) ?></a><?php else: ?><?= e($row['group']) ?><?php endif; ?></td>
+                        <?php if ($hasReturns): ?><td class="is-numeric"><?= e($qtyText($row['qty_sold'])) ?></td><td class="is-numeric"><?= e($qtyText($row['qty_returned'])) ?></td><?php endif; ?>
+                        <td class="is-numeric"><?= e($qtyText($row['net_qty'])) ?></td>
                         <td class="is-numeric"><?= $fmt($row['net_sales']) ?></td>
                         <td class="is-numeric"><?= $fmt($row['avg_price']) ?></td>
-                        <td class="is-numeric"><?= $fmt($row['avg_cost'], 4) ?></td>
+                        <td class="is-numeric"><?= $fmt($row['avg_cost']) ?></td>
                         <td class="is-numeric"><?= $fmt($row['est_cost']) ?></td>
                         <td class="is-numeric"><?= $fmt($row['est_gp']) ?></td>
-                        <td class="is-numeric"><?= $fmt($row['gp_pct']) ?><?= $row['gp_pct'] !== null ? '%' : '' ?></td>
-                        <td class="is-numeric"><?= $fmt($row['sales_contribution_pct']) ?><?= $row['sales_contribution_pct'] !== null ? '%' : '' ?></td>
-                        <td class="is-numeric"><?= $fmt($row['gp_contribution_pct']) ?><?= $row['gp_contribution_pct'] !== null ? '%' : '' ?></td>
-                        <td class="is-numeric"><?= (int) $row['txn_count'] ?></td>
-                        <td><small><?= e($row['last_sale']) ?></small></td>
+                        <td class="is-numeric"><?= e($pct($row['gp_pct'])) ?></td>
+                        <td class="is-numeric"><?= e($pct($row['sales_contribution_pct'])) ?></td>
+                        <td class="is-numeric"><?= e($pct($row['gp_contribution_pct'])) ?></td>
+                        <td><?= e(app_date($row['last_sale'])) ?></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
         </table></div>
+        <p class="hosp-foot">The category and dish tables cover dishes that have a recipe cost.</p>
     </section>
 
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Period-Wise Trend (daily)</h2></div>
-        <div style="overflow-x:auto"><table>
-            <thead><tr><th>Date</th><th class="is-numeric">Net sales</th><th class="is-numeric">Est. cost</th><th class="is-numeric">Est. GP</th><th class="is-numeric">Weighted GP %</th></tr></thead>
+        <div class="mbw-card-head"><h2><?= icon('calendar') ?>Day by day</h2></div>
+        <?php
+        // Every trading day with ALL its sales, and beside it the part that has
+        // a cost. Books kept from invoices have only the costed lines to show.
+        $dayRows = hospitality_pack_sales_by($companyId, $rangeFrom, $rangeTo, 'day')
+            ?: array_map(static fn (array $r): array => $r + ['costed_net_sales' => $r['net_sales']], hospitality_grouped($companyId, $rangeFrom, $rangeTo, 'period_day'));
+        usort($dayRows, static fn (array $a, array $b): int => strcmp((string) $b['group'], (string) $a['group']));
+        ?>
+        <div class="hosp-scroll"><table data-columns="all">
+            <thead><tr><th>Date</th><th class="is-numeric">Sales</th><th class="is-numeric">Sales with a cost</th><th class="is-numeric">Recipe cost</th><th class="is-numeric">Gross profit</th><th class="is-numeric">GP %</th></tr></thead>
             <tbody>
-                <?php if ($periodRows === []): ?><tr><td colspan="5">No costed days in this range.</td></tr><?php endif; ?>
-                <?php $sortedPeriod = $periodRows; usort($sortedPeriod, static fn (array $a, array $b): int => strcmp($a['group'], $b['group'])); ?>
-                <?php foreach ($sortedPeriod as $row): ?>
-                    <tr><td><?= e($row['group']) ?></td><td class="is-numeric"><?= $fmt($row['net_sales']) ?></td><td class="is-numeric"><?= $fmt($row['est_cost']) ?></td><td class="is-numeric"><?= $fmt($row['est_gp']) ?></td><td class="is-numeric"><?= $fmt($row['gp_pct']) ?><?= $row['gp_pct'] !== null ? '%' : '' ?></td></tr>
+                <?php foreach ($dayRows as $row): ?>
+                    <tr><td><?= e(app_date((string) $row['group'])) ?></td><td class="is-numeric"><?= $fmt($row['net_sales']) ?></td><td class="is-numeric"><?= $fmt($row['costed_net_sales']) ?></td><td class="is-numeric"><?= $row['est_cost'] !== null ? $fmt($row['est_cost']) : '—' ?></td><td class="is-numeric"><?= $row['est_gp'] !== null ? $fmt($row['est_gp']) : '—' ?></td><td class="is-numeric"><?= e($pct($row['gp_pct'])) ?></td></tr>
                 <?php endforeach; ?>
             </tbody>
         </table></div>
     </section>
+    <?php endif; ?>
 
-    <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Exceptions (<?= count($exceptions) ?>)</h2></div>
-        <div style="overflow-x:auto"><table>
-            <thead><tr><th>Date</th><th>Invoice</th><th>Sales item</th><th class="is-numeric">Net sales</th><th>Status</th><th>Detail</th></tr></thead>
-            <tbody>
-                <?php if ($exceptions === []): ?><tr><td colspan="6">No exceptions — every eligible sales line is costed or deliberately ignored.</td></tr><?php endif; ?>
-                <?php foreach ($exceptions as $line): ?>
-                    <tr>
-                        <td><small><?= e($line['sale_date']) ?></small></td>
-                        <td><small><?= e($line['invoice_no'] ?? ('#' . $line['invoice_id'])) ?></small></td>
-                        <td><?= e($line['description'] ?? '') ?></td>
-                        <td class="is-numeric"><?= $fmt((float) $line['net_sales']) ?></td>
-                        <td><span class="mbw-pill tone-amber"><?= e(str_replace('_', ' ', (string) $line['status'])) ?></span></td>
-                        <td><small><?= e($line['warning'] ?? '') ?></small></td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table></div>
+    <?php if ($problems !== []): ?>
+    <section class="mbw-card" data-collapsible id="dishes-without-cost">
+        <div class="mbw-card-head"><h2><?= icon('tasks') ?>Dishes without a cost (<?= count($problems) ?>)</h2></div>
+        <?php $problemTable($problems); ?>
     </section>
+    <?php endif; ?>
 
-    <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Method &amp; Disclaimer</h2></div>
-        <p style="font-size:12.5px;color:var(--mbw-muted);line-height:1.7;margin:0">
+    <details class="hosp-method">
+        <summary>How these figures are worked out</summary>
+        <p>
             Costing basis: <?= e((string) $settings['costing_basis'] === 'sale_date' ? 'recipe and ingredient costs in force on the SALE date' : 'costs at calculation date') ?>.
             Ingredient cost source: <?= e((string) $settings['cost_source']) ?>.
             VAT: sales are analysed <?= (int) $settings['net_of_vat'] === 1 ? 'net of VAT/tax' : 'inclusive of VAT/tax' ?>.
@@ -2206,7 +2192,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             Recipe version: the one covering the sale date is snapshotted.
             <strong>Reference estimate only. Not posted Cost of Goods Sold.</strong>
         </p>
-    </section>
+    </details>
 
 <?php elseif ($view === 'sales-upload'): ?>
     <?php
@@ -2249,17 +2235,18 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 
     <?php if ($salesPreview === null): ?>
     <?php if ($salesPreviewProblem !== null): ?>
-        <div class="notice error" style="margin-bottom:14px"><?= e($salesPreviewProblem) ?></div>
+        <div class="notice error"><?= e($salesPreviewProblem) ?></div>
     <?php endif; ?>
     <?php if ($configErrors !== []): ?>
-        <div class="notice error" style="margin-bottom:14px">
+        <div class="notice error">
             <strong>Before posting:</strong> <?= e(implode(' ', $configErrors)) ?>
             <a href="<?= e(url('admin/hospitality.php?view=settings')) ?>">Open Settings →</a>
         </div>
     <?php endif; ?>
 
+    <?php $costNotice('sales-upload', $fyStart, $fyEnd); ?>
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head hosp-upload-heading"><h2>Upload Daily Sales Sheet</h2><button type="button" class="button secondary" id="sales-upload-instructions-open" aria-haspopup="dialog" aria-controls="sales-upload-instructions">Instructions</button></div>
+        <div class="mbw-card-head"><h2><?= icon('upload') ?>Upload daily sales sheet</h2><div class="mbw-card-tools"><button type="button" class="button secondary" id="sales-upload-instructions-open" aria-haspopup="dialog" aria-controls="sales-upload-instructions"><?= icon('about') ?>Instructions</button></div></div>
         <?php if (!$canPost): ?>
             <div class="notice error">You do not have permission to post sales (hospitality create permission needed).</div>
         <?php else: ?>
@@ -2278,9 +2265,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         </form>
         <?php endif; ?>
     </section>
-        <dialog id="sales-upload-instructions" aria-labelledby="sales-upload-instructions-title" style="width:min(960px,calc(100vw - 32px));padding:20px">
+        <dialog id="sales-upload-instructions" class="hosp-dialog" aria-labelledby="sales-upload-instructions-title">
         <div class="mbw-card-head"><h2 id="sales-upload-instructions-title">Upload instructions</h2><button type="button" class="button secondary" id="sales-upload-instructions-close" autofocus>Close</button></div>
-        <div style="overflow-x:auto;margin-top:10px"><table>
+        <div class="hosp-scroll"><table data-columns="all">
             <thead><tr><th>Column</th><th>Required</th><th>What it takes</th></tr></thead>
             <tbody>
                 <tr><td>Date (AD or BS)</td><td>Yes</td><td>YYYY-MM-DD. Years 2064+ are read as Bikram Sambat. One voucher per date.</td></tr>
@@ -2335,14 +2322,14 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     ?>
     <section class="mbw-card" data-collapsible>
         <div class="mbw-card-head">
-            <h2><?= icon('reports') ?> Sales Reports</h2>
+            <h2><?= icon('reports') ?>Sales reports</h2>
             <?php if (user_can_do('hospitality', 'export') && $report['rows'] !== []): ?>
-                <span><?php // The file holds the whole report, sorted as it is on screen. ?>
-                    <?php foreach (['csv' => 'CSV', 'xlsx' => 'Excel', 'print' => 'PDF'] as $exportFormat => $exportLabel): ?>
-                        <a class="mbw-view-all" style="margin-left:10px"<?= $exportFormat === 'print' ? ' target="_blank" rel="noopener"' : '' ?>
-                           href="<?= e(url('admin/hospitality.php?' . $reportQuery(['export' => $exportFormat]))) ?>"><?= e($exportLabel) ?></a>
+                <div class="mbw-card-tools"><?php // The file holds the whole report, sorted as it is on screen. ?>
+                    <?php foreach (['csv' => ['CSV', 'download'], 'xlsx' => ['Excel', 'download'], 'print' => ['PDF', 'printer']] as $exportFormat => [$exportLabel, $exportIcon]): ?>
+                        <a class="button secondary"<?= $exportFormat === 'print' ? ' target="_blank" rel="noopener"' : '' ?>
+                           href="<?= e(url('admin/hospitality.php?' . $reportQuery(['export' => $exportFormat]))) ?>"><?= icon($exportIcon) ?><?= e($exportLabel) ?></a>
                     <?php endforeach; ?>
-                </span>
+                </div>
             <?php endif; ?>
         </div>
         <form method="get" class="hosp-sales-filters">
@@ -2376,13 +2363,13 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         }
         $showSelect = $canDeleteSales && $anySelectable;
         ?>
-        <form method="post" id="salesReportDelete" onsubmit="return hsConfirmDelete(this);">
+        <form method="post" id="salesReportDelete" onsubmit="return window.hsConfirmDelete ? window.hsConfirmDelete(this) : false;">
         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="action" value="delete_sales_vouchers">
         <input type="hidden" name="report" value="<?= e($reportKey) ?>">
         <input type="hidden" name="rfrom" value="<?= e($reportFrom) ?>">
         <input type="hidden" name="rto" value="<?= e($reportTo) ?>">
-        <div style="overflow-x:auto"><table>
+        <div class="hosp-scroll"><table data-columns="all">
             <thead><tr>
                 <?php if ($showSelect): ?>
                     <th style="width:34px"><input type="checkbox" id="hsSelectAll" title="Select every row in this report"
@@ -2438,7 +2425,8 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                             . '">' . e((string) $cellValue) . '</span>';
                                     }
                                 } elseif (!$columnNumeric) {
-                                    echo e((string) $cellValue);
+                                    // A plain date follows the AD/BS switch like every other.
+                                    echo e(preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $cellValue) ? app_date((string) $cellValue) : (string) $cellValue);
                                 } elseif ($columnKey === 'qty') {
                                     echo e(rtrim(rtrim(number_format((float) $cellValue, 3, '.', ','), '0'), '.'));
                                 } elseif (in_array($columnKey, ['line_count', 'invoices'], true)) {
@@ -2471,13 +2459,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <?php endif; ?>
         </table></div>
         <?php if ($showSelect): ?>
-            <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px">
-                <button type="submit" class="button secondary"><?= icon('trash') ?>Delete selected</button>
-                <span id="hsSelectedCount" style="color:var(--mbw-muted);font-size:12.5px">Nothing selected.</span>
+            <div class="hosp-table-foot">
+                <button type="submit" class="button secondary mbw-delete-action" id="hsDeleteButton" disabled><?= icon('trash') ?>Delete selected</button>
+                <span id="hsSelectedCount">Nothing selected.</span>
             </div>
-            
-        <?php elseif ($canDeleteSales ?? false): ?>
-            
         <?php endif; ?>
         </form>
         <?php if ($showSelect): ?>
@@ -2503,6 +2488,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     all.checked = rows > 0 && rows === boxes().length;
                     all.indeterminate = rows > 0 && rows < boxes().length;
                 }
+                document.getElementById('hsDeleteButton').disabled = rows === 0;
                 count.textContent = rows === 0
                     ? 'Nothing selected.'
                     : rows + ' row(s) selected — ' + vouchers + ' daily voucher(s) will be deleted.';
@@ -2528,23 +2514,21 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             Array.prototype.forEach.call(picked, function (box) {
                 vouchers += box.value.split(',').filter(Boolean).length;
             });
-            return confirm('Delete ' + vouchers + ' daily sales voucher(s) and every uploaded line behind them?
-
-'
+            return confirm('Delete ' + vouchers + ' daily sales voucher(s) and every uploaded line behind them?\n\n'
                 + 'The sales, party and VAT entries go with them. This cannot be undone — re-upload the sheet to put them back.');
         }
         </script>
         <?php endif; ?>
         <?php if ($reportPages > 1): ?>
-            <p style="margin:10px 0 0;color:var(--mbw-muted);font-size:12.5px">
-                Page <?= $reportPage ?> of <?= $reportPages ?>
+            <div class="hosp-table-foot">
+                <span>Page <?= $reportPage ?> of <?= $reportPages ?></span>
                 <?php if ($reportPage > 1): ?>
-                    · <a href="<?= e(url('admin/hospitality.php?' . $reportQuery(['rpage' => $reportPage - 1]))) ?>">Previous</a>
+                    <a class="button secondary" href="<?= e(url('admin/hospitality.php?' . $reportQuery(['rpage' => $reportPage - 1]))) ?>">Previous</a>
                 <?php endif; ?>
                 <?php if ($reportPage < $reportPages): ?>
-                    · <a href="<?= e(url('admin/hospitality.php?' . $reportQuery(['rpage' => $reportPage + 1]))) ?>">Next</a>
+                    <a class="button secondary" href="<?= e(url('admin/hospitality.php?' . $reportQuery(['rpage' => $reportPage + 1]))) ?>">Next</a>
                 <?php endif; ?>
-            </p>
+            </div>
         <?php endif; ?>
     </section>
 
@@ -2563,33 +2547,38 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     $savedRuns = $savedRunsStmt->fetchAll();
     ?>
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2><?= icon('reports') ?> Saved Costing Runs (<?= count($savedRuns) ?>)</h2>
-            <a class="mbw-view-all" href="<?= e(url('admin/hospitality.php?view=reports')) ?>">Open Reports →</a>
+        <div class="mbw-card-head"><h2><?= icon('coins') ?>Cost of each day's sales<?= count($savedRuns) === 30 ? ' (last 30 days)' : '' ?></h2>
+            <?php if ($canCost && $savedRuns !== []): ?><div class="mbw-card-tools"><?php $costButton('sales-upload', $reportFrom, $reportTo, 'Work out again', true); ?></div><?php endif; ?>
         </div>
-        <div style="overflow-x:auto"><table>
-            <thead><tr><th>Date</th><th>Source</th><th>Status</th><th class="is-numeric">Rows costed</th><th class="is-numeric">Net sales</th><th class="is-numeric">Est. cost</th><th class="is-numeric">Est. GP</th><th class="is-numeric">GP %</th><th>Generated</th><th></th></tr></thead>
+        <div class="hosp-scroll"><table data-columns="all">
+            <thead><tr><th>Date</th><th>Status</th><th class="is-numeric">Lines with a cost</th><th class="is-numeric">Sales</th><th class="is-numeric">Recipe cost</th><th class="is-numeric">Gross profit</th><th class="is-numeric">GP %</th><th>Worked out</th><th></th></tr></thead>
             <tbody>
-                <?php if ($savedRuns === []): ?><tr><td colspan="10">No costing runs yet — upload a sheet above and press Run costing.</td></tr><?php endif; ?>
+                <?php if ($savedRuns === []): ?><tr><td class="hosp-sales-empty" colspan="9">Nothing here yet. The cost is worked out as soon as a sales sheet is posted.</td></tr><?php endif; ?>
                 <?php foreach ($savedRuns as $savedRun): ?>
                     <?php $runNet = (float) $savedRun['net_sales']; ?>
                     <tr>
-                        <td><strong><?= e((string) $savedRun['costing_date']) ?></strong></td>
-                        <td><span class="mbw-pill <?= (string) $savedRun['source'] === 'upload' ? 'tone-teal' : 'tone-blue' ?>"><?= (string) $savedRun['source'] === 'upload' ? 'Sheet #' . (int) $savedRun['upload_id'] : 'Invoices' ?></span></td>
-                        <td><span class="mbw-pill <?= (string) $savedRun['status'] === 'costed' ? 'tone-green' : ((string) $savedRun['status'] === 'partial' ? 'tone-amber' : 'tone-gray') ?>"><?= e(ucfirst((string) $savedRun['status'])) ?></span></td>
+                        <?php [$runLabel, $runTone] = match ((string) $savedRun['status']) {
+                            'costed' => ['Complete', 'tone-green'],
+                            'partial' => ['Some dishes missing', 'tone-amber'],
+                            default => ['No recipe found', 'tone-red'],
+                        }; ?>
+                        <td><strong><?= e(app_date((string) $savedRun['costing_date'])) ?></strong></td>
+                        <td><span class="mbw-pill <?= e($runTone) ?>"><?= e($runLabel) ?></span></td>
                         <td class="is-numeric"><?= (int) $savedRun['costed_count'] ?>/<?= (int) $savedRun['line_count'] ?></td>
                         <td class="is-numeric"><?= $fmt($runNet) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $savedRun['est_cost']) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $savedRun['est_gp']) ?></td>
                         <td class="is-numeric"><?= $runNet != 0.0 ? $fmt((float) $savedRun['est_gp'] / $runNet * 100) . '%' : '—' ?></td>
-                        <td><small><?= e((string) ($savedRun['recalculated_at'] ?? '') !== '' ? $savedRun['recalculated_at'] . ' (recalc)' : (string) $savedRun['generated_at']) ?></small></td>
-                        <td style="white-space:nowrap">
-                            <a class="button secondary" style="min-height:28px;padding:2px 8px" href="<?= e(url('admin/hospitality.php?view=reports&from=' . $savedRun['costing_date'] . '&to=' . $savedRun['costing_date'])) ?>"><?= icon('reports') ?>Report</a>
+                        <?php $workedOut = (string) (($savedRun['recalculated_at'] ?? '') ?: $savedRun['generated_at']); ?>
+                        <td><small><?= e(app_date($workedOut) . date(', H:i', strtotime($workedOut))) ?></small></td>
+                        <td class="hosp-row-action">
+                            <a class="button secondary" href="<?= e(url('admin/hospitality.php?view=reports&from=' . $savedRun['costing_date'] . '&to=' . $savedRun['costing_date'])) ?>"><?= icon('reports') ?>Report</a>
                             <?php if ($canRecalc): ?>
-                                <form method="post" style="display:inline" data-confirm="Delete the costing run for <?= e((string) $savedRun['costing_date']) ?>? Its last totals stay in the recalculation history.">
+                                <form method="post" data-confirm="Remove the cost worked out for <?= e(app_date((string) $savedRun['costing_date'])) ?>? The sales stay, and it can be worked out again.">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="action" value="delete_costing_run">
                                     <input type="hidden" name="run_id" value="<?= (int) $savedRun['id'] ?>">
-                                    <button type="submit" class="button secondary" style="min-height:28px;padding:2px 8px;color:var(--mbw-red, #a33)">Delete</button>
+                                    <button type="submit" class="button secondary mbw-delete-action"><?= icon('trash') ?>Remove cost</button>
                                 </form>
                             <?php endif; ?>
                         </td>
@@ -2608,35 +2597,33 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     $pvBlocked = !$pvRecon['ok'] || $pvItems['errors'] > 0 || $pvInvoices['errors'] > 0 || $salesPreview['config_errors'] !== [];
     ?>
     <section class="mbw-card">
-        <div class="mbw-card-head"><h2>Preview — check before posting</h2><a class="mbw-view-all" href="<?= e(url('admin/hospitality.php?view=sales-upload')) ?>">Upload different sheets</a></div>
-        <section class="mbw-kpi-grid" aria-label="Sheet summary">
+        <div class="mbw-card-head"><h2><?= icon('eye') ?>Check before posting</h2><div class="mbw-card-tools"><a class="button secondary" href="<?= e(url('admin/hospitality.php?view=sales-upload')) ?>"><?= icon('upload') ?>Upload a different file</a></div></div>
+        <div class="mbw-stat-row">
             <?php foreach ([
-                ['Item lines', (string) $pvItems['valid'] . ($pvItems['errors'] > 0 ? ' (' . $pvItems['errors'] . ' in error)' : ''), 'tasks', $pvItems['errors'] > 0 ? 'tone-red' : 'tone-green'],
-                ['Invoices', (string) $pvInvoices['valid'] . ($pvInvoices['errors'] > 0 ? ' (' . $pvInvoices['errors'] . ' in error)' : ''), 'wallet', $pvInvoices['errors'] > 0 ? 'tone-red' : 'tone-green'],
-                ['Days (one voucher each)', (string) count($pvItems['days']), 'calendar', 'tone-blue'],
-                ['Taxable sales', $sym . $fmt((float) $pvTotals['taxable']), 'wallet', 'tone-blue'],
-                ['VAT', $sym . $fmt((float) $pvTotals['vat']), 'tag', 'tone-amber'],
-                ['Billed (with VAT)', $sym . $fmt((float) $pvTotals['total']), 'reports', 'tone-purple'],
-            ] as [$kpiLabel, $kpiValue, $kpiIcon, $kpiTone]): ?>
-                <article class="mbw-kpi <?= e($kpiTone) ?>"><span class="mbw-kpi-icon"><?= icon($kpiIcon) ?></span>
-                    <div><p class="mbw-kpi-label"><?= e($kpiLabel) ?></p><p class="mbw-kpi-value"><?= e($kpiValue) ?></p></div>
-                </article>
+                ['Item lines', $pvItems['valid'] . ($pvItems['errors'] > 0 ? ' (' . $pvItems['errors'] . ' in error)' : '')],
+                ['Invoices', $pvInvoices['valid'] . ($pvInvoices['errors'] > 0 ? ' (' . $pvInvoices['errors'] . ' in error)' : '')],
+                ['Days (one voucher each)', (string) count($pvItems['days'])],
+                ['Sales before VAT', $sym . $fmt((float) $pvTotals['taxable'])],
+                ['VAT', $sym . $fmt((float) $pvTotals['vat'])],
+                ['Billed with VAT', $sym . $fmt((float) $pvTotals['total'])],
+            ] as [$statLabel, $statValue]): ?>
+                <div class="mbw-stat"><span><?= e($statLabel) ?></span><strong><?= e($statValue) ?></strong></div>
             <?php endforeach; ?>
-        </section>
+        </div>
 
         <!-- The reconciliation is the whole point of taking two sheets, so it
              is the first thing on the page rather than a footnote. -->
-        <div class="notice <?= $pvRecon['ok'] ? '' : 'error' ?>" style="margin-top:12px">
+        <div class="notice <?= $pvRecon['ok'] ? '' : 'error' ?>">
             <strong><?= $pvRecon['ok'] ? 'The two sheets agree.' : 'The two sheets do not agree — nothing can be posted until they do.' ?></strong>
             <?php if ($pvRecon['ok']): ?>
                 Both cover <?= e((string) $pvRecon['item_range'][0]) ?> to <?= e((string) $pvRecon['item_range'][1]) ?>, and every money column matches.
             <?php else: ?>
-                <ul style="margin:8px 0 0;padding-left:18px">
+                <ul class="hosp-list">
                     <?php foreach ($pvRecon['problems'] as $problem): ?><li><?= e($problem) ?></li><?php endforeach; ?>
                 </ul>
             <?php endif; ?>
         </div>
-        <div style="overflow-x:auto;margin-top:10px"><table>
+        <div class="hosp-scroll"><table data-columns="all">
             <thead><tr><th>Checked</th><th class="is-numeric">Item-wise sheet</th><th class="is-numeric">Invoice-wise sheet</th><th class="is-numeric">Difference</th></tr></thead>
             <tbody>
                 <tr>
@@ -2661,16 +2648,16 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         </table></div>
 
         <?php if ($salesPreview['config_errors'] !== []): ?>
-            <div class="notice error" style="margin-top:10px"><strong>Posting setup incomplete:</strong> <?= e(implode(' ', $salesPreview['config_errors'])) ?></div>
+            <div class="notice error"><strong>Posting setup incomplete:</strong> <?= e(implode(' ', $salesPreview['config_errors'])) ?></div>
         <?php endif; ?>
         <?php if ($salesPreview['duplicate_dates'] !== []): ?>
-            <div class="notice error" style="margin-top:10px"><strong>Already posted dates:</strong> <?= e(implode(', ', $salesPreview['duplicate_dates'])) ?>. Post again only for additional sales on those days.</div>
+            <div class="notice error"><strong>Already posted dates:</strong> <?= e(implode(', ', $salesPreview['duplicate_dates'])) ?>. Post again only for additional sales on those days.</div>
         <?php endif; ?>
     </section>
 
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>The entry each day will post</h2></div>
-        <div style="overflow-x:auto"><table>
+        <div class="mbw-card-head"><h2><?= icon('journal') ?>The entry each day will post</h2></div>
+        <div class="hosp-scroll"><table data-columns="all">
             <thead><tr><th>Date</th><th>Debit — settled to</th><th>Credit — sales by category</th><th class="is-numeric">VAT</th><th class="is-numeric">Voucher total</th></tr></thead>
             <tbody>
                 <?php if ($pvItems['days'] === []): ?><tr><td colspan="5">No valid rows — fix the errors below.</td></tr><?php endif; ?>
@@ -2683,13 +2670,13 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                 <span class="mbw-pill tone-red">Nothing on the invoice sheet for this day</span>
                             <?php else: ?>
                                 <?php foreach ($dayInvoice['ledgers'] as $legLedger): ?>
-                                    <div><?= e((string) $legLedger['name']) ?> <span style="color:var(--mbw-muted)"><?= $fmt((float) $legLedger['total']) ?></span></div>
+                                    <div><?= e((string) $legLedger['name']) ?> <span class="text-muted"><?= $fmt((float) $legLedger['total']) ?></span></div>
                                 <?php endforeach; ?>
                             <?php endif; ?>
                         </td>
                         <td>
                             <?php foreach ($day['ledgers'] as $legLedger): ?>
-                                <div><?= e((string) $legLedger['label']) ?> <span style="color:var(--mbw-muted)"><?= $fmt((float) $legLedger['taxable']) ?></span></div>
+                                <div><?= e((string) $legLedger['label']) ?> <span class="text-muted"><?= $fmt((float) $legLedger['taxable']) ?></span></div>
                             <?php endforeach; ?>
                         </td>
                         <td class="is-numeric"><?= $fmt((float) $day['vat']) ?></td>
@@ -2702,12 +2689,12 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     </section>
 
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Item-wise sheet (<?= count($pvItems['rows']) ?> row<?= count($pvItems['rows']) === 1 ? '' : 's' ?>)</h2></div>
-        <div style="overflow-x:auto"><table>
+        <div class="mbw-card-head"><h2><?= icon('receipt-voucher') ?>Item-wise sheet (<?= count($pvItems['rows']) ?> row<?= count($pvItems['rows']) === 1 ? '' : 's' ?>)</h2></div>
+        <div class="hosp-scroll"><table data-columns="all">
             <thead><tr><th>#</th><th>Date</th><th>Category</th><th>Item</th><th class="is-numeric">Qty</th><th class="is-numeric">Amount</th><th class="is-numeric">Discount</th><th class="is-numeric">Taxable</th><th class="is-numeric">VAT</th><th class="is-numeric">With VAT</th><th>Sales ledger</th></tr></thead>
             <tbody>
                 <?php foreach (array_slice($pvItems['rows'], 0, 300) as $previewRow): ?>
-                    <tr<?= $previewRow['errors'] !== [] ? ' style="background:rgba(220,53,69,.08)"' : '' ?>>
+                    <tr<?= $previewRow['errors'] !== [] ? ' class="hosp-row-error"' : '' ?>>
                         <td><?= (int) $previewRow['n'] ?></td>
                         <td><?= e((string) ($previewRow['date'] ?? $previewRow['date_raw'])) ?></td>
                         <td><?= e((string) $previewRow['category']) ?></td>
@@ -2726,17 +2713,17 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             </tbody>
         </table></div>
         <?php if (count($pvItems['rows']) > 300): ?>
-            <p style="margin:8px 0 0;color:var(--mbw-muted);font-size:12px">Showing the first 300 of <?= count($pvItems['rows']) ?> rows. All of them will post.</p>
+            <p class="hosp-foot">Showing the first 300 of <?= count($pvItems['rows']) ?> rows. All of them will post.</p>
         <?php endif; ?>
     </section>
 
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Invoice-wise sheet (<?= count($pvInvoices['rows']) ?> row<?= count($pvInvoices['rows']) === 1 ? '' : 's' ?>)</h2></div>
-        <div style="overflow-x:auto"><table>
+        <div class="mbw-card-head"><h2><?= icon('invoice') ?>Invoice-wise sheet (<?= count($pvInvoices['rows']) ?> row<?= count($pvInvoices['rows']) === 1 ? '' : 's' ?>)</h2></div>
+        <div class="hosp-scroll"><table data-columns="all">
             <thead><tr><th>#</th><th>Date</th><th>Invoice No</th><th>Payment type</th><th>Ledger code</th><th>Resolved ledger</th><th class="is-numeric">Amount</th><th class="is-numeric">Discount</th><th class="is-numeric">Taxable</th><th class="is-numeric">VAT</th><th class="is-numeric">With VAT</th></tr></thead>
             <tbody>
                 <?php foreach (array_slice($pvInvoices['rows'], 0, 300) as $previewRow): ?>
-                    <tr<?= $previewRow['errors'] !== [] ? ' style="background:rgba(220,53,69,.08)"' : '' ?>>
+                    <tr<?= $previewRow['errors'] !== [] ? ' class="hosp-row-error"' : '' ?>>
                         <td><?= (int) $previewRow['n'] ?></td>
                         <td><?= e((string) ($previewRow['date'] ?? $previewRow['date_raw'])) ?></td>
                         <td><?= e((string) $previewRow['invoice_no']) ?></td>
@@ -2755,12 +2742,12 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             </tbody>
         </table></div>
         <?php if (count($pvInvoices['rows']) > 300): ?>
-            <p style="margin:8px 0 0;color:var(--mbw-muted);font-size:12px">Showing the first 300 of <?= count($pvInvoices['rows']) ?> rows. All of them will post.</p>
+            <p class="hosp-foot">Showing the first 300 of <?= count($pvInvoices['rows']) ?> rows. All of them will post.</p>
         <?php endif; ?>
     </section>
 
     <section class="mbw-card">
-        <div class="mbw-card-head"><h2>Post</h2></div>
+        <div class="mbw-card-head"><h2><?= icon('badge-check') ?>Post</h2></div>
         <?php if (!$canPost): ?>
             <div class="notice error">You do not have permission to post sales.</div>
         <?php elseif ($pvBlocked): ?>
@@ -2768,11 +2755,11 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 Nothing can be posted while the sheets disagree or rows carry errors —
                 posting part of a day would leave the two sheets out of step permanently.
                 <br><br>Fix them <strong>here</strong> rather than going back to Excel for one cell:
-                <form method="post" style="display:inline">
+                <form method="post">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="action" value="sheet_editor_load">
                     <input type="hidden" name="token" value="<?= e($salesToken) ?>">
-                    <button type="submit" class="secondary" style="min-height:30px;padding:3px 12px"><?= icon('edit') ?> Open in Sheet Editor</button>
+                    <button type="submit" class="button secondary"><?= icon('edit') ?> Open in Sheet Editor</button>
                 </form>
             </div>
         <?php else: ?>
@@ -2784,7 +2771,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <?php if ($salesPreview['duplicate_dates'] !== []): ?>
                     <label class="checkbox-line"><input type="checkbox" name="allow_duplicate_dates" value="1"> Post anyway — these sheets hold additional sales for days already posted</label>
                 <?php endif; ?>
-                <div style="margin-top:10px">
+                <div class="hosp-table-foot">
                     <button type="submit"><?= icon('badge-check') ?>Post <?= count($pvItems['days']) ?> daily voucher<?= count($pvItems['days']) === 1 ? '' : 's' ?></button>
                 </div>
             </form>
@@ -2908,7 +2895,17 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     // The rows that are FINE still travel with the form, as hidden fields —
     // posting uses what is on this screen, so anything left off it would be
     // left out of the books.
-    $editorShowAll = ($_GET['all'] ?? '') === '1';
+    //
+    // Every row as boxes only while the form still fits what PHP will read back.
+    $editorRowCount = $editorState === null ? 0 : count((array) $editorState['items']) + count((array) $editorState['invoices']);
+    $editorCanShowAll = $editorRowCount * 9 + 100 < (int) (ini_get('max_input_vars') ?: 1000);
+    $editorShowAll = $editorCanShowAll && ($_GET['all'] ?? '') === '1';
+    // A sheet can also be wrong on every row (one category with no ledger, say):
+    // fix a screenful, check, and the next ones appear.
+    $editorDrawLimit = max(20, min(200, intdiv((int) (ini_get('max_input_vars') ?: 1000) - 200, 18)));
+    // The sheets can disagree with no single row at fault. The rows to look at
+    // are then those of the days that are out, a few days at a time.
+    $editorBadDays = array_slice((array) ($editorChecked['reconciliation']['bad_days'] ?? []), 0, 5);
     $editorClean = $editorChecked !== null && !isset($editorChecked['error'])
         && $editorChecked['items']['errors'] === 0 && $editorChecked['invoices']['errors'] === 0
         && $editorChecked['reconciliation']['ok'];
@@ -2929,28 +2926,28 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         usort($heldUploads, static fn (array $a, array $b): int => $b['when'] <=> $a['when']);
         ?>
         <section class="mbw-card">
-            <div class="mbw-card-head"><h2>Sheet Editor</h2></div>
+            <div class="mbw-card-head"><h2><?= icon('edit') ?>Sheets waiting to be corrected</h2></div>
             
             <?php if ($heldUploads === []): ?>
-                <div class="notice">
-                    Nothing is waiting to be edited. Upload a sheet on
-                    <a href="<?= e(url('admin/hospitality.php?view=sales-upload')) ?>">Sales Upload</a> first — if it has problems,
-                    come back here and fix them.
+                <div class="hosp-start">
+                    <span class="mbw-chip tone-blue"><?= icon('edit') ?></span>
+                    <div><strong>Nothing is waiting to be corrected</strong><small>Upload a sheet first. If something in it is wrong, you can fix it here instead of in Excel.</small></div>
+                    <a class="button" href="<?= e(url('admin/hospitality.php?view=sales-upload')) ?>"><?= icon('upload') ?>Upload sales</a>
                 </div>
             <?php else: ?>
-                <div style="overflow-x:auto"><table>
+                <div class="hosp-scroll"><table data-columns="all">
                     <thead><tr><th>File</th><th>Uploaded</th><th></th></tr></thead>
                     <tbody>
                         <?php foreach ($heldUploads as $held): ?>
                             <tr>
-                                <td><?= e($held['name']) ?></td>
-                                <td><small><?= e(date('Y-m-d H:i', $held['when'])) ?></small></td>
+                                <td><strong><?= e($held['name']) ?></strong></td>
+                                <td><?= e(app_date(date('Y-m-d', $held['when'])) . date(', H:i', $held['when'])) ?></td>
                                 <td>
-                                    <form method="post" style="margin:0">
+                                    <form method="post">
                                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                         <input type="hidden" name="action" value="sheet_editor_load">
                                         <input type="hidden" name="token" value="<?= e($held['token']) ?>">
-                                        <button type="submit" class="secondary" style="min-height:30px;padding:3px 12px"><?= icon('edit') ?> Open in editor</button>
+                                        <button type="submit" class="button secondary"><?= icon('edit') ?> Open in editor</button>
                                     </form>
                                 </td>
                             </tr>
@@ -2963,17 +2960,21 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 
     <?php else: ?>
         <?php if ($editorChecked !== null && isset($editorChecked['error'])): ?>
-            <div class="notice error" style="margin-bottom:14px"><?= e((string) $editorChecked['error']) ?></div>
+            <div class="notice error"><?= e((string) $editorChecked['error']) ?></div>
         <?php elseif ($editorClean): ?>
-            <div class="notice" style="margin-bottom:14px">
+            <div class="notice">
                 <strong>Everything checks out.</strong> Both sheets agree and no row has an error — this can be posted.
             </div>
         <?php elseif ($editorChecked !== null): ?>
-            <div class="notice error" style="margin-bottom:14px">
-                <strong>Still to fix:</strong>
-                <?= (int) $editorChecked['items']['errors'] ?> item row(s) and <?= (int) $editorChecked['invoices']['errors'] ?> invoice row(s) have errors.
+            <div class="notice error">
+                <?php if ($editorChecked['items']['errors'] + $editorChecked['invoices']['errors'] > 0): ?>
+                    <strong>Still to fix:</strong>
+                    <?= (int) $editorChecked['items']['errors'] ?> item row(s) and <?= (int) $editorChecked['invoices']['errors'] ?> invoice row(s) have errors.
+                <?php else: ?>
+                    <strong>The two sheets do not agree.</strong> The rows of the day(s) that are out are shown below.
+                <?php endif; ?>
                 <?php if (!$editorChecked['reconciliation']['ok']): ?>
-                    <ul style="margin:8px 0 0;padding-left:18px">
+                    <ul class="hosp-list">
                         <?php foreach ($editorChecked['reconciliation']['problems'] as $editorProblem): ?><li><?= e($editorProblem) ?></li><?php endforeach; ?>
                     </ul>
                 <?php endif; ?>
@@ -2983,35 +2984,41 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <form method="post">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="file_name" value="<?= e((string) ($editorState['file_name'] ?? '')) ?>">
+            <input type="hidden" name="sheet_company" value="<?= (int) $companyId ?>">
 
             <?php foreach ([
                 ['items', 'Item-wise sheet — what was sold', $editorItemColumns, (array) $editorState['items'], $editorItemErrors, 'item_rows'],
                 ['invoices', 'Invoice-wise sheet — how it was settled', $editorInvoiceColumns, (array) $editorState['invoices'], $editorInvoiceErrors, 'invoice_rows'],
             ] as [$editorSheet, $editorTitle, $editorColumns, $editorRows, $editorErrors, $editorField]): ?>
-                <section class="mbw-card" data-collapsible style="margin-bottom:14px">
+                <section class="mbw-card" data-collapsible>
                     <div class="mbw-card-head">
-                        <h2><?= e($editorTitle) ?> (<?= count($editorRows) ?>)</h2>
-                        <?php $editorWrongCount = count(array_filter($editorErrors, static fn (array $e): bool => $e !== [])); ?>
-                        <span style="font-size:12.5px;color:var(--mbw-muted)">
+                        <h2><?= icon($editorSheet === 'items' ? 'receipt-voucher' : 'invoice') ?><?= e($editorTitle) ?> (<?= count($editorRows) ?>)</h2>
+                        <?php
+                        $editorWrongCount = count(array_filter($editorErrors, static fn (array $e): bool => $e !== []));
+                        $editorParsedRows = (array) ($editorChecked[$editorSheet]['rows'] ?? []);
+                        $editorDayCount = count(array_filter($editorParsedRows, static fn (array $r): bool => in_array((string) ($r['date'] ?? ''), $editorBadDays, true)));
+                        $editorAllLink = $editorCanShowAll
+                            ? ' · <a href="' . e(url('admin/hospitality.php?view=sheet-editor&all=1')) . '">Show all ' . count($editorRows) . '</a>' : '';
+                        ?>
+                        <span class="hosp-head-note">
                             <?php if ($editorShowAll): ?>
                                 Showing every row ·
                                 <a href="<?= e(url('admin/hospitality.php?view=sheet-editor')) ?>">Show only what needs fixing</a>
                             <?php elseif ($editorWrongCount > 0): ?>
-                                Showing the <?= (int) $editorWrongCount ?> row(s) that need fixing ·
-                                <a href="<?= e(url('admin/hospitality.php?view=sheet-editor&all=1')) ?>">Show all <?= count($editorRows) ?></a>
+                                Showing the <?= (int) $editorWrongCount ?> row(s) that need fixing<?= $editorDayCount > 0 ? ' and the days that are out' : '' ?><?= $editorAllLink ?>
+                            <?php elseif ($editorDayCount > 0): ?>
+                                Showing the day(s) that are out: <?= e(implode(', ', $editorBadDays)) ?><?= $editorAllLink ?>
                             <?php else: ?>
-                                Nothing wrong on this sheet ·
-                                <a href="<?= e(url('admin/hospitality.php?view=sheet-editor&all=1')) ?>">Show all <?= count($editorRows) ?></a>
+                                Nothing wrong on this sheet<?= $editorAllLink ?>
                             <?php endif; ?>
                         </span>
                     </div>
-                    <div style="overflow-x:auto"><table class="mbw-grid-table hosp-edit-grid">
+                    <div class="hosp-scroll"><table class="mbw-grid-table hosp-edit-grid" data-columns="all">
                         <thead><tr>
                             <th style="width:44px">#</th>
                             <?php foreach ($editorColumns as $editorKey => $editorLabel): ?>
                                 <th><?= e($editorLabel) ?></th>
                             <?php endforeach; ?>
-                            <th>Problem</th>
                             <th></th>
                         </tr></thead>
                         <tbody>
@@ -3022,7 +3029,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                             $editorDrawn[] = [];
                             $editorDrawn[] = [];
                             ?>
-                            <?php $editorHiddenCount = 0; ?>
+                            <?php $editorKept = []; $editorDrawnCount = 0; ?>
                             <?php foreach ($editorDrawn as $editorIndex => $editorRow): ?>
                                 <?php
                                 $filledBefore = $editorFilledIndex($editorDrawn, $editorIndex, $editorColumns);
@@ -3036,19 +3043,21 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                 $rowErrors = $rowIsBlank ? [] : ($editorErrors[$filledBefore] ?? []);
                                 // Shown: anything wrong, the spare lines at the foot, or
                                 // everything when it has been asked for.
-                                $rowShown = $editorShowAll || $rowErrors !== [] || $rowIsBlank;
+                                $rowDay = (string) ($editorParsedRows[$filledBefore]['date'] ?? '');
+                                $rowDayOut = !$rowIsBlank && in_array($rowDay, $editorBadDays, true);
+                                $rowShown = $editorShowAll || $rowIsBlank
+                                    || (($rowErrors !== [] || $rowDayOut) && ++$editorDrawnCount <= $editorDrawLimit);
                                 ?>
                                 <?php if (!$rowShown): ?>
                                     <?php
-                                    // Carried, not drawn. Nine hidden fields instead of nine
-                                    // boxes is about a tenth of the bytes.
-                                    $editorHiddenCount++;
-                                    foreach ($editorColumns as $editorKey => $editorLabel): ?>
-                                        <input type="hidden" name="<?= e($editorField) ?>[<?= $editorIndex ?>][<?= e($editorKey) ?>]" value="<?= e((string) ($editorRow[$editorKey] ?? '')) ?>">
-                                    <?php endforeach; ?>
-                                    <?php continue; ?>
+                                    // Carried, not drawn: all of them go in one field below.
+                                    foreach (array_keys($editorColumns) as $editorKey) {
+                                        $editorKept[$editorIndex][$editorKey] = (string) ($editorRow[$editorKey] ?? '');
+                                    }
+                                    continue;
+                                    ?>
                                 <?php endif; ?>
-                                <tr<?= $rowErrors !== [] ? ' style="background:rgba(220,53,69,.08)"' : '' ?>>
+                                <tr<?= $rowErrors !== [] ? ' class="hosp-row-error"' : '' ?>>
                                     <td><?= $editorIndex + 1 ?></td>
                                     <?php foreach ($editorColumns as $editorKey => $editorLabel): ?>
                                         <td>
@@ -3069,17 +3078,14 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                                     $cellValue
                                                 );
                                                 ?>
-                                                <select name="<?= e($cellName) ?>"<?= $cellField['fill'] ? ' data-fill-from="' . e($cellList) . '"' : '' ?> style="min-width:160px"><?= $cellField['html'] ?></select>
+                                                <select name="<?= e($cellName) ?>"<?= $cellField['fill'] ? ' data-fill-from="' . e($cellList) . '"' : '' ?> class="hosp-edit-<?= e($editorKey) ?>"><?= $cellField['html'] ?></select>
                                             <?php else: ?>
                                                 <input type="text" name="<?= e($cellName) ?>" value="<?= e($cellValue) ?>"
-                                                       style="width:<?= $editorKey === 'payment_type' ? '130' : '110' ?>px">
+                                                       class="hosp-edit-<?= e($editorKey) ?>">
                                             <?php endif; ?>
                                         </td>
                                     <?php endforeach; ?>
-                                    <td><?= $rowErrors !== []
-                                        ? '<span class="mbw-pill tone-red">' . e(implode(' ', $rowErrors)) . '</span>'
-                                        : ($rowIsBlank ? '<small style="color:var(--mbw-muted)">spare</small>' : '<span class="mbw-pill tone-green">OK</span>') ?></td>
-                                    <td style="white-space:nowrap">
+                                    <td class="hosp-row-action">
                                         <button type="button" class="button secondary jw-line-remove hosp-edit-recalc"
                                                 title="Work the money out again from Amount and Discount"
                                                 aria-label="Work the money out again"><?= icon('reconcile') ?></button>
@@ -3088,34 +3094,41 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                                 aria-label="Delete this line"><?= icon('trash') ?></button>
                                     </td>
                                 </tr>
+                                <?php if ($rowErrors !== []): ?>
+                                    <tr class="hosp-row-error hosp-row-why"><td></td><td colspan="<?= count($editorColumns) + 1 ?>"><?= e(implode(' ', $rowErrors)) ?></td></tr>
+                                <?php endif; ?>
                             <?php endforeach; ?>
                         </tbody>
                     </table></div>
-                    <?php if ($editorHiddenCount > 0): ?>
-                        <p style="margin:8px 0 0;color:var(--mbw-muted);font-size:12px">
-                            <?= (int) $editorHiddenCount ?> row(s) with nothing wrong are not drawn, to keep this screen quick.
-                            They are still part of the sheet and still post.
+                    <?php if ($editorKept !== []): ?>
+                        <input type="hidden" name="<?= e($editorField) ?>_kept" value="<?= e((string) json_encode($editorKept, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)) ?>">
+                        <p class="hosp-foot">
+                            <?php if ($editorDrawnCount > $editorDrawLimit): ?>
+                                Only the first <?= $editorDrawLimit ?> rows to look at are shown. Correct these and press Save &amp; check to see the next ones.
+                            <?php else: ?>
+                                <?= count($editorKept) ?> other row(s) have nothing wrong and are not shown. They are still part of the sheet and still post.
+                            <?php endif; ?>
                         </p>
                     <?php endif; ?>
                 </section>
             <?php endforeach; ?>
 
             <section class="mbw-card">
-                <div class="mbw-card-head"><h2>Check and post</h2></div>
+                <div class="mbw-card-head"><h2><?= icon('badge-check') ?>Check and post</h2></div>
                 <?php if ($editorChecked !== null && !isset($editorChecked['error']) && $editorChecked['duplicate_dates'] !== []): ?>
                     <div class="notice error" style="margin-bottom:10px">
                         <strong>Already posted dates:</strong> <?= e(implode(', ', $editorChecked['duplicate_dates'])) ?>.
                         <label class="checkbox-line" style="margin-top:6px"><input type="checkbox" name="allow_duplicate_dates" value="1"> Post anyway — these are additional sales for those days</label>
                     </div>
                 <?php endif; ?>
-                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <div class="hosp-table-foot">
                     <button type="submit" name="action" value="sheet_editor_check"><?= icon('badge-check') ?> Save &amp; check</button>
                     <?php if ($editorClean && $canPost): ?>
                         <button type="submit" name="action" value="sheet_editor_post"><?= icon('badge-check') ?> Post <?= count($editorChecked['items']['days']) ?> daily voucher(s)</button>
                     <?php else: ?>
                         <button type="button" disabled title="Fix the rows marked above first"><?= icon('badge-check') ?> Post</button>
                     <?php endif; ?>
-                    <button type="submit" name="action" value="sheet_editor_clear" class="secondary" formnovalidate>Discard</button>
+                    <button type="submit" name="action" value="sheet_editor_clear" class="button secondary" formnovalidate><?= icon('trash') ?>Discard</button>
                 </div>
                 
             </section>
@@ -3232,20 +3245,20 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     };
     ?>
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Sales Category Ledgers &amp; VAT (<?= count($ledgerMapRows) ?> categor<?= count($ledgerMapRows) === 1 ? 'y' : 'ies' ?>)</h2></div>
+        <div class="mbw-card-head"><h2><?= icon('wallet') ?>Sales ledgers and VAT</h2></div>
         
         <?php if (!$canEdit): ?><div class="notice">You have view-only access to this setup.</div><?php endif; ?>
-        <form method="post" <?= $canEdit ? '' : 'style="pointer-events:none;opacity:.7"' ?>>
+        <form method="post" <?= $canEdit ? '' : 'inert' ?>>
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="save_ledger_mapping">
             <input type="hidden" name="back_view" value="settings">
-            <div style="overflow-x:auto"><table>
+            <div class="hosp-scroll"><table data-columns="all">
                 <thead><tr><th>Category (as written in the sheet)</th><th>Sales ledger (credit)</th><th>Notes</th><th>Active</th></tr></thead>
                 <tbody>
-                    <tr style="background:var(--mbw-soft,rgba(0,0,0,.03))">
-                        <td><strong>Default / all other categories</strong><br></td>
+                    <tr>
+                        <td><strong>All other categories</strong></td>
                         <td><?= $ledgerSelect('post_sales_ledger_id', (int) ($settings['post_sales_ledger_id'] ?? 0)) ?></td>
-                        <td><small style="color:var(--mbw-muted)">—</small></td>
+                        <td><small class="text-muted">—</small></td>
                         <td><span class="mbw-pill tone-blue">Always</span></td>
                     </tr>
                     <?php foreach ($ledgerMapRows as $index => $mapRow): ?>
@@ -3263,7 +3276,8 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <tr>
                         <td>
                             <input type="hidden" name="map_id[new]" value="0">
-                            <input type="text" name="map_category[new]" maxlength="160" placeholder="Add category… e.g. Beverage" style="min-width:160px">
+                            <label class="hosp-add-label"><span>Add a category</span>
+                            <input type="text" name="map_category[new]" maxlength="160" style="min-width:160px"></label>
                         </td>
                         <td><?= $ledgerSelect('map_sales_ledger[new]', 0) ?></td>
                         <td><input type="text" name="map_notes[new]" maxlength="255" style="min-width:140px"></td>
@@ -3271,15 +3285,15 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     </tr>
                 </tbody>
             </table></div>
-            <div class="workspace-form-grid" style="margin-top:12px">
+            <div class="workspace-form-grid hosp-after">
                 <label>VAT payable ledger (credit — common for all categories)<?= $ledgerSelect('post_vat_ledger_id', (int) ($settings['post_vat_ledger_id'] ?? 0)) ?></label>
                 <label>VAT rate %<input type="number" step="0.01" min="0" max="99.99" name="post_vat_rate" value="<?= e(number_format((float) ($settings['post_vat_rate'] ?? 13), 2, '.', '')) ?>">
                     </label>
-                <?php if ($canEdit): ?><div style="align-self:end"><button type="submit"><?= icon('settings') ?>Save Category Ledgers</button></div><?php endif; ?>
+                <?php if ($canEdit): ?><div style="align-self:end"><button type="submit" class="button"><?= icon('save') ?>Save sales ledgers</button></div><?php endif; ?>
             </div>
         </form>
         <?php if ($configErrors !== []): ?>
-            <div class="notice error" style="margin-top:10px"><strong>Before a sheet can post:</strong> <?= e(implode(' ', $configErrors)) ?></div>
+            <div class="notice error"><strong>Before a sheet can post:</strong> <?= e(implode(' ', $configErrors)) ?></div>
         <?php endif; ?>
         
     </section>
@@ -3294,60 +3308,42 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             $invLedgerList = $invLedgerStmt->fetchAll(PDO::FETCH_ASSOC);
         }
     ?>
-    <section class="mbw-card" data-collapsible style="margin-top:14px">
-        <div class="mbw-card-head"><h2>Inventory Posting Ledgers</h2></div>
-        
+    <section class="mbw-card" data-collapsible>
+        <div class="mbw-card-head"><h2><?= icon('inventory') ?>Stock ledgers</h2>
+            <span class="mbw-pill <?= $invMapGaps === [] ? 'tone-green' : 'tone-amber' ?>"><?= $invMapGaps === [] ? 'All set' : count($invMapGaps) . ' not set' ?></span></div>
         <?php if ($canEdit && $invMapGaps !== []): ?>
-        <div class="mbw-note tone-amber" style="margin:0 0 12px">
-            <p style="margin:0 0 8px"><strong><?= count($invMapGaps) ?> unmapped:</strong>
-                <?= e(implode(', ', array_slice($invMapGaps, 0, 6))) ?><?= count($invMapGaps) > 6 ? ' +' . (count($invMapGaps) - 6) . ' more' : '' ?>.</p>
-            <form method="post" style="display:inline">
-                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                <input type="hidden" name="action" value="autocreate_inventory_mapping">
-                <button type="submit" class="button">Open and map the standard ledgers</button>
-            </form>
-        </div>
+        <form method="post" class="hosp-callout">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="action" value="autocreate_inventory_mapping">
+            <span class="mbw-chip tone-amber"><?= icon('inventory') ?></span>
+            <div><strong>Some stock ledgers are not chosen</strong><small>The standard ones can be opened and chosen for you. Anything already set stays as it is.</small></div>
+            <button type="submit" class="button">Set the standard ledgers</button>
+        </form>
         <?php endif; ?>
-        <div style="overflow-x:auto"><table>
-            <thead><tr><th>Purpose</th><th>Ledger</th><?php if ($canEdit): ?><th></th><?php endif; ?></tr></thead>
-            <tbody>
+        <form method="post"<?= $canEdit ? '' : ' inert' ?>>
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="action" value="save_inventory_mapping">
+            <div class="workspace-form-grid">
                 <?php foreach (inventory_mapping_purposes() as $invPurpose => $invMeta): ?>
                     <?php $invMapped = $invMapRows[$invPurpose] ?? null; ?>
-                    <tr>
-                        <td><?= e((string) $invMeta['label']) ?></td>
-                        <td>
-                            <?php if ($invMapped): ?>
-                                <span class="mbw-pill tone-green"><?= e((($invMapped['ledger_code'] ?? '') ? $invMapped['ledger_code'] . ' — ' : '') . $invMapped['ledger_name']) ?></span>
-                            <?php else: ?>
-                                <span class="mbw-pill tone-gray">Not set</span>
-                            <?php endif; ?>
-                        </td>
-                        <?php if ($canEdit): ?>
-                        <td>
-                            <form method="post" style="display:flex;gap:6px;align-items:center">
-                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                <input type="hidden" name="action" value="save_inventory_mapping">
-                                <input type="hidden" name="purpose" value="<?= e((string) $invPurpose) ?>">
-                                <select name="ledger_id">
-                                    <option value="0">— not set —</option>
-                                    <?php foreach ($invLedgerList as $invLedger): ?>
-                                        <option value="<?= (int) $invLedger['id'] ?>" <?= (int) ($invMapped['ledger_id'] ?? 0) === (int) $invLedger['id'] ? 'selected' : '' ?>><?= e((($invLedger['code'] ?? '') ? $invLedger['code'] . ' — ' : '') . $invLedger['name']) ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                                <button type="submit" class="button secondary" style="min-height:32px;padding:4px 10px">Save</button>
-                            </form>
-                        </td>
-                        <?php endif; ?>
-                    </tr>
+                    <label><?= e((string) $invMeta['label']) ?>
+                        <select name="ledger[<?= e((string) $invPurpose) ?>]">
+                            <option value="0">— not set —</option>
+                            <?php foreach ($invLedgerList as $invLedger): ?>
+                                <option value="<?= (int) $invLedger['id'] ?>" <?= (int) ($invMapped['ledger_id'] ?? 0) === (int) $invLedger['id'] ? 'selected' : '' ?>><?= e((($invLedger['code'] ?? '') ? $invLedger['code'] . ' — ' : '') . $invLedger['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
                 <?php endforeach; ?>
-            </tbody>
-        </table></div>
+            </div>
+            <?php if ($canEdit): ?><div class="hosp-table-foot"><button type="submit" class="button"><?= icon('save') ?>Save stock ledgers</button></div><?php endif; ?>
+        </form>
     </section>
 
     <section class="mbw-card" data-collapsible>
-        <div class="mbw-card-head"><h2>Hospitality Settings (this client only)</h2></div>
+        <div class="mbw-card-head"><h2><?= icon('sliders') ?>How cost is worked out</h2></div>
         <?php if (!$canEdit): ?><div class="notice">You have view-only access to these settings.</div><?php endif; ?>
-        <form method="post" class="workspace-form-grid" <?= $canEdit ? '' : 'style="pointer-events:none;opacity:.7"' ?>>
+        <form method="post" class="workspace-form-grid" <?= $canEdit ? '' : 'inert' ?>>
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="save_settings">
             <label>Ingredient cost source
@@ -3364,12 +3360,12 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             </label>
             <label class="checkbox-line"><input type="checkbox" name="include_invoice_discount" <?= (int) $settings['include_invoice_discount'] === 1 ? 'checked' : '' ?>> Allocate invoice-level discount to lines</label>
             <label class="checkbox-line"><input type="checkbox" name="net_of_vat" <?= (int) $settings['net_of_vat'] === 1 ? 'checked' : '' ?>> Analyse sales net of VAT/tax (recommended)</label>
-            <label class="checkbox-line"><input type="checkbox" name="include_packaging" <?= (int) $settings['include_packaging'] === 1 ? 'checked' : '' ?>> Add packaging % to portion cost</label>
-            <label>Packaging %<input type="number" step="0.01" min="0" max="99.99" name="packaging_pct" value="<?= e(number_format((float) $settings['packaging_pct'], 2, '.', '')) ?>"></label>
-            <label class="checkbox-line"><input type="checkbox" name="include_kitchen_wastage" <?= (int) $settings['include_kitchen_wastage'] === 1 ? 'checked' : '' ?>> Add general kitchen wastage %</label>
-            <label>Kitchen wastage %<input type="number" step="0.01" min="0" max="99.99" name="kitchen_wastage_pct" value="<?= e(number_format((float) $settings['kitchen_wastage_pct'], 2, '.', '')) ?>"></label>
-            <label class="checkbox-line"><input type="checkbox" name="include_other_variable" <?= (int) $settings['include_other_variable'] === 1 ? 'checked' : '' ?>> Add other variable cost %</label>
-            <label>Other variable %<input type="number" step="0.01" min="0" max="99.99" name="other_variable_pct" value="<?= e(number_format((float) $settings['other_variable_pct'], 2, '.', '')) ?>"></label>
+            <div class="hosp-pair"><label class="checkbox-line"><input type="checkbox" name="include_packaging" <?= (int) $settings['include_packaging'] === 1 ? 'checked' : '' ?>> Add packaging % to portion cost</label>
+                <input type="number" step="0.01" min="0" max="99.99" name="packaging_pct" aria-label="Packaging %" value="<?= e(number_format((float) $settings['packaging_pct'], 2, '.', '')) ?>"></div>
+            <div class="hosp-pair"><label class="checkbox-line"><input type="checkbox" name="include_kitchen_wastage" <?= (int) $settings['include_kitchen_wastage'] === 1 ? 'checked' : '' ?>> Add general kitchen wastage %</label>
+                <input type="number" step="0.01" min="0" max="99.99" name="kitchen_wastage_pct" aria-label="Kitchen wastage %" value="<?= e(number_format((float) $settings['kitchen_wastage_pct'], 2, '.', '')) ?>"></div>
+            <div class="hosp-pair"><label class="checkbox-line"><input type="checkbox" name="include_other_variable" <?= (int) $settings['include_other_variable'] === 1 ? 'checked' : '' ?>> Add other variable cost %</label>
+                <input type="number" step="0.01" min="0" max="99.99" name="other_variable_pct" aria-label="Other variable %" value="<?= e(number_format((float) $settings['other_variable_pct'], 2, '.', '')) ?>"></div>
             <label>Cost precision (decimals)<input type="number" min="0" max="4" name="cost_precision" value="<?= e((int) $settings['cost_precision']) ?>"></label>
             <label>Display precision (decimals)<input type="number" min="0" max="4" name="display_precision" value="<?= e((int) $settings['display_precision']) ?>"></label>
             <label>Default dashboard range
@@ -3379,10 +3375,11 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <?php endforeach; ?>
                 </select>
             </label>
-            <?php if ($canEdit): ?><div class="workspace-span-2"><button type="submit"><?= icon('settings') ?>Save Settings</button></div><?php endif; ?>
+            <?php if ($canEdit): ?><div class="workspace-span-all"><button type="submit" class="button"><?= icon('save') ?>Save settings</button></div><?php endif; ?>
         </form>
         
     </section>
 <?php endif; ?>
 
+</div>
 <?php include __DIR__ . '/../../app/views/partials/admin_footer.php'; ?>

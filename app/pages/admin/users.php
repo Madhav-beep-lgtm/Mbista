@@ -1659,7 +1659,7 @@ include __DIR__ . '/../../views/partials/admin_header.php';
                             <?php foreach (rbac_modules() as $moduleKey => $module): ?>
                                 <tr><td><strong><?= e($module['label']) ?></strong></td>
                                 <?php foreach (array_keys(rbac_action_labels()) as $actionKey): ?>
-                                    <td class="align-center"><?php if (in_array($actionKey, $module['actions'], true)): ?><input type="checkbox" name="perm[]" value="<?= e($moduleKey . '.' . $actionKey) ?>" aria-label="<?= e($module['label'] . ' ' . $actionKey) ?>"><?php else: ?><span class="matrix-no">â€“</span><?php endif; ?></td>
+                                    <td class="align-center"><?php if (in_array($actionKey, $module['actions'], true)): ?><input type="checkbox" name="perm[]" value="<?= e($moduleKey . '.' . $actionKey) ?>" aria-label="<?= e($module['label'] . ' ' . $actionKey) ?>"><?php else: ?><span class="matrix-no">–</span><?php endif; ?></td>
                                 <?php endforeach; ?>
                                 </tr>
                             <?php endforeach; ?>

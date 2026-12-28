@@ -375,6 +375,10 @@ $overRupee = $tolParse(
 ok($overRupee['items']['errors'] === 0 && $overRupee['invoices']['errors'] === 0, 'Both rows are internally sound');
 ok($overRupee['reconciliation']['ok'] === false, '  ...but sheets 5.65 apart are refused');
 ok($overRupee['reconciliation']['blocked_by_rows'] === false, '  ...as a real mismatch, not a row problem');
+ok(count($overRupee['reconciliation']['bad_days']) >= 1, '  ...and it says which day to look at');
+$keptRows = hospitality_workbook_editor_rows([1 => ['item' => 'typed']], (string) json_encode([0 => ['item' => 'a'], 2 => ['item' => 'c']]));
+ok(array_column($keptRows, 'item') === ['a', 'typed', 'c'], 'Rows the editor did not draw come back in their own places');
+ok(hospitality_workbook_editor_rows([0 => ['item' => 'x']], 'not json') === [['item' => 'x']], 'A damaged hidden field adds nothing');
 
 echo "\n== A sheet nobody can read says so once ==\n";
 // The live case: every invoice row failed, so the sheet totalled zero and the

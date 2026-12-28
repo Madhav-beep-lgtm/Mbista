@@ -1503,7 +1503,7 @@ function jewellery_seed_taxes(int $companyId): void
     ]);
 
     // VAT last, on everything including the tax above, and only on items
-    // tagged for it â€” diamond, for the current year.
+    // tagged for it — diamond, for the current year.
     jewellery_save_tax($companyId, [
         'code' => 'VAT',
         'name' => 'VAT',
@@ -1556,10 +1556,10 @@ function jw_save_item_taxes(int $companyId, int $itemId, array $taxIds): void
  *
  * Pure: it reads the parts of an already-priced line plus the tax rows, and
  * returns the charges. Each tax is rounded as it is charged, and a later
- * `subtotal_with_taxes` base sees those rounded amounts â€” so the arithmetic
+ * `subtotal_with_taxes` base sees those rounded amounts — so the arithmetic
  * on screen is the arithmetic on the invoice, to the paisa.
  *
- * @param array $parts metal, wastage, making, stone â€” already priced
+ * @param array $parts metal, wastage, making, stone — already priced
  * @return array{taxes: array, total: float, vat: float, other: float}
  */
 function jw_charge_line_taxes(array $parts, array $taxes, array $itemTaxIds, bool $itemVatFlag, string $itemVatBase): array

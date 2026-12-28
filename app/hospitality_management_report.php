@@ -47,6 +47,17 @@ function hospitality_pack_sections(): array
     ];
 }
 
+/** One picture per section, so the list can be read at a glance: icon, tone. */
+function hospitality_pack_icons(): array
+{
+    return [
+        'pl' => ['scale', 'tone-blue'], 'pl_category' => ['layers', 'tone-purple'], 'category' => ['pie', 'tone-green'],
+        'daily' => ['calendar', 'tone-amber'], 'items_top' => ['star', 'tone-amber'], 'items_gp' => ['analytics', 'tone-green'],
+        'payments' => ['wallet', 'tone-blue'], 'employee' => ['users', 'tone-purple'], 'purchases' => ['cart', 'tone-teal'],
+        'service_charge' => ['coins', 'tone-amber'], 'comparison' => ['trend-up', 'tone-blue'],
+    ];
+}
+
 /** The sections chosen, cleaned — an unknown key is dropped, not guessed at. */
 function hospitality_pack_normalise(array $wanted): array
 {
@@ -236,7 +247,7 @@ function hospitality_pack_costed_note(array $rows): string
     }
     if ($costed <= 0.004) {
         return ' NO LINE in this period has been costed yet — the sales are real, the cost and margin columns'
-            . ' are empty because no recipe has been matched to them. Run costing on the Sales Upload tab.';
+            . ' are empty because no recipe has been matched to them. Press Work out cost on the Hospitality dashboard.';
     }
 
     return ' Only ' . $share . '% of these sales carry a recipe cost, so the cost and margin columns describe'

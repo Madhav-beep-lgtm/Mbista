@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Hospitality Accounting engine â€” recipe costing and ESTIMATED gross profit.
+ * Hospitality Accounting engine — recipe costing and ESTIMATED gross profit.
  *
  * REFERENCE-ONLY by architecture: this file contains every hospitality
  * calculation and deliberately never calls (or includes anything that calls)
@@ -12,8 +12,8 @@ declare(strict_types=1);
  * hospitality_* reference tables. Every figure it produces is an estimate for
  * management and is labelled as such in the UI and exports.
  *
- * The module's one POSTING path â€” the daily sales Excel upload that creates
- * real sales vouchers â€” deliberately lives OUTSIDE this file, in
+ * The module's one POSTING path — the daily sales Excel upload that creates
+ * real sales vouchers — deliberately lives OUTSIDE this file, in
  * hospitality_sales_posting.php, so this costing engine stays pure.
  *
  * Tenant model: all data is scoped to the client's BOOKS company id, and the
@@ -44,7 +44,7 @@ function hospitality_client_profile_for_company(int $companyId): ?array
 /**
  * Is Hospitality Accounting active for this books company? False for every
  * non-client company (including the firm's own workspaces) and for clients
- * whose flag is off â€” routes, menus and queries all key off this.
+ * whose flag is off — routes, menus and queries all key off this.
  */
 function hospitality_legacy_enabled_for_company(int $companyId): bool
 {
@@ -77,6 +77,21 @@ function require_hospitality(): void
     require_permission('hospitality', 'view');
 }
 
+/** The screens of this module: the side menu and the tabs are the same list. */
+function hospitality_screens(): array
+{
+    return [
+        'dashboard' => ['Dashboard', 'dashboard'],
+        'sales-upload' => ['Sales Upload', 'upload'],
+        'sheet-editor' => ['Sheet Editor', 'edit'],
+        'menu-items' => ['Menu Items', 'receipt-voucher'],
+        'recipes' => ['Recipes', 'journal'],
+        'ingredients' => ['Ingredients', 'box'],
+        'reports' => ['Reports', 'reports'],
+        'settings' => ['Settings', 'sliders'],
+    ];
+}
+
 /** Tenant-specific settings row (auto-created with safe defaults). */
 function hospitality_settings(int $companyId): array
 {
@@ -100,7 +115,7 @@ function hospitality_settings(int $companyId): array
  *   base   = purchase cost / conversion factor
  *   +wastage: cost / (1 - wastage%)   (usable share is smaller)
  *   +yield:   cost / yield%           (only the yield share is usable)
- * Returns ['ok', 'unit_cost', 'error'] â€” never divides by zero.
+ * Returns ['ok', 'unit_cost', 'error'] — never divides by zero.
  */
 function hospitality_ingredient_unit_cost(array $ingredient, ?float $purchaseCost = null): array
 {
@@ -134,7 +149,7 @@ function hospitality_ingredient_unit_cost(array $ingredient, ?float $purchaseCos
  * The purchase-unit reference cost in force on a date: the latest history row
  * effective on/before the date; if the earliest recorded cost is dated AFTER
  * the requested date, that earliest known cost is used (never the possibly
- * newer master value â€” sale-date snapshots must not drift when later cost
+ * newer master value — sale-date snapshots must not drift when later cost
  * changes are recorded). Master cost is the last resort with no history.
  */
 function hospitality_ingredient_cost_on(array $ingredient, string $date, ?string $costSource = null): float
@@ -275,7 +290,7 @@ function hospitality_recipe_cost(int $recipeId, string $onDate = '', ?array $set
     }
     $perPortion = $portions > 0 ? $batchCost / $portions : 0.0;
 
-    // Setting-based overlays â€” shown separately, applied only when enabled.
+    // Setting-based overlays — shown separately, applied only when enabled.
     $overlay = ['kitchen_wastage' => 0.0, 'packaging' => 0.0, 'other_variable' => 0.0];
     if ((int) ($settings['include_kitchen_wastage'] ?? 0) === 1 && (float) $settings['kitchen_wastage_pct'] > 0 && (float) $settings['kitchen_wastage_pct'] < 100) {
         $overlay['kitchen_wastage'] = $perPortion / (1 - (float) $settings['kitchen_wastage_pct'] / 100) - $perPortion;
@@ -348,7 +363,7 @@ function hospitality_resolve_mapping(int $companyId, ?int $salesItemId, string $
 }
 
 // ---------------------------------------------------------------------------
-// Sales reading (READ ONLY â€” the source records are never modified)
+// Sales reading (READ ONLY — the source records are never modified)
 // ---------------------------------------------------------------------------
 
 /**
@@ -434,10 +449,10 @@ function hospitality_generate_costing(int $companyId, int $fiscalYearId, string 
         return ['ok' => false, 'error' => 'This date is already costed. Use Recalculate (with a reason) to redo it.', 'run_id' => (int) $existing['id']];
     }
     if ($recalc && !$existing) {
-        return ['ok' => false, 'error' => 'Nothing to recalculate â€” this date has not been costed yet.'];
+        return ['ok' => false, 'error' => 'Nothing to recalculate — this date has not been costed yet.'];
     }
     if ($recalc && trim($reason) === '') {
-        return ['ok' => false, 'error' => 'A reason is required for recalculation â€” it is kept in the audit trail.'];
+        return ['ok' => false, 'error' => 'A reason is required for recalculation — it is kept in the audit trail.'];
     }
 
     $settings = hospitality_settings($companyId);
@@ -556,7 +571,7 @@ function hospitality_generate_costing(int $companyId, int $fiscalYearId, string 
                                 ],
                             ], JSON_UNESCAPED_UNICODE);
                             if ($netQty < 0) {
-                                $warning = 'Net quantity is negative (returns exceed sales) â€” reversal applied consistently.';
+                                $warning = 'Net quantity is negative (returns exceed sales) — reversal applied consistently.';
                             }
                         }
                     }
@@ -613,7 +628,7 @@ function hospitality_generate_costing(int $companyId, int $fiscalYearId, string 
     log_activity('hospitality_costing', $runId, $recalc ? 'recalculated' : 'generated',
         ($recalc ? 'Hospitality costing recalculated for ' : 'Hospitality costing generated for ') . $date
         . ' (' . $lineCount . ' sales lines, ' . $costedCount . ' costed)'
-        . ($recalc ? ' â€” reason: ' . trim($reason) : '') . '. Reference estimate only; no accounting entry posted.', $userId);
+        . ($recalc ? ' — reason: ' . trim($reason) : '') . '. Reference estimate only; no accounting entry posted.', $userId);
 
     return ['ok' => true, 'run_id' => $runId, 'lines' => $lineCount, 'costed' => $costedCount, 'status' => $runStatus];
 }
@@ -624,7 +639,7 @@ function hospitality_generate_costing(int $companyId, int $fiscalYearId, string 
 
 /**
  * Consolidated summary over stored costing lines for a period. Valid costed
- * sales are kept apart from uncosted ones â€” missing cost is NEVER treated as
+ * sales are kept apart from uncosted ones — missing cost is NEVER treated as
  * zero cost, and completeness shows how much of the sales the estimate covers.
  */
 function hospitality_summary(int $companyId, string $from, string $to): array
@@ -702,7 +717,7 @@ function hospitality_summary(int $companyId, string $from, string $to): array
 function hospitality_grouped(int $companyId, string $from, string $to, string $groupBy): array
 {
     $key = match ($groupBy) {
-        'menu_item' => 'CONCAT(menu_item_code, \' â€” \', menu_item_name)',
+        'menu_item' => 'CONCAT(menu_item_code, \' — \', menu_item_name)',
         'period_day' => 'sale_date',
         'period_week' => "DATE_FORMAT(sale_date, '%x-W%v')",
         'period_month' => "DATE_FORMAT(sale_date, '%Y-%m')",
@@ -814,20 +829,49 @@ function hospitality_upload_costing(int $companyId, int $fiscalYearId, int $uplo
         return ['ok' => false, 'error' => 'The upload has no rows.'];
     }
 
+    return hospitality_cost_sales_days($companyId, $fiscalYearId, array_column($salesRows, 'sale_date'), $userId,
+        $reason !== '' ? $reason : 'Re-costed from sales upload #' . $uploadId . ' (' . (string) ($upload['file_name'] ?? 'sheet') . ')',
+        $uploadId);
+}
+
+/**
+ * Work out the recipe cost of whole trading days.
+ *
+ * THE UNIT IS THE DAY, NOT THE SHEET. A run is one row per company per date, so
+ * costing sheet by sheet let a second upload for the same day (the evening
+ * shift, a forgotten bill) replace the first one's cost and quietly lose it.
+ * Every uploaded line of the day is read here, whichever sheet carried it.
+ *
+ * Reference figures only: nothing in the accounts is read or written.
+ */
+function hospitality_cost_sales_days(int $companyId, int $fiscalYearId, array $dates, int $userId, string $reason = '', int $uploadId = 0): array
+{
+    $fy = fiscal_year_by_id($fiscalYearId);
+    if (!$fy || (int) $fy['company_id'] !== $companyId) {
+        return ['ok' => false, 'error' => 'Fiscal year not found for this company.'];
+    }
     $settings = hospitality_settings($companyId);
     $byDate = [];
     $skippedDates = [];
-    foreach ($salesRows as $row) {
-        $date = (string) $row['sale_date'];
+    $dayStmt = db()->prepare('SELECT * FROM hospitality_sales_upload_lines
+        WHERE company_id = :cid AND sale_date = :d ORDER BY upload_id ASC, id ASC');
+    foreach (array_unique(array_map('strval', $dates)) as $date) {
         if ($date < (string) $fy['start_date'] || $date > (string) $fy['end_date']) {
             $skippedDates[$date] = true;
             continue;
         }
-        $byDate[$date][] = $row;
+        $dayStmt->execute(['cid' => $companyId, 'd' => $date]);
+        $dayRows = $dayStmt->fetchAll();
+        if ($dayRows !== []) {
+            $byDate[$date] = $dayRows;
+        }
     }
     if ($byDate === []) {
-        return ['ok' => false, 'error' => 'Every sale date falls outside the selected fiscal year (' . $fy['start_date'] . ' to ' . $fy['end_date'] . ').'];
+        return ['ok' => false, 'error' => $skippedDates !== []
+            ? 'Every sale date falls outside the selected fiscal year (' . $fy['start_date'] . ' to ' . $fy['end_date'] . ').'
+            : 'There are no uploaded sales in this period.'];
     }
+    ksort($byDate);
 
     $pdo = db();
     $pdo->beginTransaction();
@@ -848,7 +892,9 @@ function hospitality_upload_costing(int $companyId, int $fiscalYearId, int $uplo
         $costedCount = 0;
         $lineCount = 0;
         $matchCache = [];
+        $recipeCache = [];
         foreach ($byDate as $date => $dateRows) {
+            $dayUploadId = $uploadId > 0 ? $uploadId : (int) $dateRows[count($dateRows) - 1]['upload_id'];
             $existing = hospitality_run_for_date($companyId, $date);
             if ($existing) {
                 $oldTotals = hospitality_run_totals((int) $existing['id']);
@@ -857,17 +903,17 @@ function hospitality_upload_costing(int $companyId, int $fiscalYearId, int $uplo
                     ->execute([
                         'cid' => $companyId, 'run' => (int) $existing['id'], 'd' => $date,
                         'old' => json_encode($oldTotals, JSON_UNESCAPED_UNICODE),
-                        'reason' => $reason !== '' ? $reason : 'Re-costed from sales upload #' . $uploadId . ' (' . (string) ($upload['file_name'] ?? 'sheet') . ')',
+                        'reason' => $reason !== '' ? $reason : 'Worked out again',
                         'by' => $userId,
                     ]);
                 $pdo->prepare('DELETE FROM hospitality_costing_lines WHERE run_id = :run')->execute(['run' => (int) $existing['id']]);
                 $pdo->prepare("UPDATE hospitality_costing_runs SET source = 'upload', upload_id = :up, fiscal_year_id = :fy, recalculated_at = NOW() WHERE id = :id")
-                    ->execute(['up' => $uploadId, 'fy' => $fiscalYearId, 'id' => (int) $existing['id']]);
+                    ->execute(['up' => $dayUploadId, 'fy' => $fiscalYearId, 'id' => (int) $existing['id']]);
                 $runId = (int) $existing['id'];
             } else {
                 $pdo->prepare("INSERT INTO hospitality_costing_runs (company_id, fiscal_year_id, costing_date, source, upload_id, generated_by, generated_at)
                         VALUES (:cid, :fy, :d, 'upload', :up, :by, NOW())")
-                    ->execute(['cid' => $companyId, 'fy' => $fiscalYearId, 'd' => $date, 'up' => $uploadId, 'by' => $userId]);
+                    ->execute(['cid' => $companyId, 'fy' => $fiscalYearId, 'd' => $date, 'up' => $dayUploadId, 'by' => $userId]);
                 $runId = (int) $pdo->lastInsertId();
             }
             $runIds[$date] = $runId;
@@ -903,14 +949,22 @@ function hospitality_upload_costing(int $companyId, int $fiscalYearId, int $uplo
                 $snapshot = null;
 
                 if ($menuItem === null) {
-                    $warning = 'No item matches "' . $row['item_name'] . '" — add it under Menu Items (same name), then Run costing again.';
+                    $warning = 'No item matches "' . $row['item_name'] . '" — add it under Menu Items (same name), then work out the cost again.';
                 } else {
-                    $recipe = hospitality_active_recipe((int) $menuItem['id'], (string) $date);
+                    // One dish sells on many lines of the same day; its recipe
+                    // and cost on that day are the same for all of them.
+                    $recipeKey = (int) $menuItem['id'] . '|' . $date;
+                    if (!array_key_exists($recipeKey, $recipeCache)) {
+                        $dayRecipe = hospitality_active_recipe((int) $menuItem['id'], (string) $date);
+                        $recipeCache[$recipeKey] = [$dayRecipe, $dayRecipe === null
+                            ? null
+                            : hospitality_recipe_cost((int) $dayRecipe['id'], (string) $date, $settings)];
+                    }
+                    [$recipe, $recipeCost] = $recipeCache[$recipeKey];
                     if ($recipe === null) {
                         $status = 'missing_recipe';
                         $warning = 'No active recipe covers the sale date.';
                     } else {
-                        $recipeCost = hospitality_recipe_cost((int) $recipe['id'], (string) $date, $settings);
                         if (!$recipeCost['ok']) {
                             $status = 'missing_cost';
                             $warning = implode(' | ', array_slice($recipeCost['errors'], 0, 3));
@@ -924,7 +978,7 @@ function hospitality_upload_costing(int $companyId, int $fiscalYearId, int $uplo
                             $gpPct = $netSales != 0.0 ? round($gp / $netSales * 100, 2) : null;
                             $snapshot = json_encode([
                                 'source' => 'upload',
-                                'upload_id' => $uploadId,
+                                'upload_id' => (int) $row['upload_id'],
                                 'recipe' => ['id' => (int) $recipe['id'], 'version' => (int) $recipe['version'], 'name' => (string) $recipe['name']],
                                 'lines' => $recipeCost['lines'],
                                 'cost_per_portion' => $recipeCost['cost_per_portion'],
@@ -959,9 +1013,132 @@ function hospitality_upload_costing(int $companyId, int $fiscalYearId, int $uplo
         $pdo->rollBack();
         throw $exception;
     }
-    log_activity('hospitality_upload', $uploadId, 'costed', 'Upload costed: ' . count($runIds) . ' day(s), ' . $costedCount . '/' . $lineCount . ' lines costed.', $userId);
+    log_activity($uploadId > 0 ? 'hospitality_upload' : 'hospitality_costing', $uploadId > 0 ? $uploadId : $companyId, 'costed', 'Sales costed: ' . count($runIds) . ' day(s), ' . $costedCount . '/' . $lineCount . ' lines costed.', $userId);
     return ['ok' => true, 'runs' => $runIds, 'lines' => $lineCount, 'costed' => $costedCount,
         'skipped_dates' => array_keys($skippedDates)];
+}
+
+/**
+ * Which trading days have uploaded sales whose cost is missing or out of step.
+ *
+ * A day is waiting when it has no run, or when its run no longer covers the
+ * same number of lines and the same sales as the sheets do. `gone` are runs
+ * whose sales have since been deleted.
+ *
+ * @return array{days:int, waiting:string[], gone:int[], from:?string, to:?string}
+ */
+function hospitality_costing_state(int $companyId, string $from, string $to): array
+{
+    $state = ['days' => 0, 'waiting' => [], 'gone' => [], 'from' => null, 'to' => null];
+    if (!table_exists('hospitality_sales_upload_lines')) {
+        return $state;
+    }
+    $salesStmt = db()->prepare('SELECT sale_date, COUNT(*) AS n, MAX(id) AS last_row
+        FROM hospitality_sales_upload_lines WHERE company_id = :cid AND sale_date BETWEEN :f AND :t GROUP BY sale_date ORDER BY sale_date');
+    $salesStmt->execute(['cid' => $companyId, 'f' => $from, 't' => $to]);
+    $sales = [];
+    foreach ($salesStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $sales[(string) $row['sale_date']] = $row;
+    }
+    $runStmt = db()->prepare("SELECT r.id, r.costing_date, r.source, COUNT(l.id) AS n, MAX(l.sales_row_id) AS last_row
+        FROM hospitality_costing_runs r LEFT JOIN hospitality_costing_lines l ON l.run_id = r.id
+        WHERE r.company_id = :cid AND r.costing_date BETWEEN :f AND :t GROUP BY r.id");
+    $runStmt->execute(['cid' => $companyId, 'f' => $from, 't' => $to]);
+    $runs = [];
+    foreach ($runStmt->fetchAll(PDO::FETCH_ASSOC) as $run) {
+        $date = (string) $run['costing_date'];
+        $runs[$date] = $run;
+        if (!isset($sales[$date]) && (string) $run['source'] === 'upload') {
+            $state['gone'][] = (int) $run['id'];
+        }
+    }
+    foreach ($sales as $date => $row) {
+        $run = $runs[$date] ?? null;
+        if ($run === null || (int) $run['n'] !== (int) $row['n'] || (int) $run['last_row'] !== (int) $row['last_row']) {
+            $state['waiting'][] = $date;
+        }
+    }
+    $state['days'] = count($sales);
+    if ($sales !== []) {
+        $state['from'] = (string) array_key_first($sales);
+        $state['to'] = (string) array_key_last($sales);
+    }
+
+    return $state;
+}
+
+/**
+ * Bring the cost of a period in line with its sales: days still waiting (or
+ * every day, after a recipe or price change), and runs left behind by deleted
+ * sales removed. What each run said before is kept in the history either way.
+ */
+function hospitality_costing_refresh(int $companyId, int $fiscalYearId, string $from, string $to, int $userId, bool $everyDay = false, string $reason = ''): array
+{
+    $state = hospitality_costing_state($companyId, $from, $to);
+    foreach ($state['gone'] as $goneRunId) {
+        hospitality_run_delete($companyId, $goneRunId, $userId, 'its sales were deleted');
+    }
+    $dates = $state['waiting'];
+    if ($everyDay) {
+        $all = db()->prepare('SELECT DISTINCT sale_date FROM hospitality_sales_upload_lines WHERE company_id = :cid AND sale_date BETWEEN :f AND :t');
+        $all->execute(['cid' => $companyId, 'f' => $from, 't' => $to]);
+        $dates = $all->fetchAll(PDO::FETCH_COLUMN);
+    }
+    $total = ['ok' => true, 'runs' => [], 'lines' => 0, 'costed' => 0, 'skipped_dates' => [], 'removed' => count($state['gone']), 'left' => 0];
+    // A year of history is thousands of lines. It goes in fortnights, each kept
+    // as it finishes, and stops before the web server would cut the page off.
+    $started = microtime(true);
+    foreach (array_chunk($dates, 14) as $index => $fortnight) {
+        if ($index > 0 && microtime(true) - $started > 20) {
+            $total['left'] = count($dates) - $index * 14;
+            break;
+        }
+        $part = hospitality_cost_sales_days($companyId, $fiscalYearId, $fortnight, $userId, $reason);
+        if (!$part['ok']) {
+            return $part;
+        }
+        $total['runs'] += $part['runs'];
+        $total['lines'] += $part['lines'];
+        $total['costed'] += $part['costed'];
+        $total['skipped_dates'] = array_merge($total['skipped_dates'], $part['skipped_dates']);
+    }
+
+    return $total;
+}
+
+/** The sales themselves, straight from the uploaded sheets, costed or not. */
+function hospitality_sales_totals(int $companyId, string $from, string $to): array
+{
+    $totals = ['lines' => 0, 'days' => 0, 'qty' => 0.0, 'net_sales' => 0.0, 'vat' => 0.0, 'last_day' => null];
+    if (!table_exists('hospitality_sales_upload_lines')) {
+        return $totals;
+    }
+    $stmt = db()->prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT sale_date) AS days, COALESCE(SUM(qty), 0) AS qty,
+            COALESCE(SUM(taxable_amount), 0) AS net, COALESCE(SUM(vat_amount), 0) AS vat, MAX(sale_date) AS last_day
+        FROM hospitality_sales_upload_lines WHERE company_id = :cid AND sale_date BETWEEN :f AND :t');
+    $stmt->execute(['cid' => $companyId, 'f' => $from, 't' => $to]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+
+    return ['lines' => (int) ($row['n'] ?? 0), 'days' => (int) ($row['days'] ?? 0), 'qty' => round((float) ($row['qty'] ?? 0), 3),
+        'net_sales' => round((float) ($row['net'] ?? 0), 2), 'vat' => round((float) ($row['vat'] ?? 0), 2),
+        'last_day' => $row['last_day'] ?? null];
+}
+
+/**
+ * Sales that could not be costed, one row per dish and reason, biggest first.
+ * The same dish missing its recipe on forty days is one thing to fix, not forty.
+ */
+function hospitality_cost_problems(int $companyId, string $from, string $to): array
+{
+    $stmt = db()->prepare("SELECT status, COALESCE(menu_item_name, description) AS name, MAX(menu_item_id) AS menu_item_id,
+            MAX(recipe_id) AS recipe_id, MAX(category) AS category, COUNT(*) AS lines_count, COUNT(DISTINCT sale_date) AS days,
+            SUM(net_qty) AS qty, SUM(net_sales) AS net_sales, MAX(warning) AS warning
+        FROM hospitality_costing_lines
+        WHERE company_id = :cid AND sale_date BETWEEN :f AND :t AND status NOT IN ('costed', 'ignored')
+        GROUP BY status, COALESCE(menu_item_name, description) ORDER BY net_sales DESC, name ASC LIMIT 200");
+    $stmt->execute(['cid' => $companyId, 'f' => $from, 't' => $to]);
+
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
 /** Costing state of each upload: runs generated, lines costed, totals. */

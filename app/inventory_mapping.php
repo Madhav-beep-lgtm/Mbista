@@ -90,8 +90,10 @@ function inventory_mapping_plan(): array
         'write_down_reversal'  => ['Indirect Income', 'indirect_income'],
         'cogs'                 => ['Direct Expenses', 'direct_expense'],
         'purchases'            => ['Purchase Accounts', 'purchases'],
-        'purchase_returns'     => ['Purchase Accounts', 'purchases'],
-        'inventory_change'     => ['Purchase Accounts', 'purchases'],
+        // Income side, because that is the kind of ledger both purposes insist
+        // on: under Purchase Accounts they were opened and then refused.
+        'purchase_returns'     => ['Direct Income', 'direct_income'],
+        'inventory_change'     => ['Direct Income', 'direct_income'],
         'inventory_loss'       => ['Indirect Expenses', 'indirect_expense'],
         'write_down_expense'   => ['Indirect Expenses', 'indirect_expense'],
         'overhead_absorbed'    => ['Direct Expenses', 'direct_expense'],
@@ -336,7 +338,7 @@ function inventory_mapping_autocreate(int $companyId, int $userId = 0): array
             $code = 'INV-' . strtoupper(str_replace('_', '-', $purpose));
             $byCode = db()->prepare('SELECT id FROM ledgers WHERE company_id = :cid AND :code IN (code, legacy_code) LIMIT 1');
             $byCode->execute(['cid' => $companyId, 'code' => $code]);
-            $ledgerId = (int) ($byCode->fetchColumn() ?: 0);
+            $ledgerId = $byCodeId = (int) ($byCode->fetchColumn() ?: 0);
 
             if ($ledgerId <= 0) {
                 $byName = db()->prepare("SELECT id FROM ledgers WHERE company_id = :cid AND group_id = :gid
@@ -347,6 +349,21 @@ function inventory_mapping_autocreate(int $companyId, int $userId = 0): array
             if ($ledgerId <= 0) {
                 $ledgerId = coa_create_system_ledger($companyId, $groupId, $code, $label, jw_ledger_type_for_master($masterKey));
                 $result['created'][] = $label;
+            }
+
+            // A ledger opened by an earlier version of this list, under a heading
+            // its own purpose refuses. Moved only if nothing was ever posted to it.
+            $wantedType = jw_ledger_type_for_master($masterKey);
+            if ($byCodeId > 0) {
+                $unused = db()->prepare('SELECT 1 FROM ledgers l WHERE l.id = :id AND l.company_id = :cid AND l.type <> :type
+                    AND COALESCE(l.opening_balance, 0) = 0
+                    AND NOT EXISTS (SELECT 1 FROM voucher_entries ve WHERE ve.ledger_id = l.id)');
+                $unused->execute(['id' => $byCodeId, 'cid' => $companyId, 'type' => $wantedType]);
+                if ($unused->fetchColumn()) {
+                    db()->prepare('UPDATE ledgers SET group_id = :gid, type = :type, code = :code WHERE id = :id AND company_id = :cid')
+                        ->execute(['gid' => $groupId, 'type' => $wantedType, 'id' => $byCodeId, 'cid' => $companyId,
+                            'code' => coa_next_ledger_code($companyId, $groupId, null, $wantedType)]);
+                }
             }
 
             inventory_mapping_save($companyId, $purpose, $ledgerId, $userId);
