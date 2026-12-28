@@ -494,3 +494,16 @@
   .auth3-submit { border-color: var(--a, var(--pill-primary)); background: var(--a, var(--pill-primary)); }
   .auth3-submit:hover { border-color: var(--a-hover, var(--pill-primary-hover)); background: var(--a-hover, var(--pill-primary-hover)); }
 }
+@media screen {
+  /* Admin > Website Content: firm details in two clear groups. */
+  .wc-firm .wc-group-title { margin: 18px 0 10px; padding-top: 14px; border-top: 1px solid var(--color-border); color: var(--color-text-muted); font-size: 11.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+  .wc-firm form > .wc-group-title:first-of-type { margin-top: 8px; }
+  .wc-firm .wc-group-hint { margin: -4px 0 10px; }
+  .wc-grid { display: grid; gap: 14px 16px; align-items: start; }
+  .wc-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wc-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .wc-grid textarea { min-height: 76px; resize: vertical; }
+  .wc-form-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--color-border); }
+}
+@media screen and (max-width: 1000px) { .wc-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media screen and (max-width: 640px) { .wc-grid-2, .wc-grid-3 { grid-template-columns: 1fr; } }
