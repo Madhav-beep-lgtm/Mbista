@@ -688,3 +688,11 @@
   }
 }
 @media print { .chat-side, .chat-composer, .chat-back { display: none !important; } .chat-app { display: block; height: auto; border: 0; box-shadow: none; } .chat-body { overflow: visible; background: none; } }
+
+/* ---- Delete company (Company Management) ---- */
+@media screen {
+  .company-delete-card { border-color: #fda29b; }
+  .company-delete-reasons { margin: 10px 0 14px; padding-left: 20px; display: grid; gap: 4px; }
+  .company-delete-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; margin-top: 14px; }
+  .company-delete-form label { display: grid; gap: 6px; flex: 0 1 340px; }
+}

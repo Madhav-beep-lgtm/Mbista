@@ -9582,3 +9582,256 @@ function client_profile_delete_or_suspend(int $clientId, int $actorId): string
     log_activity('client_profile', $clientId, 'deleted', 'Client permanently deleted.', $actorId);
     return 'Client deleted.';
 }
+
+/*
+ * Permanent company delete, allowed ONLY for a company that holds no business
+ * data (no vouchers, clients, staff, stock, payroll, documents...). A company
+ * with any real data can only be switched off. Rows a brand-new company gets
+ * automatically (settings, fiscal year, starter ledgers...) go with it, after
+ * a JSON safety copy has been written outside the web folder.
+ */
+function company_delete_setup_tables(): array
+{
+    return ['settings', 'fiscal_years', 'ledger_groups', 'ledgers', 'asset_class_measurement_models',
+        'company_accounting_preferences', 'company_ledger_mappings', 'inventory_ledger_mappings',
+        'compliance_types', 'leave_types', 'company_bank_accounts'];
+}
+
+/** History tables are kept as they are: the audit trail must survive. */
+function company_delete_kept_tables(): array
+{
+    return ['activity_logs', 'audit_change_history', 'security_events'];
+}
+
+/** Every [table, column] that can point at a company. */
+function company_delete_links(): array
+{
+    $links = [];
+    $fk = db()->query("SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = 'companies' AND REFERENCED_COLUMN_NAME = 'id'")->fetchAll(PDO::FETCH_NUM);
+    $named = db()->query("SELECT c.TABLE_NAME, c.COLUMN_NAME FROM information_schema.COLUMNS c JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME AND t.TABLE_TYPE = 'BASE TABLE' WHERE c.TABLE_SCHEMA = DATABASE() AND (c.COLUMN_NAME = 'company_id' OR c.COLUMN_NAME LIKE '%\\_company\\_id')")->fetchAll(PDO::FETCH_NUM);
+    foreach (array_merge($fk, $named) as [$table, $column]) {
+        $table = (string) $table;
+        $column = (string) $column;
+        if (!preg_match('/^[A-Za-z0-9_]+$/', $table . $column) || ($table === 'companies' && $column === 'id')) {
+            continue;
+        }
+        $links[$table . '.' . $column] = [$table, $column];
+    }
+    ksort($links);
+    return array_values($links);
+}
+
+/** True when an owner login is anything more than the sign-in of this one company. */
+function company_delete_login_used_elsewhere(int $userId, int $companyId, array $profileIds): bool
+{
+    $stmt = db()->prepare('SELECT role, company_id FROM users WHERE id = ?');
+    $stmt->execute([$userId]);
+    $user = $stmt->fetch();
+    if (!$user || $user['role'] !== 'customer' || (int) $user['company_id'] !== $companyId) {
+        return true;
+    }
+    $profiles = db()->prepare('SELECT id FROM client_profiles WHERE user_id = ?');
+    $profiles->execute([$userId]);
+    if (array_diff(array_map('intval', $profiles->fetchAll(PDO::FETCH_COLUMN)), $profileIds) !== []) {
+        return true;
+    }
+    // Rows that would be deleted with the login, or would refuse to let it go.
+    $links = db()->query("SELECT k.TABLE_NAME, k.COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME = 'users' AND r.DELETE_RULE <> 'SET NULL'")->fetchAll(PDO::FETCH_NUM);
+    foreach ($links as [$table, $column]) {
+        if (in_array($table, ['client_profiles', 'password_resets', 'user_remember_tokens'], true)
+            || !preg_match('/^[A-Za-z0-9_]+$/', $table . $column)) {
+            continue;
+        }
+        $rows = db()->prepare('SELECT COUNT(*) FROM `' . $table . '` WHERE `' . $column . '` = ?');
+        $rows->execute([$userId]);
+        if ((int) $rows->fetchColumn() > 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * What stops this company from being deleted.
+ * @return array{company: ?array, blockers: list<string>, profiles: list<int>, users: list<int>}
+ */
+function company_delete_check(int $companyId): array
+{
+    $result = ['company' => null, 'blockers' => [], 'profiles' => [], 'users' => []];
+    $stmt = db()->prepare('SELECT * FROM companies WHERE id = ?');
+    $stmt->execute([$companyId]);
+    $company = $stmt->fetch();
+    if (!$company) {
+        $result['blockers'][] = 'Company not found.';
+        return $result;
+    }
+    $result['company'] = $company;
+
+    $me = current_user();
+    if ((int) ($me['company_id'] ?? 0) === $companyId || (int) ($_SESSION['company_id'] ?? 0) === $companyId || (int) ($_SESSION['selected_company_id'] ?? 0) === $companyId) {
+        $result['blockers'][] = 'You are signed in to this company. Switch to another company first.';
+    }
+
+    // Sign-ins: only the company's own owner login(s) may go with it, and only
+    // when that login is used for nothing else. Deleting a user cascades to
+    // their client records, messages and staff files in EVERY company.
+    if (column_exists('client_profiles', 'linked_books_company_id')) {
+        $linked = db()->prepare('SELECT COUNT(*) FROM client_profiles WHERE linked_books_company_id = ?');
+        $linked->execute([$companyId]);
+        if ((int) $linked->fetchColumn() > 0) {
+            $result['blockers'][] = 'A client is linked to these books.';
+        }
+    }
+    $ownerProfiles = db()->prepare('SELECT id, user_id, company_id, organization_name FROM client_profiles WHERE books_company_id = ?');
+    $ownerProfiles->execute([$companyId]);
+    foreach ($ownerProfiles->fetchAll() as $profile) {
+        if (!empty($profile['company_id'])) {
+            $result['blockers'][] = 'These are the books of the client "' . $profile['organization_name'] . '". Delete that client first.';
+            continue;
+        }
+        if (client_profile_linked_record_count((int) $profile['id']) > 0) {
+            $result['blockers'][] = 'Its client record has linked work, messages, documents or tickets.';
+            continue;
+        }
+        $result['profiles'][] = (int) $profile['id'];
+        $result['users'][] = (int) $profile['user_id'];
+    }
+    $result['users'] = array_values(array_unique($result['users']));
+    foreach ($result['users'] as $userId) {
+        if (company_delete_login_used_elsewhere($userId, $companyId, $result['profiles'])) {
+            $result['blockers'][] = 'Its owner login is also used for something else.';
+        }
+    }
+    $users = db()->prepare('SELECT id FROM users WHERE company_id = ?');
+    $users->execute([$companyId]);
+    $others = array_diff(array_map('intval', $users->fetchAll(PDO::FETCH_COLUMN)), $result['users']);
+    if ($others !== []) {
+        $result['blockers'][] = count($others) . ' other login(s) belong to it.';
+    }
+
+    // Business data anywhere else.
+    $setup = company_delete_setup_tables();
+    $kept = company_delete_kept_tables();
+    $found = [];
+    foreach (company_delete_links() as [$table, $column]) {
+        if (in_array($table, $kept, true) || $table === 'users' && $column === 'company_id') {
+            continue;
+        }
+        if ($table === 'client_profiles' && in_array($column, ['books_company_id', 'linked_books_company_id'], true)) {
+            continue;
+        }
+        if ($column === 'company_id' && in_array($table, $setup, true)) {
+            continue;
+        }
+        $count = db()->prepare('SELECT COUNT(*) FROM `' . $table . '` WHERE `' . $column . '` = ?');
+        $count->execute([$companyId]);
+        $n = (int) $count->fetchColumn();
+        if ($n > 0) {
+            $found[] = ($table === 'companies' ? 'companies grouped under it' : str_replace('_', ' ', $table)) . ' (' . $n . ')';
+        }
+    }
+    if ($found !== []) {
+        $result['blockers'][] = 'It has records: ' . implode(', ', $found) . '.';
+    }
+    if (column_exists('ledgers', 'opening_balance')) {
+        $opening = db()->prepare('SELECT COUNT(*) FROM ledgers WHERE company_id = ? AND opening_balance <> 0');
+        $opening->execute([$companyId]);
+        $n = (int) $opening->fetchColumn();
+        if ($n > 0) {
+            $result['blockers'][] = $n . ' ledger(s) have opening balances.';
+        }
+    }
+    return $result;
+}
+
+/** Folder for safety copies, outside the web folder (next to the database backups). */
+function company_delete_backup_dir(): string
+{
+    $status = backup_status_read();
+    $dir = dirname((string) $status['path']);
+    if (!is_dir($dir)) {
+        $dir = dirname(__DIR__) . '/storage/backups';
+    }
+    return $dir . '/deleted-companies';
+}
+
+/**
+ * Delete an empty company for good. The typed code must match. Returns the
+ * message to show; throws RuntimeException when nothing was deleted.
+ */
+function company_delete_permanently(int $companyId, string $typedCode, int $actorId): string
+{
+    if (!user_is_super_admin()) {
+        throw new RuntimeException('Super admin required.');
+    }
+    $file = '';
+    db()->beginTransaction();
+    try {
+        // Lock the company first: nobody can add records to it while it is
+        // being checked, copied and deleted.
+        db()->prepare('SELECT id FROM companies WHERE id = ? FOR UPDATE')->execute([$companyId]);
+        $check = company_delete_check($companyId);
+        $company = $check['company'];
+        if (!$company) {
+            throw new RuntimeException('Company not found.');
+        }
+        if (strcasecmp(trim($typedCode), trim((string) $company['code'])) !== 0) {
+            throw new RuntimeException('The company code you typed does not match. Nothing was deleted.');
+        }
+        if ($check['blockers'] !== []) {
+            throw new RuntimeException('This company cannot be deleted. Nothing was deleted.');
+        }
+
+        // Safety copy of every row that will go. No copy, no delete.
+        $copy = ['deleted_at' => date('c'), 'deleted_by' => $actorId, 'company' => $company, 'tables' => []];
+        $setup = array_values(array_filter(company_delete_setup_tables(), static fn (string $t): bool => table_exists($t) && column_exists($t, 'company_id')));
+        foreach ($setup as $table) {
+            $rows = db()->prepare('SELECT * FROM `' . $table . '` WHERE company_id = ?');
+            $rows->execute([$companyId]);
+            $copy['tables'][$table] = $rows->fetchAll(PDO::FETCH_ASSOC);
+        }
+        foreach (['client_profiles' => $check['profiles'], 'users' => $check['users']] as $table => $ids) {
+            foreach ($ids as $id) {
+                $row = db()->prepare('SELECT * FROM `' . $table . '` WHERE id = ?');
+                $row->execute([$id]);
+                $copy['tables'][$table][] = $row->fetch(PDO::FETCH_ASSOC);
+            }
+        }
+        $json = json_encode($copy, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        $dir = company_delete_backup_dir();
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0700, true);
+        }
+        $file = $dir . '/' . preg_replace('/[^A-Za-z0-9_-]/', '_', (string) $company['code']) . '-' . $companyId . '-' . date('Y-m-d-His') . '.json';
+        if ($json === false || @file_put_contents($file, $json) !== strlen($json)) {
+            throw new RuntimeException('Could not save a safety copy, so nothing was deleted.');
+        }
+        @chmod($file, 0600);
+
+        foreach ($check['profiles'] as $profileId) {
+            db()->prepare('DELETE FROM client_profiles WHERE id = ?')->execute([$profileId]);
+        }
+        foreach ($check['users'] as $userId) {
+            db()->prepare('DELETE FROM users WHERE id = ? AND company_id = ?')->execute([$userId, $companyId]);
+        }
+        foreach (array_reverse($setup) as $table) {
+            db()->prepare('DELETE FROM `' . $table . '` WHERE company_id = ?')->execute([$companyId]);
+        }
+        db()->prepare('DELETE FROM companies WHERE id = ?')->execute([$companyId]);
+        db()->commit();
+    } catch (Throwable $e) {
+        if (db()->inTransaction()) {
+            db()->rollBack();
+        }
+        if ($file !== '' && is_file($file)) {
+            @unlink($file);
+        }
+        if ($e instanceof RuntimeException && !$e instanceof PDOException) {
+            throw $e;
+        }
+        error_log('company_delete ' . $companyId . ': ' . $e->getMessage());
+        throw new RuntimeException('The company could not be deleted, so nothing was changed.');
+    }
+    log_activity('company', $companyId, 'deleted', 'Company ' . $company['name'] . ' (' . $company['code'] . ') permanently deleted. Safety copy: ' . basename($file), $actorId);
+    return 'Company "' . $company['name'] . '" was deleted. A safety copy was saved.';
+}
