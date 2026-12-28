@@ -400,3 +400,97 @@
 @media screen and (max-width: 560px) {
   .accounting-dashboard-page .mbw-kpi-grid { grid-template-columns: 1fr; }
 }
+
+/* ======================================================================
+   Pill buttons (2026-12-28): flat, fully rounded, solid colour.
+   Main action = brand colour; second option = white with a thin border;
+   Accept = green; Delete = red; Decline = white with red text.
+   Comes last so it replaces the raised buttons above.
+   ====================================================================== */
+@media screen {
+  :root {
+    --pill-primary: var(--color-primary); --pill-primary-hover: var(--color-primary-hover);
+    --pill-border: #d6d3cf; --pill-disabled-bg: #ebe9e6; --pill-disabled-text: #9a9893;
+  }
+  .button, .btn, button.button, input[type="submit"], input[type="button"],
+  .admin-content button:not([class]), .admin-content button[class=""],
+  .button.secondary, .button.soft, .btn-secondary, .button.ghost, .ghost, .reference-link, .mbw-view-all,
+  .button.danger, .btn-danger, .button.danger-outline, .btn-danger-outline, .button.success, .btn-success,
+  .nav-button, .auth3-submit, .chart-accounts-page .coa-action, .reports-center-page .rc2-export-btn,
+  .reports-center-page :is(.rc2-apply, .rc2-reset, .rc2-collapse) {
+    border-radius: 999px; box-shadow: none; transform: none; text-shadow: none;
+    font-weight: 700; letter-spacing: .005em;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease;
+  }
+  .button, .btn, button.button, input[type="submit"], input[type="button"],
+  .admin-content button:not([class]), .admin-content button[class=""], .auth3-submit {
+    padding-inline: 18px; border: 1px solid var(--pill-primary); background: var(--pill-primary); color: #fff;
+  }
+  .button:hover, .btn:hover, button.button:hover, input[type="submit"]:hover, input[type="button"]:hover,
+  .admin-content button:not([class]):hover, .auth3-submit:hover {
+    border-color: var(--pill-primary-hover); background: var(--pill-primary-hover); color: #fff; transform: none;
+    box-shadow: 0 4px 12px -6px color-mix(in srgb, var(--pill-primary) 70%, transparent);
+  }
+
+  /* Second option: white, thin border, dark text. */
+  .button.secondary, .button.soft, .btn-secondary, .button.ghost, .ghost, .reference-link, .mbw-view-all,
+  .nav-button, .chart-accounts-page .coa-action, .reports-center-page :is(.rc2-export-btn, .rc2-reset, .rc2-collapse) {
+    padding-inline: 16px; border: 1px solid var(--pill-border); background: #fff; color: var(--color-text);
+  }
+  .button.secondary:hover, .button.soft:hover, .btn-secondary:hover, .button.ghost:hover, .ghost:hover,
+  .reference-link:hover, .mbw-view-all:hover, .nav-button:hover, .chart-accounts-page .coa-action:hover,
+  .reports-center-page :is(.rc2-export-btn, .rc2-reset, .rc2-collapse):hover {
+    border-color: color-mix(in srgb, var(--pill-primary) 45%, var(--pill-border));
+    background: var(--color-primary-soft); color: var(--pill-primary); transform: none; box-shadow: none;
+  }
+
+  /* Accept, Delete, Decline. */
+  .button.success, .btn-success { border-color: var(--color-success); background: var(--color-success); color: #fff; }
+  .button.success:hover, .btn-success:hover { border-color: #055f39; background: #055f39; box-shadow: 0 4px 12px -6px rgba(6, 118, 71, .6); }
+  .button.danger, .btn-danger { border-color: var(--color-danger); background: var(--color-danger); color: #fff; }
+  .button.danger:hover, .btn-danger:hover { border-color: #912018; background: #912018; box-shadow: 0 4px 12px -6px rgba(180, 35, 24, .6); }
+  .button.danger-outline, .btn-danger-outline { border: 1px solid #f1c4bf; background: #fff; color: var(--color-danger); }
+  .button.danger-outline:hover, .btn-danger-outline:hover { border-color: var(--color-danger); background: var(--color-danger-soft); color: var(--color-danger); box-shadow: none; }
+
+  /* Unavailable: soft grey pill. */
+  .button:disabled, .button[aria-disabled="true"], .btn:disabled, input[type="submit"]:disabled,
+  .admin-content button:not([class]):disabled {
+    border-color: var(--pill-disabled-bg); background: var(--pill-disabled-bg); color: var(--pill-disabled-text);
+    opacity: 1; box-shadow: none; cursor: not-allowed;
+  }
+
+  /* Press and keyboard focus. */
+  .button:active, .btn:active, button.button:active, input[type="submit"]:active, input[type="button"]:active,
+  .admin-content button:not([class]):active, .reference-link:active, .mbw-view-all:active, .nav-button:active, .auth3-submit:active {
+    transform: scale(.97); box-shadow: none; transition-duration: .05s;
+  }
+  :is(.button, .btn, button, input[type="submit"], input[type="button"], .mbw-view-all, .reference-link):focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--pill-primary) 55%, #fff); outline-offset: 2px;
+  }
+
+  /* Sizes. */
+  .button.is-compact, td :is(.button, .btn, button:not([class])) { min-height: 30px; padding-inline: 12px; font-size: 12.5px; }
+  .button.is-square, .button.is-icon { padding: 0; border-radius: 50%; }
+  .button.is-large { min-height: 46px; padding-inline: 24px; font-size: 15px; }
+
+  /* Top-bar round buttons (menu, bell, date) match. */
+  .admin-icon-button, .topbar-segment, .topbar-bs-date {
+    border: 1px solid var(--pill-border); border-radius: 999px; background: #fff; box-shadow: none; transform: none;
+  }
+  .admin-icon-button:hover, .topbar-segment:hover, .topbar-bs-date:hover {
+    border-color: color-mix(in srgb, var(--pill-primary) 45%, var(--pill-border)); background: var(--color-primary-soft); color: var(--pill-primary);
+    transform: none; box-shadow: none;
+  }
+  .admin-icon-button:active, .topbar-segment:active, .topbar-bs-date:active { transform: scale(.95); box-shadow: none; }
+  .admin-icon-button { border-radius: 50%; }
+  .topbar-segment, .topbar-bs-date { padding-inline: 14px; }
+
+  /* "Choose file" button. */
+  input[type="file"]::file-selector-button { border: 1px solid var(--pill-border); border-radius: 999px; background: #fff; box-shadow: none; font-weight: 700; }
+  input[type="file"]::file-selector-button:hover { background: var(--color-primary-soft); }
+}
+@media screen {
+  /* Each sign-in page keeps its own site colour. */
+  .auth3-submit { border-color: var(--a, var(--pill-primary)); background: var(--a, var(--pill-primary)); }
+  .auth3-submit:hover { border-color: var(--a-hover, var(--pill-primary-hover)); background: var(--a-hover, var(--pill-primary-hover)); }
+}
