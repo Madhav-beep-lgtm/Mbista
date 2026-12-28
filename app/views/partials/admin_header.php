@@ -643,10 +643,12 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                 $headerDateModeIndex = array_search(date_mode(), $headerDateModes, true);
                 $headerNextDateMode = $headerDateModes[((int) $headerDateModeIndex + 1) % count($headerDateModes)];
                 ?>
+                <?php if (count(APP_LANGS) > 1): ?>
                 <a class="topbar-segment" href="?<?= e(http_build_query($headerLanguageQuery)) ?>"
                    aria-label="Switch language to <?= e(APP_LANGS[$headerNextLanguage]) ?>" title="Language: <?= e(APP_LANGS[app_lang()]) ?> — switch to <?= e(APP_LANGS[$headerNextLanguage]) ?>">
                     <?= icon('globe-language') ?><span><?= e(strtoupper(app_lang())) ?></span><span class="topbar-segment-next"><?= e(strtoupper($headerNextLanguage)) ?></span>
                 </a>
+                <?php endif; ?>
                 <form method="post" action="<?= e(url('set-date-mode.php')) ?>" class="topbar-date-control topbar-icon-form">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="return" value="<?= e($_SERVER['REQUEST_URI'] ?? '') ?>">

@@ -14,7 +14,11 @@ declare(strict_types=1);
  *   dictionaries, silent fallback to English.
  */
 
-const APP_LANGS = ['en' => 'English', 'ne' => 'नेपाली', 'hi' => 'हिन्दी'];
+// English only (owner's decision, 2026-12-28). The Nepali and Hindi
+// dictionaries in app/i18n/ stay; add 'ne' => 'नेपाली' back here to offer
+// Nepali again. With one language the top-bar switch is not shown, and a
+// visitor's old ne/hi choice falls back to English.
+const APP_LANGS = ['en' => 'English'];
 
 function app_lang(bool $refresh = false): string
 {

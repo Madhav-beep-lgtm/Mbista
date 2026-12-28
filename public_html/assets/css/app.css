@@ -1329,7 +1329,19 @@ body:has(.ov-kpis) .admin-content { display: grid; gap: var(--space-4); }
 .topbar-segment-next { display: none; }
 .topbar-icon-form { display: inline-flex; }
 .topbar-bs-calendar { position: relative; }
-.topbar-bs-calendar-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 100; min-width: 300px; padding: 12px; border: 1px solid var(--color-border); border-radius: var(--radius-panel); background: var(--color-surface); box-shadow: var(--shadow-menu); }
+.topbar-bs-calendar-panel { position: absolute; top: calc(100% + 8px); left: 0; right: auto; z-index: 100; min-width: 300px; padding: 12px; border: 1px solid var(--color-border); border-radius: var(--radius-panel); background: var(--color-surface); box-shadow: var(--shadow-menu); }
+/* The top-bar Nepali calendar (nepali-date.js fills the panel): a month grid. */
+.topbar-bs-calendar-panel[hidden] { display: none !important; }
+.bs-calendar-head { display: grid; grid-template-columns: 32px 1fr 32px; align-items: center; gap: 8px; margin-bottom: 10px; }
+.bs-calendar-head strong { text-align: center; color: var(--color-text); font-size: var(--font-size-sm); }
+.bs-calendar-head button, .bs-calendar-today { display: grid; place-items: center; min-height: 32px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface-muted); color: var(--color-text); cursor: pointer; }
+.bs-calendar-head button:hover, .bs-calendar-today:hover { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary); }
+.bs-calendar-week, .bs-calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+.bs-calendar-week { margin-bottom: 6px; color: var(--color-text-muted); font-size: 10px; font-weight: 700; text-transform: uppercase; }
+.bs-calendar-grid span { display: grid; place-items: center; min-height: 30px; border-radius: 7px; color: var(--color-text); font-size: 12px; }
+.bs-calendar-grid .is-today { background: var(--color-primary); color: var(--color-surface); font-weight: 800; }
+.bs-calendar-grid .is-empty { visibility: hidden; }
+.bs-calendar-today { width: 100%; margin-top: 10px; font-size: 12px; font-weight: 700; }
 .admin-content { width: 100%; max-width: var(--content-max); margin-inline: auto; padding: 22px 24px 32px; }
 .admin-breadcrumb { display: flex; margin-bottom: var(--space-2); align-items: center; flex-wrap: wrap; gap: 6px; color: var(--color-text-muted); font-size: var(--font-size-sm); }
 .cr-head { display: flex; margin-bottom: var(--space-4); align-items: center; gap: 12px; }

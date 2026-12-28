@@ -10,7 +10,7 @@
     var dict = window.MBW_I18N || {};
     if (!window.MBW_LANG || window.MBW_LANG === 'en' || Object.keys(dict).length === 0) { return; }
 
-    var SCOPE = 'a, button, th, td, summary, h1, h2, h3, h4, label, legend, span, strong, b, small, p, option, .mbw-pill, .mbw-view-all';
+    var SCOPE = 'a, button, th, td, summary, h1, h2, h3, h4, h5, label, legend, span, strong, b, small, p, em, li, dt, dd, div, caption, option, .mbw-pill, .mbw-view-all';
 
     function translateElement(el) {
         for (var i = 0; i < el.childNodes.length; i++) {

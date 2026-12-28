@@ -75,6 +75,9 @@
     picker.className = input.className;
     picker.style.cssText = input.style.cssText;
     picker.placeholder = 'YYYY-MM-DD (BS)';
+    // Ten characters, like the AD date box it stands in for (a text box
+    // defaults to 20, which widened every table column holding a BS date).
+    picker.size = 12;
     picker.inputMode = 'numeric';
     picker.pattern = '[0-9]{4}-[0-9]{2}-[0-9]{2}';
     picker.required = input.required;
