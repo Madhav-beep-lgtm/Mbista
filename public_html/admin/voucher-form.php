@@ -652,7 +652,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        $savedVerb = $isDraft ? ' saved as draft.' : ($needsApproval ? ' submitted for approval.' : ' posted.');
+        $savedVerb = $isDraft ? ' saved. It is unapproved, so it is not in the books yet.' : ($needsApproval ? ' submitted for approval.' : ' approved and posted.');
         if ($editVoucherId > 0) {
             log_activity('voucher', $voucherId, 'voucher_edited', $spec['label'] . ' ' . $voucherNo . ' edited and' . $savedVerb, $userId ?: null);
             flash('success', $spec['label'] . ' ' . $voucherNo . ' updated and' . $savedVerb);
@@ -1157,8 +1157,8 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <div class="frm-footer mbw-card">
             <a class="button secondary" href="<?= e(url('admin/accounting.php')) ?>">Cancel</a>
             <span class="vch-footer-extra"></span>
-            <button type="submit" class="button secondary vch-save-draft" onclick="document.getElementById('frm-save-mode').value='draft'"><?= icon('save') ?>Save draft</button>
-            <button type="submit" class="button frm-submit" onclick="document.getElementById('frm-save-mode').value='submit'"><?= icon('badge-check') ?><?= $editVoucher ? ($canApprove ? 'Save &amp; post changes' : 'Save &amp; submit for approval') : ($canApprove ? 'Post ' . e((string) $spec['short']) : 'Submit for approval') ?></button>
+            <button type="submit" class="button secondary vch-save-draft" onclick="document.getElementById('frm-save-mode').value='draft'"><?= icon('save') ?>Save as unapproved</button>
+            <button type="submit" class="button frm-submit" onclick="document.getElementById('frm-save-mode').value='submit'"><?= icon('check') ?><?= $editVoucher ? ($canApprove ? 'Save &amp; approve' : 'Save &amp; submit for approval') : ($canApprove ? 'Post ' . e((string) $spec['short']) : 'Submit for approval') ?></button>
         </div>
     </div>
 </form>
@@ -1182,7 +1182,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (document.getElementById('frm-save-mode').value === 'draft') { return; }
         if (this.getAttribute('data-balanced') !== '1') {
             event.preventDefault();
-            alert('This voucher is not complete yet — check the totals shown above. Use "Save as draft" to keep what you have typed.');
+            alert('This voucher is not complete yet — check the totals shown above. Use "Save as unapproved" to keep what you have typed.');
         }
     });
 });

@@ -198,19 +198,32 @@ function voucher_billing_notify(int $id): void
     }
 }
 
-/** Unified admin posting transaction for source documents and their journals. */
-function voucher_billing_approve(int $id,int $companyId,int $actor): void
+/**
+ * Unified admin posting transaction for source documents and their journals.
+ *
+ * $fromDraft also takes a voucher that was saved but never submitted: the
+ * Approve button on the voucher list submits and approves it in one step. What
+ * the entry form refuses to submit is refused here too.
+ */
+function voucher_billing_approve(int $id,int $companyId,int $actor,bool $fromDraft=false): void
 {
     $pdo = db();
     $pdo->beginTransaction();
     try {
         $lock = $pdo->prepare('SELECT id FROM companies WHERE id=? FOR UPDATE');
         $lock->execute([$companyId]);
-        $q = $pdo->prepare("SELECT * FROM vouchers WHERE id=? AND company_id=? AND status='draft' AND approval_state='pending_approval' FOR UPDATE");
+        $q = $pdo->prepare("SELECT * FROM vouchers WHERE id=? AND company_id=? AND status='draft' AND approval_state IN ('pending_approval'" . ($fromDraft ? ",'draft'" : '') . ") FOR UPDATE");
         $q->execute([$id,$companyId]); $v=$q->fetch();
         if (!$v) throw new RuntimeException('Voucher is no longer pending approval.');
         $blocker = client_mirror_admin_approval_blocker($v);
         if ($blocker !== null) throw new RuntimeException($blocker);
+        $neverSubmitted = $v['approval_state'] === 'draft';
+        if ($neverSubmitted) {
+            // A draft another module prepared is posted from that module.
+            $blocker = voucher_mutation_blocker($v);
+            if ($blocker !== null) throw new RuntimeException($blocker);
+            if (!empty(voucher_type_spec((string)$v['voucher_type'])['needs_reason']) && trim((string)($v['return_reason'] ?? '')) === '') throw new RuntimeException('Open this note and say why it is being raised before approving it.');
+        }
         $fy = fiscal_year_by_id((int)$v['fiscal_year_id']);
         if (!$fy || (int)$fy['company_id'] !== $companyId) throw new RuntimeException('Fiscal year unavailable.');
         $blocker = fiscal_year_posting_blocker($fy,(string)$v['voucher_date']);
@@ -227,6 +240,11 @@ function voucher_billing_approve(int $id,int $companyId,int $actor): void
         voucher_billing_finalize($id);
         if (function_exists('faj_finalize')) faj_finalize($id,$companyId);
         if (function_exists('business_voucher_finalize')) business_voucher_finalize($id,$companyId,$actor);
+        if ($neverSubmitted && ($v['source_type'] ?? '') !== 'voucher_form') {
+            // The entry form moves the goods of whatever voucher it submits;
+            // business_voucher_finalize only does so for vouchers typed there.
+            voucher_stock_sync($companyId,(int)$v['fiscal_year_id'],array_merge($v,['status'=>'posted']),$actor,true);
+        }
         $pdo->commit();
     } catch (Throwable $exception) {
         if ($pdo->inTransaction()) $pdo->rollBack();

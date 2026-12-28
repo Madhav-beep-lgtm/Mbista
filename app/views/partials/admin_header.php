@@ -752,10 +752,10 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                 <div class="notice error flash-notice"><strong>Backups:</strong> <?= e($backupWarning) ?></div>
             <?php endif; ?>
             <?php if ($message = flash('success')): ?>
-                <div class="notice success flash-notice"><?= e($message) ?></div>
+                <div class="notice success flash-notice" role="status"><?= icon('check') ?><span><?= e($message) ?></span></div>
             <?php endif; ?>
             <?php if ($message = flash('error')): ?>
-                <div class="notice error flash-notice"><?= e($message) ?></div>
+                <div class="notice error flash-notice" role="alert"><?= icon('close') ?><span><?= e($message) ?></span></div>
             <?php endif; ?>
             <?php if ($message = flash('info')): ?>
                 <div class="notice flash-notice"><?= e($message) ?></div>

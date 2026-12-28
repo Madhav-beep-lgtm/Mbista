@@ -21,6 +21,9 @@ function auto_post_client_mirror_payment(int $id,int $actor):void {}
 function client_mirror_admin_approval_blocker(array $v):?string { return null; }
 function fiscal_year_by_id(int $id):array { return ['company_id'=>1]; }
 function fiscal_year_posting_blocker(array $fy,string $date):?string { return null; }
+function voucher_mutation_blocker(array $v):?string { return ($v['source_type'] ?? '')==='inventory_movement' ? 'Module voucher' : null; }
+function voucher_type_spec(string $type):array { return ['needs_reason'=>$type==='debit_note']; }
+function voucher_stock_sync(int $c,?int $fy,array $v,int $actor=0,bool $strict=false):array { return []; }
 function is_period_locked(int $c,int $fy,string $d):bool { return false; }
 require __DIR__.'/../app/voucher_billing.php';
 function ck(bool $ok,string $why):void { if(!$ok)throw new RuntimeException($why); }
@@ -30,7 +33,7 @@ function transaction(callable $fn,bool $reject=false):void {
  catch(RuntimeException $e) { db()->rollBack(); if(!$reject)throw $e; }
 }
 $pdo->exec('CREATE TABLE companies(id INTEGER PRIMARY KEY); INSERT INTO companies VALUES(1),(2),(3)');
-$pdo->exec("CREATE TABLE vouchers(id INTEGER PRIMARY KEY,company_id INTEGER,voucher_type TEXT,total_amount NUMERIC,party_id INTEGER,status TEXT,approval_state TEXT,voucher_date TEXT,fiscal_year_id INTEGER DEFAULT 1,approved_by INTEGER,submitted_by INTEGER DEFAULT 1,posted_by INTEGER,approved_at TEXT,posted_at TEXT,rejection_reason TEXT,due_date TEXT,narration TEXT,reference_no TEXT)");
+$pdo->exec("CREATE TABLE vouchers(id INTEGER PRIMARY KEY,company_id INTEGER,voucher_type TEXT,total_amount NUMERIC,party_id INTEGER,status TEXT,approval_state TEXT,voucher_date TEXT,fiscal_year_id INTEGER DEFAULT 1,approved_by INTEGER,submitted_by INTEGER DEFAULT 1,posted_by INTEGER,approved_at TEXT,posted_at TEXT,rejection_reason TEXT,source_type TEXT DEFAULT 'voucher_form',return_reason TEXT,due_date TEXT,narration TEXT,reference_no TEXT)");
 $pdo->exec('CREATE TABLE voucher_billing(voucher_id INTEGER PRIMARY KEY,company_id INTEGER,kind TEXT,task_id INTEGER,stage_id INTEGER,invoice_id INTEGER,document_id INTEGER,payload TEXT)');
 $pdo->exec('CREATE TABLE accounting_parties(id INTEGER PRIMARY KEY,company_id INTEGER,client_profile_id INTEGER); INSERT INTO accounting_parties VALUES(10,1,7),(11,1,8),(12,3,7)');
 $pdo->exec("CREATE TABLE client_tasks(id INTEGER PRIMARY KEY,company_id INTEGER,client_id INTEGER,title TEXT,quoted_fee NUMERIC,status TEXT); INSERT INTO client_tasks VALUES(5,1,7,'Annual audit',100,'completed'),(6,1,8,'Foreign client',100,'completed'),(7,3,7,'Foreign company',100,'completed'),(8,1,7,'In progress',100,'in_progress')");
@@ -78,4 +81,17 @@ ck($pdo->query('SELECT status FROM task_invoices WHERE id='.$stageInvoice)->fetc
 ck((int)$pdo->query('SELECT COUNT(*) FROM invoice_payment_requests WHERE source_voucher_id=9')->fetchColumn()===1,'Cash settlement recorded once');
 transaction(fn()=>voucher_billing_finalize(9));
 ck((int)$pdo->query('SELECT COUNT(*) FROM invoice_payment_requests WHERE source_voucher_id=9')->fetchColumn()===1,'Cash settlement retry idempotent');
+// Approving a voucher that was saved but never submitted.
+$draft=function(int $id,string $type,float $credit=50,string $source='voucher_form'):void {
+ db()->prepare("INSERT INTO vouchers(id,company_id,voucher_type,total_amount,party_id,status,approval_state,voucher_date,narration,source_type) VALUES(?,1,?,50,10,'draft','draft','2026-10-14','Notes',?)")->execute([$id,$type,$source]);
+ db()->exec("INSERT INTO voucher_entries VALUES($id,4,'debit',50),($id,3,'credit',$credit)");
+};
+$refused=function(int $id,bool $fromDraft=true):bool { try { voucher_billing_approve($id,1,1,$fromDraft); return false; } catch(RuntimeException $e) { return db()->query('SELECT status FROM vouchers WHERE id='.$id)->fetchColumn()==='draft'; } };
+$draft(901,'journal'); $draft(902,'journal',40); $draft(903,'journal',50,'inventory_movement'); $draft(904,'debit_note');
+ck($refused(901,false),'Email and WhatsApp approval still need a submitted voucher');
+voucher_billing_approve(901,1,1,true);
+ck($pdo->query("SELECT status||'/'||approval_state FROM vouchers WHERE id=901")->fetchColumn()==='posted/approved','Saved voucher is approved and posted in one step');
+ck($refused(902),'Unbalanced saved voucher stays unapproved');
+ck($refused(903),'Module draft stays with its module');
+ck($refused(904),'Return note needs its reason first');
 echo "Voucher billing: scope, eligibility, drafts, approval, atomic rollback, retries, task narration, partial receipts, overcollection, cash stage invoices and settlement passed.\n";

@@ -1168,6 +1168,18 @@ function voucher_compose_journal(array $spec, array $input, array $ledgers, arra
 }
 
 /**
+ * What to call a voucher's state on screen. A saved voucher that is not in the
+ * books yet is "Unapproved", whether or not anyone pressed Submit.
+ *
+ * @return array{0: string, 1: string} label, pill tone
+ */
+function voucher_status_label(string $status): array
+{
+    return ['posted' => ['Posted', 'green'], 'draft' => ['Unapproved', 'amber'], 'cancelled' => ['Cancelled', 'red']][$status]
+        ?? [ucfirst($status), 'gray'];
+}
+
+/**
  * One posted line, in the shape create_voucher_with_entries expects.
  *
  * item_id and quantity ride along on trade lines: they are what makes a

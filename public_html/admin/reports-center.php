@@ -494,15 +494,14 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 <?php if ($dateFilterNotice !== ''): ?>
     <div class="notice" style="margin-bottom:12px" role="status"><?= e($dateFilterNotice) ?></div>
 <?php endif; ?>
-<?php foreach ([['waiting', 'waiting for approval'], ['draft', 'saved as draft']] as [$unpostedKey, $unpostedLabel]): ?>
-    <?php if ($unposted[$unpostedKey] > 0): ?>
+<?php $unapprovedCount = $unposted['waiting'] + $unposted['draft']; ?>
+<?php if ($unapprovedCount > 0): ?>
     <div class="alert warning" style="margin-bottom:12px">
-        <strong><?= (int) $unposted[$unpostedKey] ?> <?= $unposted[$unpostedKey] === 1 ? 'voucher' : 'vouchers' ?> in this period <?= $unposted[$unpostedKey] === 1 ? 'is' : 'are' ?> <?= e($unpostedLabel) ?></strong>
-        (<?= e($currencySymbol) ?> <?= e(number_format($unposted[$unpostedKey . '_amount'], 2)) ?>) and not included in this report.
-        <a href="<?= e(url('admin/accounting.php?' . http_build_query(['fiscal_year_id' => $fiscalYearId, 'vstatus' => $unpostedKey, 'from' => $fromDate, 'to' => $toDate]))) ?>">Show them</a>
+        <strong><?= (int) $unapprovedCount ?> <?= $unapprovedCount === 1 ? 'voucher' : 'vouchers' ?> in this period <?= $unapprovedCount === 1 ? 'is' : 'are' ?> unapproved</strong>
+        (<?= e($currencySymbol) ?> <?= e(number_format($unposted['waiting_amount'] + $unposted['draft_amount'], 2)) ?>) and not included in this report.
+        <a href="<?= e(url('admin/accounting.php?' . http_build_query(['fiscal_year_id' => $fiscalYearId, 'vstatus' => 'unapproved', 'from' => $fromDate, 'to' => $toDate]))) ?>">Show them</a>
     </div>
-    <?php endif; ?>
-<?php endforeach; ?>
+<?php endif; ?>
 <form method="get" action="<?= e(url('admin/reports-center.php')) ?>" class="rc-filter-card rc2-filters" id="rc2FilterForm" data-fy-start="<?= e((string) ($selectedFiscalYear['start_date'] ?? '')) ?>" data-fy-end="<?= e((string) ($selectedFiscalYear['end_date'] ?? '')) ?>">
     <input type="hidden" name="report" value="<?= e($reportId) ?>">
     <?php if ($compareEnabled): ?><input type="hidden" name="compare" value="1"><?php endif; ?>

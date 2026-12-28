@@ -197,6 +197,12 @@ body.admin-layout .vch-table, body.admin-layout .frm-entries { width: auto; min-
 .notice.error, .alert.error { border-left-color: var(--color-danger); background: var(--color-danger-soft); }
 .notice.warning, .alert.warning { border-left-color: var(--color-warning); background: var(--color-warning-soft); }
 .flash-notice { margin-bottom: var(--space-4); }
+.flash-notice.success, .flash-notice.error { display: flex; align-items: flex-start; gap: 10px; font-weight: 600; }
+.flash-notice.success { border-color: var(--color-success); color: #05603a; }
+.flash-notice.error { border-color: var(--color-danger); color: #912018; }
+.flash-notice.success > svg, .flash-notice.error > svg { width: 22px; height: 22px; flex: 0 0 auto; padding: 4px; border-radius: 50%; color: #fff; stroke-width: 3; }
+.flash-notice.success > svg { background: var(--color-success); }
+.flash-notice.error > svg { background: var(--color-danger); }
 
 /* Flash messages float; main.js moves them here so they do not shift the page. */
 #toast-root {
@@ -324,7 +330,12 @@ body.admin-layout .vch-table, body.admin-layout .frm-entries { width: auto; min-
 .reports-center-page .rc-table tr[data-node] { cursor:pointer; }
 .reports-center-page .rc-table tr[data-node] td.rpt-cell-main::before { content:""; display:inline-block; width:6px; height:6px; margin-right:10px; border-right:2px solid var(--color-text-muted); border-bottom:2px solid var(--color-text-muted); transform:translateY(-3px) rotate(45deg); }
 .reports-center-page .rc-table tr.is-collapsed td.rpt-cell-main::before { transform:translateY(-1px) rotate(-45deg); }
-.voucher-reject { display:inline-block; vertical-align:middle; }
+.voucher-approval-cell .button { min-height:32px; height:32px; padding:0 12px; font-size:13px; gap:6px; white-space:nowrap; }
+.voucher-approval-cell .button svg, .voucher-decision svg { width:15px; height:15px; stroke-width:3; }
+.voucher-decision { display:inline-flex; align-items:center; gap:5px; font-size:13px; font-weight:600; white-space:nowrap; }
+.voucher-decision.is-approved { color:var(--color-success); }
+.voucher-decision.is-rejected { color:var(--color-danger); }
+.voucher-approval-cell .inline-action-form, .voucher-reject { display:inline-block; vertical-align:top; }
 .voucher-reject > summary { list-style:none; cursor:pointer; }
 .voucher-reject > summary::-webkit-details-marker { display:none; }
 .voucher-reject-form { display:grid; gap:8px; width:220px; margin-top:8px; }

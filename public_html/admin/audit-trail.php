@@ -72,7 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         log_field_changes('voucher', $voucherId, ['approval_state' => 'pending_approval'], ['approval_state' => 'rejected'], $companyId, $userId);
         log_activity('voucher', $voucherId, 'rejected', 'Voucher ' . $voucher['voucher_no'] . ' rejected: ' . $reason, $userId);
         approval_email_result($voucherId, $userId);
-        flash('success', 'Voucher ' . $voucher['voucher_no'] . ' rejected.');
+        flash('error', 'Voucher ' . $voucher['voucher_no'] . ' rejected.' . ($reason !== '' ? ' Reason: ' . $reason : ''));
         redirect('admin/audit-trail.php');
     }
 }
@@ -241,16 +241,16 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                         <input type="hidden" name="action" value="approve_voucher">
                                         <input type="hidden" name="voucher_id" value="<?= e((int) $voucher['id']) ?>">
-                                        <button type="submit" class="button audit-approve">Approve</button>
+                                        <button type="submit" class="button success audit-approve"><?= icon('check') ?>Approve</button>
                                     </form>
                                     <details class="reference-menu">
-                                        <summary>Reject</summary>
+                                        <summary class="button danger"><?= icon('close') ?>Reject</summary>
                                         <form method="post" class="audit-reject-form">
                                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                             <input type="hidden" name="action" value="reject_voucher">
                                             <input type="hidden" name="voucher_id" value="<?= e((int) $voucher['id']) ?>">
                                             <input type="text" name="reason" placeholder="Reason for rejection" required>
-                                            <button type="submit" class="button secondary">Confirm reject</button>
+                                            <button type="submit" class="button danger"><?= icon('close') ?>Confirm reject</button>
                                         </form>
                                     </details>
                                 </div>

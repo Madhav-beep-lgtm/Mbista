@@ -60,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (in_array($postAction, ['approve_voucher', 'reject_voucher'], true) && $hasVoucherApprovals) {
         // Working down the waiting list, the next one should be on screen.
-        $approvalReturn = 'admin/accounting.php' . (($_POST['return_to'] ?? '') === 'waiting' ? '?vstatus=waiting' : '');
+        $approvalReturn = 'admin/accounting.php' . (($_POST['return_to'] ?? '') === 'unapproved' ? '?vstatus=unapproved' : '');
         if (!user_can('approve')) {
             flash('error', 'You do not have approval permission.');
             redirect('admin/accounting.php');
@@ -77,8 +77,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $voucherStmt = db()->prepare("SELECT * FROM vouchers WHERE id = :id AND company_id = :company_id AND fiscal_year_id = :fiscal_year_id LIMIT 1");
         $voucherStmt->execute(['id' => $voucherId, 'company_id' => $companyId, 'fiscal_year_id' => $fiscalYearId]);
         $voucher = $voucherStmt->fetch();
-        if (!$voucher || (string) ($voucher['approval_state'] ?? '') !== 'pending_approval') {
-            flash('error', 'Voucher is not pending approval.');
+        if (!$voucher || (string) $voucher['status'] !== 'draft' || !in_array((string) ($voucher['approval_state'] ?? ''), ['pending_approval', 'draft'], true)) {
+            flash('error', 'This voucher has already been approved or rejected.');
+            redirect($approvalReturn);
+        }
+        // Saved but never submitted: a module's own prepared entry stays with
+        // that module, which numbers it and keeps its register in step.
+        if ((string) $voucher['approval_state'] === 'draft' && ($blocker = voucher_mutation_blocker($voucher)) !== null) {
+            flash('error', match ((string) ($voucher['source_type'] ?? '')) {
+                'inventory_movement' => 'The Inventory module prepared this voucher. Post it from the Inventory page.',
+                'fixed_asset_acquisition' => 'The Fixed Assets module prepared this voucher. Post it from the asset page.',
+                default => $blocker,
+            });
             redirect($approvalReturn);
         }
         if ($postAction === 'reject_voucher' && $rejectionReason === '') {
@@ -92,20 +102,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 redirect($approvalReturn);
             }
         try {
-            voucher_billing_approve($voucherId,$companyId,$userId);
+            voucher_billing_approve($voucherId,$companyId,$userId,true);
         } catch (Throwable $exception) {
             flash('error',$exception instanceof PDOException ? 'Posting failed; no changes saved.' : $exception->getMessage());
             redirect($approvalReturn);
         }
             security_event('voucher_approved', 'success', 'Voucher #' . $voucherId . ' approved.', $companyId, $userId);
             log_activity('voucher', $voucherId, 'approved', 'Voucher approved and posted.', $userId);
-            flash('success', 'Voucher approved and posted.');
+            flash('success', 'Voucher ' . $voucher['voucher_no'] . ' approved and posted.');
         } else {
-            db()->prepare("UPDATE vouchers SET approval_state = 'rejected', status = 'cancelled', approved_by = :approved_by, approved_at = NOW(), rejection_reason = :rejection_reason WHERE id = :id AND company_id = :company_id")
+            db()->prepare("UPDATE vouchers SET approval_state = 'rejected', status = 'cancelled', approved_by = :approved_by, approved_at = NOW(), rejection_reason = :rejection_reason WHERE id = :id AND company_id = :company_id AND status = 'draft'")
                 ->execute(['approved_by' => $userId, 'rejection_reason' => $rejectionReason, 'id' => $voucherId, 'company_id' => $companyId]);
             security_event('voucher_rejected', 'success', 'Voucher #' . $voucherId . ' rejected.', $companyId, $userId);
             log_activity('voucher', $voucherId, 'rejected', 'Voucher rejected: ' . $rejectionReason, $userId);
-            flash('success', 'Voucher rejected.');
+            // Red on purpose: something was taken out, not put in.
+            flash('error', 'Voucher ' . $voucher['voucher_no'] . ' rejected. Reason: ' . $rejectionReason);
         }
         // The goods follow the decision. A sale approved now moves its stock
         // for the first time; one rejected gives back the stock it was holding.
@@ -133,7 +144,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         require_permission('accounting', 'edit');
 
         $result = delete_voucher_with_entries((int) ($_POST['voucher_id'] ?? 0), $companyId, $userId);
-        flash($result['ok'] ? 'success' : 'error', $result['ok'] ? 'Voucher ' . $result['voucher_no'] . ' deleted permanently.' : $result['error']);
+        flash('error', $result['ok'] ? 'Voucher ' . $result['voucher_no'] . ' deleted permanently.' : $result['error']);
         redirect('admin/accounting.php');
     }
 
@@ -147,7 +158,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         require_permission('accounting', 'edit');
         $result = force_delete_voucher((int) ($_POST['voucher_id'] ?? 0), $companyId, (string) ($_POST['force_reason'] ?? ''), $userId);
-        flash($result['ok'] ? 'success' : 'error', $result['ok']
+        flash('error', $result['ok']
             ? 'Voucher ' . $result['voucher_no'] . ' force-deleted.' . ($result['summary'] !== '' ? ' ' . ucfirst($result['summary']) . '.' : '')
             : (string) $result['error']);
         redirect('admin/accounting.php');
@@ -177,7 +188,7 @@ $registerPage = 1;
 $registerPages = 1;
 $registerRows = 0;
 $postedTotals = ['n' => 0, 'amount' => 0];
-$waitingByYear = [];
+$unapprovedByYear = [];
 
 if ($company && table_exists('ledgers')) {
     if (table_exists('accounting_parties')) {
@@ -194,7 +205,10 @@ if ($company && table_exists('ledgers')) {
     $vDateOk = static fn (string $value): bool => $value !== '' && DateTimeImmutable::createFromFormat('Y-m-d', $value) !== false;
     $vType = (string) ($_GET['vtype'] ?? '');
     $vStatus = (string) ($_GET['vstatus'] ?? '');
-    if (!in_array($vStatus, ['posted', 'waiting', 'draft', 'cancelled', ''], true) || ($vStatus === 'waiting' && !$hasVoucherApprovals)) {
+    if (in_array($vStatus, ['waiting', 'draft'], true)) {
+        $vStatus = 'unapproved'; // Links and bookmarks from when these were two choices.
+    }
+    if (!in_array($vStatus, ['posted', 'unapproved', 'cancelled', ''], true)) {
         $vStatus = '';
     }
     $vSearch = trim((string) ($_GET['q'] ?? ''));
@@ -220,14 +234,9 @@ if ($company && table_exists('ledgers')) {
         $voucherFrom .= ' AND v.voucher_type = :vtype';
         $voucherParams['vtype'] = $vType;
     }
-    if ($vStatus === 'waiting') {
-        $voucherFrom .= " AND v.status = 'draft' AND v.approval_state = 'pending_approval'";
-    } elseif ($vStatus !== '') {
+    if ($vStatus !== '') {
         $voucherFrom .= ' AND v.status = :vstatus';
-        $voucherParams['vstatus'] = $vStatus;
-        if ($vStatus === 'draft' && $hasVoucherApprovals) {
-            $voucherFrom .= " AND v.approval_state <> 'pending_approval'";
-        }
+        $voucherParams['vstatus'] = $vStatus === 'unapproved' ? 'draft' : $vStatus;
     }
     if ($vSearch !== '') {
         $voucherFrom .= ' AND (v.voucher_no LIKE :q1 OR v.reference_no LIKE :q2 OR v.narration LIKE :q3 OR p.name LIKE :q4)';
@@ -280,12 +289,12 @@ if ($company && table_exists('ledgers')) {
 
     if ($hasVoucherApprovals) {
         // Every year, because an entry dated in another one is not in this list.
-        $waitingStmt = db()->prepare("SELECT v.fiscal_year_id, fy.label, COUNT(*) AS n, COALESCE(SUM(v.total_amount), 0) AS amount
+        $unapprovedStmt = db()->prepare("SELECT v.fiscal_year_id, fy.label, COUNT(*) AS n, COALESCE(SUM(v.total_amount), 0) AS amount
             FROM vouchers v LEFT JOIN fiscal_years fy ON fy.id = v.fiscal_year_id
-            WHERE v.company_id = :company_id AND v.status = 'draft' AND v.approval_state = 'pending_approval'
+            WHERE v.company_id = :company_id AND v.status = 'draft'
             GROUP BY v.fiscal_year_id, fy.label ORDER BY v.fiscal_year_id = :current_year DESC, fy.label DESC");
-        $waitingStmt->execute(['company_id' => (int) $company['id'], 'current_year' => (int) ($fiscalYear['id'] ?? 0)]);
-        $waitingByYear = $waitingStmt->fetchAll();
+        $unapprovedStmt->execute(['company_id' => (int) $company['id'], 'current_year' => (int) ($fiscalYear['id'] ?? 0)]);
+        $unapprovedByYear = $unapprovedStmt->fetchAll();
     }
 }
 
@@ -318,13 +327,13 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     <div class="alert alert-info">Accounting entries dated on or before <?= e($lockedThrough) ?> are locked for this fiscal year.</div>
 <?php endif; ?>
 
-<?php foreach ($waitingByYear as $waiting): ?>
+<?php foreach ($unapprovedByYear as $waiting): ?>
     <?php $waitingHere = (int) $waiting['fiscal_year_id'] === $fiscalYearId; ?>
-    <?php if ($waitingHere && $vStatus === 'waiting') { continue; } ?>
+    <?php if ($waitingHere && $vStatus === 'unapproved') { continue; } ?>
     <div class="alert warning">
-        <strong><?= (int) $waiting['n'] ?> <?= (int) $waiting['n'] === 1 ? 'voucher is' : 'vouchers are' ?> waiting for approval<?= $waitingHere ? '' : ' in ' . e((string) ($waiting['label'] ?? 'another year')) ?></strong>
+        <strong><?= (int) $waiting['n'] ?> <?= (int) $waiting['n'] === 1 ? 'voucher is' : 'vouchers are' ?> unapproved<?= $waitingHere ? '' : ' in ' . e((string) ($waiting['label'] ?? 'another year')) ?></strong>
         (<?= e(site_currency_symbol()) ?><?= e(number_format((float) $waiting['amount'], 2)) ?>). Reports leave them out until they are approved.
-        <a href="<?= e(url('admin/accounting.php?vstatus=waiting' . ($waitingHere ? '' : '&fiscal_year_id=' . (int) $waiting['fiscal_year_id']))) ?>">Show them</a>
+        <a href="<?= e(url('admin/accounting.php?vstatus=unapproved' . ($waitingHere ? '' : '&fiscal_year_id=' . (int) $waiting['fiscal_year_id']))) ?>">Show them</a>
     </div>
 <?php endforeach; ?>
 
@@ -344,8 +353,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <label><span>Status</span><select name="vstatus" class="field-compact" aria-label="Status">
             <option value="">All statuses</option>
             <option value="posted" <?= $vStatus === 'posted' ? 'selected' : '' ?>>Posted</option>
-            <?php if ($hasVoucherApprovals): ?><option value="waiting" <?= $vStatus === 'waiting' ? 'selected' : '' ?>>Waiting for approval</option><?php endif; ?>
-            <option value="draft" <?= $vStatus === 'draft' ? 'selected' : '' ?>>Draft</option>
+            <option value="unapproved" <?= $vStatus === 'unapproved' ? 'selected' : '' ?>>Unapproved</option>
             <option value="cancelled" <?= $vStatus === 'cancelled' ? 'selected' : '' ?>>Cancelled</option>
         </select></label>
         <label class="voucher-search-label"><span>Search vouchers</span><input type="search" name="q" value="<?= e($vSearch) ?>" class="field-compact voucher-register-search" aria-label="Search vouchers" placeholder="Search vouchers…"></label>
@@ -368,10 +376,12 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         </thead>
         <tbody>
             <?php if ($vouchers === []): ?>
-                <tr><td colspan="<?= $hasVoucherApprovals ? '8' : '7' ?>"><?= $vStatus === 'waiting' ? 'Nothing is waiting for approval in this fiscal year.' : 'No vouchers match.' ?></td></tr>
+                <tr><td colspan="<?= $hasVoucherApprovals ? '8' : '7' ?>"><?= $vStatus === 'unapproved' ? 'Nothing is unapproved in this fiscal year.' : 'No vouchers match.' ?></td></tr>
             <?php endif; ?>
             <?php $canEditVouchers = user_can('edit') && user_can_do('accounting', 'edit'); ?>
             <?php $canDeleteVouchers = user_can('delete') && user_can_do('accounting', 'edit') && !staff_accountant_forces_approval(); ?>
+            <?php $canApproveVouchers = user_can('approve') && user_can_do('accounting', 'approve'); ?>
+            <?php $draftModulePages = ['inventory_movement' => ['Inventory', 'admin/accounting-inventory.php'], 'fixed_asset_acquisition' => ['Fixed Assets', 'admin/fixed-assets.php']]; ?>
             <?php foreach ($vouchers as $voucher): ?>
                 <tr>
                     <td><?= e(app_date_short((string) (($voucher['voucher_date'] ?? '') ?: substr((string) ($voucher['posted_at'] ?? ''), 0, 10)))) ?></td>
@@ -380,37 +390,52 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <td><?= e($voucher['reference_no'] ?? '') ?></td>
                     <td class="is-numeric"><?= e(site_currency_symbol()) ?><?= e(number_format((float) $voucher['total_amount'], 2)) ?></td>
                     <td><?php
-                        $voucherStatus = (string) $voucher['status'];
-                        $statusTone = ['posted' => 'green', 'draft' => 'blue', 'cancelled' => 'red'][$voucherStatus] ?? 'gray';
-                    ?><span class="mbw-pill tone-<?= e($statusTone) ?>"><?= e($voucherStatus) ?></span></td>
+                        [$statusLabel, $statusTone] = voucher_status_label((string) $voucher['status']);
+                    ?><span class="mbw-pill tone-<?= e($statusTone) ?>"><?= e($statusLabel) ?></span></td>
 
                     <?php if ($hasVoucherApprovals): ?>
-                        <td>
+                        <td class="voucher-approval-cell">
                             <?php
                                 $approvalState = (string) ($voucher['approval_state'] ?? 'approved');
-                                $approvalTone = ['approved' => 'green', 'pending_approval' => 'amber', 'rejected' => 'red'][$approvalState] ?? 'gray';
+                                $isUnapproved = (string) $voucher['status'] === 'draft';
+                                $draftModule = $draftModulePages[(string) ($voucher['source_type'] ?? '')] ?? null;
+                                $draftBlocker = $isUnapproved && $approvalState === 'draft' ? voucher_mutation_blocker($voucher) : null;
                             ?>
-                            <span class="mbw-pill tone-<?= e($approvalTone) ?>"><?= e(str_replace('_', ' ', $approvalState)) ?></span>
-                            <?php if (($voucher['approval_state'] ?? '') === 'pending_approval' && user_can('approve')): ?>
+                            <?php if (!$isUnapproved): ?>
+                                <?php if ($approvalState === 'rejected'): ?>
+                                    <span class="voucher-decision is-rejected"><?= icon('close') ?>Rejected</span>
+                                <?php elseif ((string) $voucher['status'] === 'posted'): ?>
+                                    <span class="voucher-decision is-approved"><?= icon('check') ?>Approved</span>
+                                <?php endif; ?>
+                            <?php elseif ($draftBlocker !== null): ?>
+                                <?php if ($draftModule !== null): ?>
+                                    <a href="<?= e(url($draftModule[1])) ?>" title="<?= e($draftBlocker) ?>">Approve in <?= e($draftModule[0]) ?></a>
+                                <?php else: ?>
+                                    <small class="muted"><?= e($draftBlocker) ?></small>
+                                <?php endif; ?>
+                            <?php elseif (!$canApproveVouchers): ?>
+                                <small class="muted">Waiting for an approver</small>
+                            <?php else: ?>
                                 <form method="post" class="inline-action-form">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="action" value="approve_voucher">
-                                    <?php if ($vStatus === 'waiting'): ?><input type="hidden" name="return_to" value="waiting"><?php endif; ?>
+                                    <?php if ($vStatus === 'unapproved'): ?><input type="hidden" name="return_to" value="unapproved"><?php endif; ?>
                                     <input type="hidden" name="voucher_id" value="<?= e((int) $voucher['id']) ?>">
-                                    <button type="submit" class="button secondary">Approve</button>
+                                    <button type="submit" class="button success" aria-label="Approve <?= e($voucher['voucher_no']) ?>"><?= icon('check') ?>Approve</button>
                                 </form>
                                 <details class="voucher-reject">
-                                    <summary class="button secondary">Reject…</summary>
+                                    <summary class="button danger" aria-label="Reject <?= e($voucher['voucher_no']) ?>"><?= icon('close') ?>Reject</summary>
                                     <form method="post" class="voucher-reject-form">
                                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                         <input type="hidden" name="action" value="reject_voucher">
-                                        <?php if ($vStatus === 'waiting'): ?><input type="hidden" name="return_to" value="waiting"><?php endif; ?>
+                                        <?php if ($vStatus === 'unapproved'): ?><input type="hidden" name="return_to" value="unapproved"><?php endif; ?>
                                         <input type="hidden" name="voucher_id" value="<?= e((int) $voucher['id']) ?>">
                                         <label>Reason<input type="text" name="rejection_reason" required></label>
-                                        <button type="submit" class="button danger">Reject voucher</button>
+                                        <button type="submit" class="button danger"><?= icon('close') ?>Reject voucher</button>
                                     </form>
                                 </details>
-                            <?php elseif (!empty($voucher['rejection_reason'])): ?>
+                            <?php endif; ?>
+                            <?php if (!$isUnapproved && !empty($voucher['rejection_reason'])): ?>
                                 <br><small class="muted"><?= e($voucher['rejection_reason']) ?></small>
                             <?php endif; ?>
                         </td>
