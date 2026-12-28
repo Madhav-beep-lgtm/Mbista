@@ -4,7 +4,9 @@ declare(strict_types=1);
 /*
  * Bikram Sambat (Nepali) calendar support — self-contained, no external
  * service (cPanel/CSP safe). Uses the canonical BS month-length table
- * (BS 2000–2090) that Hamro Patro–class converters are built on.
+ * (BS 2000–2090) that Hamro Patro–class converters are built on. 2081 to 2083
+ * were corrected in December 2026 against the government's published dates: the
+ * lengths of a coming year are forecasts until its official calendar is out.
  * Each year is encoded as 12 digits, digit = days-in-month minus 28.
  * Epoch: BS 2000-01-01 = AD 1943-04-14.
  */
@@ -31,7 +33,7 @@ const BS_YEAR_DATA = [
     '343432221123', '333433122113', '334333212122', '334432212122', '343432221123',
     '333433122122', '334333212122', '343432212122', '343432221123', '333433212122',
     '334333212122', '343432221122', '343432221213', '333433212122', '334333212122',
-    '343432221122', '334432221222', '243432221222', '334332221222', '334332221222',
+    '343432221122', '343432221213', '334333212122', '334333212122', '334332221222',
     '343423221222', '243432221222', '334333221222', '234423221222', '243432221222',
     '243432221222',
 ];
