@@ -36,9 +36,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (!login_user($email, $password, (string)($_POST['company_code'] ?? ''))) {
-        flash('error', login_company_code_required()
-            ? 'Invalid login. Check your company code, email and password.'
-            : 'Invalid login credentials. Company users must enter their company code.');
+        flash('error', match (login_failure_reason()) {
+            'no_code' => 'Enter your company code.',
+            'not_assigned' => 'You are not assigned to this company. Ask the Super Admin.',
+            'bad_code' => 'Incorrect company code.',
+            default => 'Incorrect email or password.',
+        });
         redirect('login.php');
     }
 

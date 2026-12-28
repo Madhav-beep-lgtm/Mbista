@@ -11,6 +11,28 @@ function login_company_code_required(): bool
     return function_exists('current_site') && !in_array(current_site(), ['admin', 'work'], true);
 }
 
+/** Why the last sign-in failed, for the sign-in page's message ('' = email or password). */
+function login_failure_reason(?string $set = null): string
+{
+    static $reason = '';
+    if ($set !== null) $reason = $set;
+    return $reason;
+}
+
+/**
+ * After a right password with a refused code: 'no_code', 'not_assigned' (a
+ * staff member giving a real company they are not assigned to) or 'bad_code'.
+ */
+function login_company_code_reason(array $user, string $code): string
+{
+    if (trim($code) === '') return 'no_code';
+    if (($user['role'] ?? '') === 'staff') {
+        $company = company_by_code($code);
+        if ($company && (int)($company['is_active'] ?? 0) === 1) return 'not_assigned';
+    }
+    return 'bad_code';
+}
+
 /** Zero exempts platform staff; false rejects the submitted tenant identity. */
 function login_company_target(array $user, string $code): int|false
 {
@@ -57,9 +79,6 @@ function finish_login_company_context(array $user): void
         if (in_array($companyId, $firmIds, true)) return;
         handle_company_switch($companyId, role_home_path($user));
     }
-    // "Open books" on the admin site asked for a particular company: the
-    // portal opens that one rather than the code typed here.
-    if (!empty($_SESSION['portal_open_company'])) return;
     // Company admins still pass the existing company-opening authorization checks.
     handle_company_switch($companyId, 'portal.php');
 }

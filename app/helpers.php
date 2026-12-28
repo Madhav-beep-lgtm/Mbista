@@ -2483,6 +2483,9 @@ function login_user(string $email, string $password, string $companyCode = ''): 
     $loginCompanyId = login_company_target($user, $companyCode);
     if ($loginCompanyId === false) {
         security_event('login_failed', 'failure', 'Invalid company credentials.', null, (int)$user['id'], $email);
+        // Email and password were right; only the code was not. The sign-in
+        // page says so (still throttled like any failed attempt).
+        login_failure_reason(login_company_code_reason($user, $companyCode));
         return false;
     }
 
@@ -2813,7 +2816,13 @@ function require_admin(): void
             ? 'admin/accounting-dashboard.php'
             : role_home_path($user));
     }
-    if (!$user || $user['role'] !== 'admin') {
+    if (!$user) {
+        // Not signed in on this site yet (each site has its own sign-in):
+        // nothing is wrong with their access, so do not say it is.
+        flash('error', 'Please sign in to continue.');
+        redirect('login.php');
+    }
+    if ($user['role'] !== 'admin') {
         flash('error', 'Admin access required.');
         redirect('login.php');
     }
