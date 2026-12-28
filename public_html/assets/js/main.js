@@ -1222,3 +1222,76 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 })();
+
+/* Row "Actions" menus (<details class="row-menu">): one open at a time. The
+   open list is lifted to the end of the page so a scrolling table cannot cut
+   it off, then put back when it closes. Closes on a click elsewhere, Escape,
+   scrolling or resizing. */
+(function () {
+    function listOf(menu) {
+        if (!menu._rowMenuList) { menu._rowMenuList = menu.querySelector('.row-menu-list'); }
+        return menu._rowMenuList;
+    }
+    function place(menu) {
+        var toggle = menu.querySelector('.row-menu-toggle');
+        var list = listOf(menu);
+        if (!toggle || !list) { return; }
+        list._rowMenu = menu;
+        document.body.appendChild(list);
+        list.classList.add('is-open');
+        var r = toggle.getBoundingClientRect();
+        var w = list.offsetWidth, h = list.offsetHeight, gap = 6;
+        var left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+        var top = r.bottom + gap;
+        if (top + h > window.innerHeight - 8 && r.top - gap - h > 8) { top = r.top - gap - h; }
+        list.style.left = left + 'px';
+        list.style.top = top + 'px';
+    }
+    function putBack(menu) {
+        var list = listOf(menu);
+        if (list && list.parentNode !== menu) { list.classList.remove('is-open'); menu.appendChild(list); }
+    }
+    function closeAll(except) {
+        document.querySelectorAll('details.row-menu[open]').forEach(function (m) { if (m !== except) { m.open = false; } });
+    }
+    document.addEventListener('toggle', function (e) {
+        var menu = e.target;
+        if (!menu.classList || !menu.classList.contains('row-menu')) { return; }
+        if (!menu.open) { putBack(menu); return; }
+        closeAll(menu);
+        place(menu);
+    }, true);
+    document.addEventListener('click', function (e) {
+        var item = e.target.closest('.row-menu-item');
+        if (item) {
+            var list = item.closest('.row-menu-list');
+            var owner = list && list._rowMenu;
+            if (owner) { setTimeout(function () { owner.open = false; }, 0); }
+            return;
+        }
+        if (!e.target.closest('details.row-menu') && !e.target.closest('.row-menu-list')) { closeAll(null); }
+    });
+    document.addEventListener('keydown', function (e) {
+        var open = document.querySelector('details.row-menu[open]');
+        if (!open) { return; }
+        if (e.key === 'Escape') {
+            open.open = false;
+            var t = open.querySelector('.row-menu-toggle');
+            if (t) { t.focus(); }
+            return;
+        }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            var items = Array.prototype.slice.call(listOf(open).querySelectorAll('.row-menu-item'));
+            if (!items.length) { return; }
+            var i = items.indexOf(document.activeElement);
+            i = e.key === 'ArrowDown' ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1);
+            items[i].focus();
+            e.preventDefault();
+        }
+    });
+    window.addEventListener('scroll', function (e) {
+        if (e.target && e.target.closest && e.target.closest('.row-menu-list')) { return; }
+        closeAll(null);
+    }, true);
+    window.addEventListener('resize', function () { closeAll(null); });
+})();

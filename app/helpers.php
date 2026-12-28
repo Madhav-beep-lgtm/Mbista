@@ -9466,3 +9466,96 @@ function statement_company_name(string $name): string
 {
     return trim((string) preg_replace('/\s*\(\s*(?:client[\s_-]*)?books\s*\)\s*$/i', '', trim($name)));
 }
+
+/**
+ * How many records elsewhere belong to this client: tasks, contracts,
+ * documents, messages, tickets, deadlines, receipts, and the vouchers in its
+ * own books. Deleting a client makes the database delete many of these with
+ * it, so a client with any of them is suspended instead of deleted.
+ * Access links (portal logins, staff access, provider links) do not count.
+ */
+function client_profile_linked_record_count(int $clientId): int
+{
+    static $references = null;
+    if ($references === null) {
+        $references = [];
+        $rows = db()->query("SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = 'client_profiles'")->fetchAll(PDO::FETCH_NUM);
+        foreach ($rows as [$table, $column]) {
+            $table = (string) $table;
+            $column = (string) $column;
+            if (in_array($table, ['client_portal_users', 'client_service_provider_entities', 'staff_client_accounting_access'], true)
+                || !preg_match('/^[A-Za-z0-9_]+$/', $table . $column)) {
+                continue;
+            }
+            $references[] = [$table, $column];
+        }
+    }
+    $count = 0;
+    foreach ($references as [$table, $column]) {
+        $check = db()->prepare('SELECT COUNT(*) FROM `' . $table . '` WHERE `' . $column . '` = ?');
+        $check->execute([$clientId]);
+        $count += (int) $check->fetchColumn();
+    }
+    $books = db()->prepare('SELECT books_company_id FROM client_profiles WHERE id = ?');
+    $books->execute([$clientId]);
+    $booksCompanyId = (int) $books->fetchColumn();
+    if ($booksCompanyId > 0 && table_exists('vouchers')) {
+        $vouchers = db()->prepare('SELECT COUNT(*) FROM vouchers WHERE company_id = ?');
+        $vouchers->execute([$booksCompanyId]);
+        $count += (int) $vouchers->fetchColumn();
+    }
+    return $count;
+}
+
+/** Suspend or re-activate a client and its sign-in together. */
+function client_profile_set_status(int $clientId, bool $active, int $actorId): void
+{
+    $client = db()->prepare('SELECT user_id FROM client_profiles WHERE id = ?');
+    $client->execute([$clientId]);
+    $userId = $client->fetchColumn();
+    if ($userId === false) {
+        throw new RuntimeException('Client not found.');
+    }
+    db()->prepare('UPDATE client_profiles SET client_status = ?, is_active = ? WHERE id = ?')
+        ->execute([$active ? 'active' : 'suspended', $active ? 1 : 0, $clientId]);
+    db()->prepare('UPDATE users SET status = ? WHERE id = ?')->execute([$active ? 'active' : 'inactive', (int) $userId]);
+    log_activity('client_profile', $clientId, $active ? 'activated' : 'suspended', 'Client status updated.', $actorId);
+}
+
+/**
+ * Delete a client only when nothing else belongs to it; otherwise suspend it,
+ * so no documents, messages, work or books are lost. Returns what happened.
+ */
+function client_profile_delete_or_suspend(int $clientId, int $actorId): string
+{
+    $client = db()->prepare('SELECT user_id FROM client_profiles WHERE id = ?');
+    $client->execute([$clientId]);
+    $userId = $client->fetchColumn();
+    if ($userId === false) {
+        throw new RuntimeException('Client not found.');
+    }
+    if (client_profile_linked_record_count($clientId) > 0) {
+        client_profile_set_status($clientId, false, $actorId);
+        return 'This client has records (work, documents, messages or books), so it was suspended instead of deleted. Nothing was lost.';
+    }
+    $ownTransaction = !db()->inTransaction();
+    try {
+        if ($ownTransaction) {
+            db()->beginTransaction();
+        }
+        db()->prepare('DELETE FROM client_profiles WHERE id = ?')->execute([$clientId]);
+        db()->prepare('DELETE FROM users WHERE id = ?')->execute([(int) $userId]);
+        if ($ownTransaction) {
+            db()->commit();
+        }
+    } catch (PDOException $exception) {
+        if ($ownTransaction && db()->inTransaction()) {
+            db()->rollBack();
+        }
+        // Something still points at this client or its sign-in: keep it, suspended.
+        client_profile_set_status($clientId, false, $actorId);
+        return 'This client is still linked to other records, so it was suspended instead of deleted. Nothing was lost.';
+    }
+    log_activity('client_profile', $clientId, 'deleted', 'Client permanently deleted.', $actorId);
+    return 'Client deleted.';
+}
