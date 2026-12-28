@@ -55,6 +55,9 @@ check(voucher_bill_due($bill, '2026-08-11', 0.0)['interest'] === 0.0, 'No rate, 
 check(voucher_bill_due(['left' => 0.0] + $bill, '2026-08-11', 12.0) === ['status' => 'Paid', 'days' => null, 'interest' => 0.0], 'Paid');
 check(voucher_bill_due(['due_date' => ''] + $bill, '2026-08-11', 12.0)['status'] === 'No due date', 'Opening balance');
 
+// --- Aging columns ---
+check(array_map(voucher_bill_bucket(...), [null, -3, 0, 1, 30, 31, 60, 61, 90, 91]) === ['current', 'current', 'current', 'b30', 'b30', 'b60', 'b60', 'b90', 'b90', 'b90plus'], 'Each bill falls in one aging column');
+
 // --- Vouchers that bring bills in ---
 $purchase = [$line(2, 'debit', 100), $line(3, 'credit', 60), $line(3, 'credit', 40)];
 $context = ['type' => 'purchase', 'reference_no' => 'S-9', 'date' => '2026-08-05', 'due_date' => '2026-09-04', 'positions' => [3 => ['bills' => [], 'advance' => 0.0]]];

@@ -714,4 +714,13 @@
   .company-delete-reasons { margin: 10px 0 14px; padding-left: 20px; display: grid; gap: 4px; }
   .company-delete-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; margin-top: 14px; }
   .company-delete-form label { display: grid; gap: 6px; flex: 0 1 340px; }
+  .company-delete-form.is-force { flex-direction: column; align-items: stretch; max-width: 560px; }
+  .company-delete-form.is-force label { flex: none; }
+  .company-delete-form.is-force .button { align-self: flex-start; }
+  .company-delete-form .company-delete-tick { display: flex; align-items: flex-start; gap: 10px; }
+  .company-delete-tick input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; }
+  .company-delete-counts { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .company-delete-counts li { padding: 6px 12px; border: 1px solid #fda29b; border-radius: 999px; background: #fef3f2; color: #7a271a; }
+  .company-delete-all { margin: 0 0 12px; } .company-delete-all summary { cursor: pointer; font-weight: 600; }
+  .company-delete-all ul { columns: 240px; margin: 8px 0 0; padding-left: 20px; }
 }

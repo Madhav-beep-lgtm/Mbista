@@ -36,6 +36,9 @@ $headerStaffCompany = !empty($currentUser['company_id']) ? company_by_id((int) $
             <a href="<?= e(url('staff/index.php?view=home')) ?>"><?= icon('dashboard') ?>Dashboard</a>
             <a href="<?= e(url('staff/index.php?view=clients')) ?>"><?= icon('clients') ?>My Clients</a>
             <a href="<?= e(url('staff/index.php?view=tasks')) ?>"><?= icon('tasks') ?>Client Tasks</a>
+            <?php if (user_can_do('messages', 'view')): ?>
+                <a href="<?= e(url('admin/messages.php')) ?>"><?= icon('messages') ?>Messages</a>
+            <?php endif; ?>
             <?php if (user_can_do('clients', 'view')): ?>
                 <span class="admin-nav-group">Manage Clients</span>
                 <a href="<?= e(url('admin/manage-clients.php')) ?>"><?= icon('clients') ?>Client Accounting</a>
@@ -49,14 +52,9 @@ $headerStaffCompany = !empty($currentUser['company_id']) ? company_by_id((int) $
                     <a href="<?= e(url('admin/compliance.php?view=deadlines')) ?>"><?= icon('compliance') ?>Compliance</a>
                 <?php endif; ?>
             <?php endif; ?>
-            <?php if (user_can_do('messages', 'view') || user_can_do('tickets', 'view')): ?>
+            <?php if (user_can_do('tickets', 'view')): ?>
                 <span class="admin-nav-group">Communication</span>
-                <?php if (user_can_do('messages', 'view')): ?>
-                    <a href="<?= e(url('admin/messages.php')) ?>"><?= icon('messages') ?>Messages</a>
-                <?php endif; ?>
-                <?php if (user_can_do('tickets', 'view')): ?>
-                    <a href="<?= e(url('admin/tickets.php')) ?>"><?= icon('tickets') ?>Tickets</a>
-                <?php endif; ?>
+                <a href="<?= e(url('admin/tickets.php')) ?>"><?= icon('tickets') ?>Tickets</a>
             <?php endif; ?>
             <span class="admin-nav-group">HR &amp; Time</span>
             <a href="<?= e(url('admin/hr.php?view=attendance')) ?>"><?= icon('attendance') ?>Attendance</a>
@@ -101,7 +99,7 @@ $headerStaffCompany = !empty($currentUser['company_id']) ? company_by_id((int) $
             </div>
         </header>
         <div class="admin-content">
-            <nav class="admin-breadcrumb" aria-label="Breadcrumb"><a href="<?= e(url('staff/dashboard.php')) ?>">Dashboard</a> <span aria-hidden="true">&#8250;</span> <strong><?= e($pageTitle) ?></strong></nav>
+            <nav class="admin-breadcrumb" aria-label="Breadcrumb"><a href="<?= e(url('staff/index.php')) ?>">Dashboard</a> <span aria-hidden="true">&#8250;</span> <strong><?= e($pageTitle) ?></strong></nav>
             <div class="cr-head page-head"><div><h2><?= e($pageTitle) ?></h2></div></div>
             <?php if ($message = flash('success')): ?>
                 <div class="notice success flash-notice"><?= e($message) ?></div>

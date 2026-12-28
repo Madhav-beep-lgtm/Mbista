@@ -641,10 +641,11 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 
 <?php $emailPdfAction = rc_url([]); require __DIR__ . '/../../app/views/partials/email_pdf_dialog.php'; ?>
 <?php
-if ($reportId === 'bills-outstanding' && $billAccount === null) {
-    $report['details_url'] = rc_url(['report' => $reportId, 'ledger_id' => null]) . '&ledger_id=';
+if (in_array($reportId, ['bills-outstanding', 'party-wise', 'payables-aging'], true) && $billAccount === null) {
+    // Each line opens that account's own bills.
+    $report['details_url'] = rc_url(['report' => 'bills-outstanding', 'ledger_id' => null]) . '&ledger_id=';
     if ($compareReport !== null) {
-        $compareReport['details_url'] = rc_url(['report' => $reportId, 'from' => $compareFrom, 'to' => $compareTo, 'compare' => null, 'cfrom' => null, 'cto' => null, 'ledger_id' => null]) . '&ledger_id=';
+        $compareReport['details_url'] = rc_url(['report' => 'bills-outstanding', 'from' => $compareFrom, 'to' => $compareTo, 'compare' => null, 'cfrom' => null, 'cto' => null, 'ledger_id' => null]) . '&ledger_id=';
     }
 }
 ?>

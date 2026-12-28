@@ -13,7 +13,8 @@ function rc_report_registry(): array
         'ledger-report' => ['Ledger Report', 'Account statement with running balance', 'accounting'],
         'group-report' => ['Group Report', 'Summary by ledger groups', 'teams'],
         'consolidated' => ['Consolidated Report', 'Consolidated financials', 'companies'],
-        'party-wise' => ['Receivables Aging Report', 'Customer dues by age bucket', 'users'],
+        'party-wise' => ['Receivables Aging Report', 'What customers owe, by days past due', 'users'],
+        'payables-aging' => ['Payables Aging Report', 'What suppliers are owed, by days past due', 'users'],
         'bills-outstanding' => ['Unpaid Bills', 'What each customer owes and what each supplier is owed, bill by bill', 'invoices'],
         'cash-book' => ['Cash & Bank Book', 'Cash and bank transactions with running balance', 'bank'],
         'daybook' => ['Daybook', 'All day transactions', 'compliance'],
@@ -1313,7 +1314,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
 
         case 'bills-outstanding': {
             require_once __DIR__ . '/voucher_types.php';
-            $accounts = voucher_bill_accounts($scopeCompanyId, voucher_ledger_directory($scopeCompanyId));
+            $accounts = voucher_bill_report_accounts($scopeCompanyId, voucher_ledger_directory($scopeCompanyId));
             uasort($accounts, static fn (array $a, array $b): int => strnatcasecmp((string) $a['name'], (string) $b['name']));
             $detailId = (int) ($ctx['ledger_id'] ?? 0);
 
@@ -1406,111 +1407,52 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             ];
         }
 
-        case 'party-wise': {
-            if (!table_exists('accounting_parties')) {
-                return ['subtitle' => 'Party master not available yet.', 'columns' => [['Info', 'left', '']], 'rows' => [], 'totals' => null];
+        case 'party-wise':
+        case 'payables-aging': {
+            $isPayable = $reportId === 'payables-aging';
+            $party = $isPayable ? 'Supplier' : 'Customer';
+            $lines = voucher_bill_aging($scopeCompanyId, $to)[$isPayable ? -1 : 1];
+            $limits = [];
+            if (!$isPayable && table_exists('accounting_parties')) {
+                $limitStmt = db()->prepare('SELECT ledger_id, SUM(credit_limit) FROM accounting_parties WHERE company_id = ? AND ledger_id IS NOT NULL GROUP BY ledger_id');
+                $limitStmt->execute([$scopeCompanyId]);
+                $limits = $limitStmt->fetchAll(PDO::FETCH_KEY_PAIR);
             }
-            $stmt = db()->prepare('
-                SELECT ap.code, ap.name, ap.party_type,
-                       COALESCE((SELECT SUM(ti.total_amount) FROM task_invoices ti WHERE ti.party_id = ap.id AND LOWER(COALESCE(ti.status, "")) NOT IN ("cancelled", "draft") AND COALESCE(ti.issued_on, DATE(ti.created_at)) BETWEEN :f1 AND :t1), 0) AS sales_total,
-                       COALESCE((SELECT SUM(pr.payment_amount) FROM invoice_payment_requests pr INNER JOIN task_invoices ti2 ON ti2.id = pr.invoice_id WHERE ti2.party_id = ap.id AND pr.status IN ("paid", "partial") AND COALESCE(pr.payment_received_on, DATE(pr.requested_on)) BETWEEN :f2 AND :t2), 0) AS received_total,
-                       COALESCE((SELECT SUM(v.total_amount) FROM vouchers v WHERE v.party_id = ap.id AND v.voucher_type = "purchase" AND v.status = "posted" AND v.voucher_date BETWEEN :f3 AND :t3), 0) AS purchase_total,
-                       COALESCE((SELECT SUM(v2.total_amount) FROM vouchers v2 WHERE v2.party_id = ap.id AND v2.voucher_type = "payment" AND v2.status = "posted" AND v2.voucher_date BETWEEN :f4 AND :t4), 0) AS paid_total
-                FROM accounting_parties ap
-                WHERE ap.company_id = :company_id
-                ORDER BY ap.name ASC
-            ');
-            $stmt->execute(['f1' => $from, 't1' => $to, 'f2' => $from, 't2' => $to, 'f3' => $from, 't3' => $to, 'f4' => $from, 't4' => $to, 'company_id' => $scopeCompanyId]);
-            $parties = $stmt->fetchAll();
-
-            // Open sales invoices per party, bucketed by days overdue as at the report date.
-            $agingByParty = [];
-            if (table_exists('task_invoices') && column_exists('task_invoices', 'due_on')) {
-                $invStmt = db()->prepare("
-                    SELECT ti.party_id, ti.total_amount, ti.due_on,
-                           COALESCE(ti.issued_on, DATE(ti.created_at)) AS issued_on
-                    FROM task_invoices ti
-                    WHERE ti.company_id = :company_id
-                      AND COALESCE(ti.invoice_category, 'sales') <> 'purchase'
-                      AND LOWER(COALESCE(ti.status, '')) NOT IN ('paid', 'cancelled', 'draft')
-                      AND COALESCE(ti.issued_on, DATE(ti.created_at)) <= :to
-                ");
-                $invStmt->execute(['company_id' => $scopeCompanyId, 'to' => $to]);
-                foreach ($invStmt->fetchAll() as $inv) {
-                    $partyId = (int) ($inv['party_id'] ?? 0);
-                    $amount = (float) $inv['total_amount'];
-                    $due = (string) ($inv['due_on'] ?? '');
-                    $days = $due !== '' ? (int) floor((strtotime($to) - strtotime($due)) / 86400) : 0;
-                    $bucket = $days <= 0 ? 'current' : ($days <= 30 ? 'b30' : ($days <= 60 ? 'b60' : ($days <= 90 ? 'b90' : 'b90plus')));
-                    if (!isset($agingByParty[$partyId])) {
-                        $agingByParty[$partyId] = ['current' => 0.0, 'b30' => 0.0, 'b60' => 0.0, 'b90' => 0.0, 'b90plus' => 0.0];
-                    }
-                    $agingByParty[$partyId][$bucket] += $amount;
-                }
-            }
-
-            $idsByCode = [];
-            $idStmt = db()->prepare('SELECT id, code FROM accounting_parties WHERE company_id = :company_id');
-            $idStmt->execute(['company_id' => $scopeCompanyId]);
-            foreach ($idStmt->fetchAll() as $idRow) {
-                $idsByCode[(string) $idRow['code']] = (int) $idRow['id'];
-            }
-
+            $buckets = ['total', 'current', 'b30', 'b60', 'b90', 'b90plus'];
+            $late = static fn (array $line): string => number_format(($line['total'] - $line['current']) / $line['total'] * 100, 2) . '%';
             $rows = [];
-            $totals = ['out' => 0.0, 'current' => 0.0, 'b30' => 0.0, 'b60' => 0.0, 'b90' => 0.0, 'b90plus' => 0.0];
-            $creditLimits = [];
-            $limitStmt = db()->prepare('SELECT id, credit_limit FROM accounting_parties WHERE company_id = :company_id');
-            $limitStmt->execute(['company_id' => $scopeCompanyId]);
-            foreach ($limitStmt->fetchAll() as $limitRow) {
-                $creditLimits[(int) $limitRow['id']] = (float) ($limitRow['credit_limit'] ?? 0);
+            $sum = array_fill_keys($buckets, 0.0);
+            foreach ($lines as $ledgerId => $line) {
+                $cells = [$line['code'], $line['name']];
+                foreach ($buckets as $bucket) {
+                    $cells[] = rc_fmt($line[$bucket]);
+                    $sum[$bucket] += $line[$bucket];
+                }
+                if (!$isPayable) {
+                    $limit = (float) ($limits[$ledgerId] ?? 0);
+                    $cells[] = $limit > 0 ? rc_fmt($limit) : '–';
+                }
+                $cells[] = $late($line);
+                $rows[] = rc_row($cells, '', ['details' => (int) $ledgerId]);
             }
-            foreach ($parties as $p) {
-                if (!in_array((string) $p['party_type'], ['customer', 'both'], true)) {
-                    continue;
-                }
-                $partyId = $idsByCode[(string) $p['code']] ?? 0;
-                $aging = $agingByParty[$partyId] ?? ['current' => 0.0, 'b30' => 0.0, 'b60' => 0.0, 'b90' => 0.0, 'b90plus' => 0.0];
-                $outstanding = array_sum($aging);
-                $ledgerDue = max(0.0, (float) $p['sales_total'] - (float) $p['received_total']);
-                if ($outstanding < 0.005 && $ledgerDue >= 0.005) {
-                    // No due-dated invoices: treat the open balance as current.
-                    $aging['current'] = $ledgerDue;
-                    $outstanding = $ledgerDue;
-                }
-                if ($outstanding < 0.005) {
-                    continue;
-                }
-                $overdue = $outstanding - $aging['current'];
-                $limit = $creditLimits[$partyId] ?? 0.0;
-                $rows[] = [
-                    (string) $p['code'], (string) $p['name'],
-                    rc_fmt($outstanding), rc_fmt($aging['current']),
-                    rc_fmt($aging['b30']), rc_fmt($aging['b60']), rc_fmt($aging['b90']), rc_fmt($aging['b90plus']),
-                    $limit > 0 ? rc_fmt($limit) : '–',
-                    $outstanding > 0.004 ? number_format(($overdue / $outstanding) * 100, 2) . '%' : '–',
-                ];
-                $totals['out'] += $outstanding;
-                $totals['current'] += $aging['current'];
-                $totals['b30'] += $aging['b30'];
-                $totals['b60'] += $aging['b60'];
-                $totals['b90'] += $aging['b90'];
-                $totals['b90plus'] += $aging['b90plus'];
-            }
-            $totalOverdue = $totals['out'] - $totals['current'];
+            $asAt = date('d M Y', strtotime($to));
+
             return [
-                'number' => '6',
-                'title' => 'Receivables Aging Report',
+                'title' => $isPayable ? 'Payables Aging Report' : 'Receivables Aging Report',
+                'empty' => ($isPayable ? 'Nothing is owed to suppliers' : 'Nothing is owed by customers') . ' as at ' . $asAt . '. Only approved vouchers are counted.',
+                'name_cell' => 1, // Ten columns: the details button is its icon alone.
                 'as_at' => true,
-                'subtitle' => 'Customer dues bucketed by days overdue as at ' . date('d M Y', strtotime($to)) . '.',
-                'columns' => [
-                    ['Code', 'left', ''], ['Customer', 'left', ''],
-                    ['Total Outstanding', 'right', ''], ['Current', 'right', ''],
-                    ['1 - 30 Days', 'right', ''], ['31 - 60 Days', 'right', ''],
-                    ['61 - 90 Days', 'right', ''], ['Above 90 Days', 'right', ''],
-                    ['Credit Limit', 'right', ''], ['Overdue %', 'right', ''],
-                ],
+                'subtitle' => $rows === []
+                    ? ($isPayable ? 'Nothing is owed to suppliers' : 'Nothing is owed by customers') . ' as at ' . $asAt . '. Only approved vouchers count.'
+                    : ($isPayable ? 'What suppliers are owed' : 'What customers owe') . ' as at ' . $asAt . ', by days past the due date. Bills not due yet, and opening balances, are under Current.',
+                'columns' => array_merge(
+                    [['Code', 'left', ''], [$party, 'left', ''], [$isPayable ? 'Total Payable' : 'Total Outstanding', 'right', ''], ['Current', 'right', ''],
+                        ['1 - 30 Days', 'right', ''], ['31 - 60 Days', 'right', ''], ['61 - 90 Days', 'right', ''], ['Above 90 Days', 'right', '']],
+                    $isPayable ? [] : [['Credit Limit', 'right', '']],
+                    [['Overdue %', 'right', '']]
+                ),
                 'rows' => $rows,
-                'totals' => ['', 'Total', rc_fmt($totals['out']), rc_fmt($totals['current']), rc_fmt($totals['b30']), rc_fmt($totals['b60']), rc_fmt($totals['b90']), rc_fmt($totals['b90plus']), '', $totals['out'] > 0.004 ? number_format(($totalOverdue / $totals['out']) * 100, 2) . '%' : '–'],
+                'totals' => $rows === [] ? null : array_merge(['', 'Total'], array_map(rc_fmt(...), array_values($sum)), $isPayable ? [] : [''], [$late($sum)]),
             ];
         }
 
@@ -3089,7 +3031,7 @@ function rc_render_table(array $report, bool $hasGroups, string $ledgerLinkBase 
         </thead>
         <tbody>
             <?php if ($report['rows'] === []): ?>
-                <tr><td colspan="<?= count($report['columns']) + ($detailsUrl !== '' ? 1 : 0) ?>">No data for the selected filters.</td></tr>
+                <tr><td colspan="<?= count($report['columns']) + ($detailsUrl !== '' ? 1 : 0) ?>"><?= e((string) ($report['empty'] ?? 'No data for the selected filters.')) ?></td></tr>
             <?php endif; ?>
             <?php foreach ($report['rows'] as $row): ?>
                 <?php
@@ -3120,7 +3062,7 @@ function rc_render_table(array $report, bool $hasGroups, string $ledgerLinkBase 
                     <?php foreach ($cells as $cellIndex => $cell): ?>
                         <td class="align-<?= e($report['columns'][$cellIndex][1] ?? 'left') ?><?= $cellIndex === $labelCell ? ' rpt-cell-main' : '' ?>"><?php if ($ledgerLinkBase !== '' && (int) ($meta['ledger_id'] ?? 0) > 0 && $cellIndex === $labelCell): ?><a class="rc-ledger-link" href="<?= e($ledgerLinkBase . (int) $meta['ledger_id']) ?>"><?= e((string) $cell) ?></a><?php else: ?><?= e((string) $cell) ?><?php endif; ?></td>
                     <?php endforeach; ?>
-                    <?php if ($detailsUrl !== ''): ?><td class="align-right"><?php if (!empty($meta['details'])): ?><a class="button secondary is-compact" href="<?= e($detailsUrl . (int) $meta['details']) ?>" aria-label="View details of <?= e((string) ($cells[0] ?? '')) ?>"><?= icon('eye') ?>View details</a><?php endif; ?></td><?php endif; ?>
+                    <?php if ($detailsUrl !== ''): ?><td class="align-right"><?php if (!empty($meta['details'])): ?><a class="button secondary is-compact" href="<?= e($detailsUrl . (int) $meta['details']) ?>" title="View details" aria-label="View details of <?= e((string) ($cells[(int) ($report['name_cell'] ?? 0)] ?? '')) ?>"><?= icon('eye') ?><?= empty($report['name_cell']) ? 'View details' : '' ?></a><?php endif; ?></td><?php endif; ?>
                 </tr>
             <?php endforeach; ?>
             <?php if ($report['totals'] !== null): ?>
@@ -3386,7 +3328,7 @@ function rc_workbook(array $report, array $meta): array
         }
     }
     if ((array) ($report['rows'] ?? []) === []) {
-        $push(['No data for the selected filters.'], 'body');
+        $push([(string) ($report['empty'] ?? 'No data for the selected filters.')], 'body');
     }
 
     if (($report['totals'] ?? null) !== null) {

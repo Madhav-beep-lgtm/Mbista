@@ -319,7 +319,7 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .card, .form-card, .panel, .mbw-card { padding: var(--space-4); }
 .mbw-card + .mbw-card, .form-card + .form-card { margin-top: var(--space-4); }
 /* Side by side in a grid, the grid sets the gap. */
-.mbw-row-charts > .mbw-card + .mbw-card { margin-top: 0; }
+.mbw-row-charts > .mbw-card + .mbw-card, .mbw-row-tables > .mbw-card + .mbw-card { margin-top: 0; }
 .mbw-tabbar + .frm-main { margin-top: var(--space-4); }
 .mbw-card-head, .frm-section-head, .jw-card-head, .stc-head, .ov-card-head {
   display: flex; min-height: 40px; margin: calc(var(--space-4) * -1) calc(var(--space-4) * -1) var(--space-4);
@@ -754,6 +754,12 @@ body.admin-layout .vch-table, body.admin-layout .frm-entries { width: auto; min-
 .mbw-legend-dot { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; } .mbw-legend-dot.is-line { height: 3px; vertical-align: middle; border-radius: 2px; }
 .mbw-legend-item, .mbw-due { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .mbw-legend-label, .mbw-due-label, .mbw-legend-pct { color: var(--color-text-muted); }
+.mbw-legend-item > div { flex: 1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-3); }
+.mbw-legend-pct { min-width: 56px; text-align: right; }
+.ad-donut { width: min(150px, 100%); aspect-ratio: 1; margin: auto; border-radius: 50%; display: grid; place-items: center; }
+.ad-donut span { width: 66%; aspect-ratio: 1; border-radius: 50%; background: var(--color-surface); }
+.ad-expense-list > div { display: grid; gap: 6px; } .ad-expense-list > div > span { display: flex; justify-content: space-between; gap: var(--space-3); }
+.ad-expense-list em { font-style: normal; font-variant-numeric: tabular-nums; } .ad-expense-list progress { width: 100%; }
 .mbw-donut-box, .mbw-chart-wrap, .ad-panel, .ad-consolidation-panel,
 .mbw-flow-panel, .party-master-link-banner {
   min-width: 0; padding: var(--space-4); border: 1px solid var(--color-border);
@@ -2393,6 +2399,15 @@ body.sidebar-collapsed .admin-nav a .ui-icon { width: 18px; height: 18px; }
   .company-delete-reasons { margin: 10px 0 14px; padding-left: 20px; display: grid; gap: 4px; }
   .company-delete-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; margin-top: 14px; }
   .company-delete-form label { display: grid; gap: 6px; flex: 0 1 340px; }
+  .company-delete-form.is-force { flex-direction: column; align-items: stretch; max-width: 560px; }
+  .company-delete-form.is-force label { flex: none; }
+  .company-delete-form.is-force .button { align-self: flex-start; }
+  .company-delete-form .company-delete-tick { display: flex; align-items: flex-start; gap: 10px; }
+  .company-delete-tick input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; }
+  .company-delete-counts { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .company-delete-counts li { padding: 6px 12px; border: 1px solid #fda29b; border-radius: 999px; background: #fef3f2; color: #7a271a; }
+  .company-delete-all { margin: 0 0 12px; } .company-delete-all summary { cursor: pointer; font-weight: 600; }
+  .company-delete-all ul { columns: 240px; margin: 8px 0 0; padding-left: 20px; }
 }
 
 /* SOURCE: print.css */

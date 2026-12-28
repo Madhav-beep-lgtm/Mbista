@@ -7,66 +7,39 @@ require_staff_admin_or_client_books();
 require_company_context();
 $repairErrors = accounting_module_repair_database();
 
-function accounting_dashboard_aging(int $companyId, int $fiscalYearId, int $ledgerId, string $chargeType, string $asOfDate): array
+/** One side of voucher_bill_aging() as the slices of a card. */
+function accounting_dashboard_aging(array $lines): array
 {
     $buckets = [
-        ['label' => '0 - 30 Days', 'amount' => 0.0, 'color' => '#22a861'],
-        ['label' => '31 - 60 Days', 'amount' => 0.0, 'color' => '#f2b705'],
-        ['label' => '61 - 90 Days', 'amount' => 0.0, 'color' => '#f57520'],
-        ['label' => '90+ Days', 'amount' => 0.0, 'color' => '#e83d3d'],
+        ['key' => 'current', 'label' => 'Not due yet', 'color' => '#2b7de9'],
+        ['key' => 'b30', 'label' => '1 - 30 Days late', 'color' => '#22a861'],
+        ['key' => 'b60', 'label' => '31 - 60 Days late', 'color' => '#f2b705'],
+        ['key' => 'b90', 'label' => '61 - 90 Days late', 'color' => '#f57520'],
+        ['key' => 'b90plus', 'label' => '90+ Days late', 'color' => '#e83d3d'],
     ];
-    if ($ledgerId <= 0) {
-        return $buckets;
-    }
-
-    $stmt = db()->prepare('
-        SELECT v.voucher_date AS entry_date, ve.entry_type, ve.amount
-        FROM voucher_entries ve
-        INNER JOIN vouchers v ON v.id = ve.voucher_id
-        WHERE v.company_id = :company_id
-          AND v.fiscal_year_id = :fiscal_year_id
-          AND v.status = \'posted\'
-          AND ve.ledger_id = :ledger_id
-          AND v.voucher_date <= :as_of_date
-        ORDER BY entry_date ASC, ve.id ASC
-    ');
-    $stmt->execute([
-        'company_id' => $companyId,
-        'fiscal_year_id' => $fiscalYearId,
-        'ledger_id' => $ledgerId,
-        'as_of_date' => $asOfDate,
-    ]);
-
-    $charges = [];
-    $settlements = 0.0;
-    foreach ($stmt->fetchAll() as $row) {
-        $amount = (float) $row['amount'];
-        if ((string) $row['entry_type'] === $chargeType) {
-            $charges[] = ['date' => (string) $row['entry_date'], 'amount' => $amount];
-        } else {
-            $settlements += $amount;
-        }
-    }
-
-    $asOf = new DateTimeImmutable($asOfDate);
-    foreach ($charges as $charge) {
-        $remaining = (float) $charge['amount'];
-        if ($settlements > 0) {
-            $applied = min($remaining, $settlements);
-            $remaining -= $applied;
-            $settlements -= $applied;
-        }
-        if ($remaining <= 0) {
-            continue;
-        }
-
-        $entryDate = new DateTimeImmutable((string) $charge['date']);
-        $days = max(0, (int) $entryDate->diff($asOf)->format('%r%a'));
-        $index = $days <= 30 ? 0 : ($days <= 60 ? 1 : ($days <= 90 ? 2 : 3));
-        $buckets[$index]['amount'] += $remaining;
+    foreach ($buckets as $index => $bucket) {
+        $buckets[$index]['amount'] = array_sum(array_column($lines, $bucket['key']));
     }
 
     return $buckets;
+}
+
+/** What is overdue and what falls due this week, over one or more companies' voucher_bill_aging(). */
+function accounting_dashboard_due(array $agings): array
+{
+    $due = array_fill_keys(['overdue_receivable', 'overdue_payable', 'next7'], ['amount' => 0.0, 'count' => 0]);
+    foreach ($agings as $aging) {
+        foreach ([1 => 'overdue_receivable', -1 => 'overdue_payable'] as $side => $key) {
+            foreach ($aging[$side] as $line) {
+                $due[$key]['amount'] += $line['total'] - $line['current'];
+                $due[$key]['count'] += $line['late_count'];
+                $due['next7']['amount'] += $line['week'];
+                $due['next7']['count'] += $line['week_count'];
+            }
+        }
+    }
+
+    return $due;
 }
 
 function accounting_dashboard_donut_style(array $buckets): string
@@ -326,8 +299,9 @@ $cashLedgers = array_values(array_filter($ledgerRows, static fn (array $ledger):
 usort($cashLedgers, static fn (array $a, array $b): int => ((float) $b['debit_total'] - (float) $b['credit_total']) <=> ((float) $a['debit_total'] - (float) $a['credit_total']));
 $cashLedgers = array_slice($cashLedgers, 0, 5);
 
-$receivableAging = accounting_dashboard_aging($companyId, $fiscalYearId, (int) ($receivableLedger['id'] ?? 0), 'debit', $asOfDate);
-$payableAging = accounting_dashboard_aging($companyId, $fiscalYearId, (int) ($payableLedger['id'] ?? 0), 'credit', $asOfDate);
+$billAging = voucher_bill_aging($companyId, $asOfDate);
+$receivableAging = accounting_dashboard_aging($billAging[1]);
+$payableAging = accounting_dashboard_aging($billAging[-1]);
 $receivableAgingTotal = array_sum(array_column($receivableAging, 'amount'));
 $payableAgingTotal = array_sum(array_column($payableAging, 'amount'));
 
@@ -476,38 +450,9 @@ $cashFlowSegments = [
 $cashFlowTotalAbs = array_sum(array_map(static fn (array $seg): float => abs((float) $seg['amount']), $cashFlowSegments));
 
 // ---------------------------------------------------------------------------
-// Upcoming due: invoice due dates (receivable side + purchase bills).
+// Upcoming due: every unpaid bill, customer and supplier side.
 // ---------------------------------------------------------------------------
-$dueSummary = [
-    'overdue_receivable' => ['amount' => 0.0, 'count' => 0],
-    'overdue_payable' => ['amount' => 0.0, 'count' => 0],
-    'next7' => ['amount' => 0.0, 'count' => 0],
-];
-if (table_exists('task_invoices') && column_exists('task_invoices', 'due_on')) {
-    $dueStmt = db()->prepare('
-        SELECT
-            SUM(CASE WHEN due_on < :today1 AND COALESCE(invoice_category, \'sales\') <> \'purchase\' THEN total_amount ELSE 0 END) AS overdue_recv_amount,
-            SUM(CASE WHEN due_on < :today2 AND COALESCE(invoice_category, \'sales\') <> \'purchase\' THEN 1 ELSE 0 END) AS overdue_recv_count,
-            SUM(CASE WHEN due_on < :today3 AND COALESCE(invoice_category, \'sales\') = \'purchase\' THEN total_amount ELSE 0 END) AS overdue_pay_amount,
-            SUM(CASE WHEN due_on < :today4 AND COALESCE(invoice_category, \'sales\') = \'purchase\' THEN 1 ELSE 0 END) AS overdue_pay_count,
-            SUM(CASE WHEN due_on >= :today5 AND due_on < DATE_ADD(:today6, INTERVAL 7 DAY) THEN total_amount ELSE 0 END) AS next7_amount,
-            SUM(CASE WHEN due_on >= :today7 AND due_on < DATE_ADD(:today8, INTERVAL 7 DAY) THEN 1 ELSE 0 END) AS next7_count
-        FROM task_invoices
-        WHERE company_id = :company_id
-          AND due_on IS NOT NULL
-          AND LOWER(COALESCE(status, \'\')) NOT IN (\'paid\', \'cancelled\', \'draft\')
-    ');
-    $dueStmt->execute([
-        'company_id' => $companyId,
-        'today1' => $today, 'today2' => $today, 'today3' => $today, 'today4' => $today,
-        'today5' => $today, 'today6' => $today, 'today7' => $today, 'today8' => $today,
-    ]);
-    if ($dueRow = $dueStmt->fetch()) {
-        $dueSummary['overdue_receivable'] = ['amount' => (float) $dueRow['overdue_recv_amount'], 'count' => (int) $dueRow['overdue_recv_count']];
-        $dueSummary['overdue_payable'] = ['amount' => (float) $dueRow['overdue_pay_amount'], 'count' => (int) $dueRow['overdue_pay_count']];
-        $dueSummary['next7'] = ['amount' => (float) $dueRow['next7_amount'], 'count' => (int) $dueRow['next7_count']];
-    }
-}
+$dueSummary = accounting_dashboard_due([$billAging]);
 
 // ---------------------------------------------------------------------------
 // Bank accounts: cash/bank ledgers with optional account metadata + last move.
@@ -705,31 +650,7 @@ if ($isGroupDashboard) {
         }
 
         // Group upcoming due across every company.
-        if (table_exists('task_invoices') && column_exists('task_invoices', 'due_on') && $groupCompanyIds !== []) {
-            $idList = implode(',', array_map('intval', $groupCompanyIds));
-            $groupDueStmt = db()->prepare('
-                SELECT
-                    SUM(CASE WHEN due_on < :today1 AND COALESCE(invoice_category, \'sales\') <> \'purchase\' THEN total_amount ELSE 0 END) AS overdue_recv_amount,
-                    SUM(CASE WHEN due_on < :today2 AND COALESCE(invoice_category, \'sales\') <> \'purchase\' THEN 1 ELSE 0 END) AS overdue_recv_count,
-                    SUM(CASE WHEN due_on < :today3 AND COALESCE(invoice_category, \'sales\') = \'purchase\' THEN total_amount ELSE 0 END) AS overdue_pay_amount,
-                    SUM(CASE WHEN due_on < :today4 AND COALESCE(invoice_category, \'sales\') = \'purchase\' THEN 1 ELSE 0 END) AS overdue_pay_count,
-                    SUM(CASE WHEN due_on >= :today5 AND due_on < DATE_ADD(:today6, INTERVAL 7 DAY) THEN total_amount ELSE 0 END) AS next7_amount,
-                    SUM(CASE WHEN due_on >= :today7 AND due_on < DATE_ADD(:today8, INTERVAL 7 DAY) THEN 1 ELSE 0 END) AS next7_count
-                FROM task_invoices
-                WHERE company_id IN (' . $idList . ')
-                  AND due_on IS NOT NULL
-                  AND LOWER(COALESCE(status, \'\')) NOT IN (\'paid\', \'cancelled\', \'draft\')
-            ');
-            $groupDueStmt->execute([
-                'today1' => $today, 'today2' => $today, 'today3' => $today, 'today4' => $today,
-                'today5' => $today, 'today6' => $today, 'today7' => $today, 'today8' => $today,
-            ]);
-            if ($dueRow = $groupDueStmt->fetch()) {
-                $dueSummary['overdue_receivable'] = ['amount' => (float) $dueRow['overdue_recv_amount'], 'count' => (int) $dueRow['overdue_recv_count']];
-                $dueSummary['overdue_payable'] = ['amount' => (float) $dueRow['overdue_pay_amount'], 'count' => (int) $dueRow['overdue_pay_count']];
-                $dueSummary['next7'] = ['amount' => (float) $dueRow['next7_amount'], 'count' => (int) $dueRow['next7_count']];
-            }
-        }
+        $dueSummary = accounting_dashboard_due(array_map(static fn ($id): array => voucher_bill_aging((int) $id, $asOfDate), $groupCompanyIds));
     }
 
     // Group-wide KPI row; drill-downs land on the consolidated report.
@@ -911,7 +832,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <span class="mbw-info"><?= icon('about') ?></span>
         </div>
         <div class="mbw-due-list">
-            <a class="mbw-due" href="<?= e(url('admin/accounting-parties.php?tab=sales')) ?>">
+            <a class="mbw-due" href="<?= e(accounting_dashboard_report_url('party-wise', $fiscalYearId, $fromDate, $toDate, $businessType)) ?>">
                 <span class="mbw-chip tone-red"><?= icon('card') ?></span>
                 <div>
                     <div class="mbw-due-label">Overdue Receivables</div>
@@ -919,7 +840,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <div class="mbw-due-sub tone-red"><?= (int) $dueSummary['overdue_receivable']['count'] ?> Invoices</div>
                 </div>
             </a>
-            <a class="mbw-due" href="<?= e(url('admin/accounting-parties.php?tab=purchases')) ?>">
+            <a class="mbw-due" href="<?= e(accounting_dashboard_report_url('payables-aging', $fiscalYearId, $fromDate, $toDate, $businessType)) ?>">
                 <span class="mbw-chip tone-amber"><?= icon('receipt-voucher') ?></span>
                 <div>
                     <div class="mbw-due-label">Overdue Payables</div>
@@ -927,7 +848,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <div class="mbw-due-sub tone-amber"><?= (int) $dueSummary['overdue_payable']['count'] ?> Bills</div>
                 </div>
             </a>
-            <a class="mbw-due" href="<?= e(accounting_dashboard_report_url('party-wise', $fiscalYearId, $fromDate, $toDate, $businessType)) ?>">
+            <a class="mbw-due" href="<?= e(accounting_dashboard_report_url('bills-outstanding', $fiscalYearId, $fromDate, $toDate, $businessType)) ?>">
                 <span class="mbw-chip tone-blue"><?= icon('calendar') ?></span>
                 <div>
                     <div class="mbw-due-label">Due in Next 7 Days</div>
@@ -1049,7 +970,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 
 <?php if (!$isGroupDashboard): ?>
 <div class="mbw-row-tables">
-    <?php foreach ([['title' => 'Receivables Aging', 'totalLabel' => 'Total Outstanding', 'total' => $receivableAgingTotal, 'buckets' => $receivableAging, 'report' => 'party-wise'], ['title' => 'Payables Aging', 'totalLabel' => 'Total Payable', 'total' => $payableAgingTotal, 'buckets' => $payableAging, 'report' => 'party-wise']] as $aging): ?>
+    <?php foreach ([['title' => 'Receivables Aging', 'totalLabel' => 'Total Outstanding', 'total' => $receivableAgingTotal, 'buckets' => $receivableAging, 'report' => 'party-wise'], ['title' => 'Payables Aging', 'totalLabel' => 'Total Payable', 'total' => $payableAgingTotal, 'buckets' => $payableAging, 'report' => 'payables-aging']] as $aging): ?>
         <section class="mbw-card" data-collapsible aria-label="<?= e($aging['title']) ?>">
             <div class="mbw-card-head">
                 <h2><?= e($aging['title']) ?></h2>

@@ -1031,7 +1031,9 @@ function rbac_modules(): array
         'documents'  => ['label' => 'Documents',             'actions' => ['view', 'create', 'edit']],
         'compliance' => ['label' => 'Compliance',            'actions' => ['view', 'edit']],
         'clients'    => ['label' => 'Clients',               'actions' => ['view', 'create', 'edit']],
-        'messages'   => ['label' => 'Messages',              'actions' => ['view', 'create']],
+        // Always on for staff (user_can_do). The ticks stay so that someone given
+        // messages only keeps a custom list: an empty list means level defaults.
+        'messages'   => ['label' => 'Messages (all staff have this)', 'actions' => ['view', 'create']],
         'tickets'    => ['label' => 'Support Tickets',       'actions' => ['view', 'create', 'edit']],
         'hr'         => ['label' => 'HR & Attendance',       'actions' => ['view', 'edit', 'approve']],
         // Reference-only recipe costing for hospitality clients. view = pages
@@ -1190,6 +1192,11 @@ function user_can_do(string $module, string $action, ?array $user = null): bool
     }
 
     $userId = (int) $user['id'];
+
+    // Every staff member can be written to, so every one can read and answer.
+    if ($module === 'messages') {
+        return true;
+    }
 
     // In the books of a client assigned to them, a staff member approves and
     // posts their own entries: wherever they may enter work, they may also

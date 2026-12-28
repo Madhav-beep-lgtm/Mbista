@@ -54,6 +54,64 @@ function voucher_bill_accounts(int $companyId, array $directory): array
     return $accounts;
 }
 
+/** The accounts the due reports cover: the ones above, and everything filed under trade receivables or payables. */
+function voucher_bill_report_accounts(int $companyId, array $directory): array
+{
+    return voucher_bill_accounts($companyId, $directory)
+        + array_filter($directory, static fn (array $ledger): bool => !empty($ledger['roles']['receivable']) || !empty($ledger['roles']['payable']));
+}
+
+/** Which column of an aging report a bill falls in. A bill with no due date is not late. */
+function voucher_bill_bucket(?int $daysLate): string
+{
+    return match (true) {
+        $daysLate === null || $daysLate <= 0 => 'current',
+        $daysLate <= 30 => 'b30',
+        $daysLate <= 60 => 'b60',
+        $daysLate <= 90 => 'b90',
+        default => 'b90plus',
+    };
+}
+
+/**
+ * What is still unpaid on each account, split by how many days it is past due.
+ *
+ * $to picks the vouchers that count; lateness is never counted past today.
+ * Accounts with nothing unpaid, or only an advance, are left out.
+ *
+ * @return array [1 => customers, -1 => suppliers], each ledger id => figures
+ */
+function voucher_bill_aging(int $companyId, string $to): array
+{
+    require_once __DIR__ . '/voucher_types.php';
+    $accounts = voucher_bill_report_accounts($companyId, voucher_ledger_directory($companyId));
+    uasort($accounts, static fn (array $a, array $b): int => strnatcasecmp((string) $a['name'], (string) $b['name']));
+    $on = min($to, date('Y-m-d'));
+    $result = [1 => [], -1 => []];
+    foreach (voucher_bill_positions($companyId, $accounts, 0, $to) as $id => $position) {
+        $line = ['name' => (string) $accounts[$id]['name'], 'code' => (string) $accounts[$id]['code'], 'total' => 0.0, 'current' => 0.0, 'b30' => 0.0,
+            'b60' => 0.0, 'b90' => 0.0, 'b90plus' => 0.0, 'late_count' => 0, 'week' => 0.0, 'week_count' => 0];
+        foreach ($position['bills'] as $bill) {
+            if ($bill['left'] < 0.005) {
+                continue;
+            }
+            $days = voucher_bill_due($bill, $on, 0.0)['days'];
+            $line[voucher_bill_bucket($days)] += $bill['left'];
+            $line['total'] += $bill['left'];
+            $line['late_count'] += $days > 0 ? 1 : 0;
+            if ($days !== null && $days <= 0 && $days > -7) { // Falls due within the next seven days.
+                $line['week'] += $bill['left'];
+                $line['week_count']++;
+            }
+        }
+        if ($line['total'] >= 0.005) {
+            $result[voucher_bill_sign($accounts[$id])][$id] = $line;
+        }
+    }
+
+    return $result;
+}
+
 /** The rows a voucher saved for one account; none for the older amount-and-due-date form. */
 function voucher_bill_stored_rows(mixed $stored): array
 {
@@ -270,6 +328,10 @@ function voucher_bill_positions(int $companyId, array $accounts, int $excludeVou
     }
     $marks = implode(',', array_fill(0, count($ids), '?'));
     $due = column_exists('vouchers', 'due_date') ? 'v.due_date' : 'NULL';
+    // An invoice posted by the invoicing screens keeps its due date on the invoice.
+    if (table_exists('task_invoices') && column_exists('task_invoices', 'due_on') && column_exists('vouchers', 'source_type') && column_exists('vouchers', 'source_id')) {
+        $due = "COALESCE({$due}, (SELECT ti.due_on FROM task_invoices ti WHERE v.source_type = 'task_invoice' AND ti.id = v.source_id AND ti.company_id = v.company_id))";
+    }
     $details = column_exists('vouchers', 'bill_details_json') ? 'v.bill_details_json' : 'NULL';
     $sql = "SELECT v.id, v.voucher_no, v.reference_no, COALESCE(v.voucher_date, DATE(v.posted_at)) AS bill_date, {$due} AS due_date,
             {$details} AS details, m.ledger_id, m.net
