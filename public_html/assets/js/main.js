@@ -1495,7 +1495,7 @@ document.addEventListener('DOMContentLoaded', () => {
       var btn = composer.querySelector('.chat-send');
       if (btn) { setTimeout(function () { btn.disabled = true; }, 0); }
     });
-    if (!('ontouchstart' in window)) { text.focus(); }
+    if (!('ontouchstart' in window)) { text.focus({ preventScroll: true }); }
   }
 
   var form = app.querySelector('[data-chat-new]');
