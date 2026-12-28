@@ -89,6 +89,57 @@ function voucher_bill_find(array $bills, string $key, string $billNo): ?string
 }
 
 /**
+ * The bills a payment row reaches, in the order they take the money. Usually
+ * one; every bill on the voucher when the row was saved before that voucher's
+ * own invoice numbers were known.
+ */
+function voucher_bill_targets(array $bills, string $key, string $billNo): array
+{
+    if (isset($bills[$key])) {
+        return [$key];
+    }
+    $voucherId = (int) $key;
+    $same = $voucherId > 0 ? array_filter($bills, static fn (array $bill): bool => $bill['voucher_id'] === $voucherId) : [];
+    if ($same !== []) {
+        $named = array_filter($same, static fn (array $bill): bool => $billNo !== '' && strcasecmp($bill['bill_no'], $billNo) === 0);
+
+        return array_keys($named ?: $same);
+    }
+    $found = voucher_bill_find($bills, $key, $billNo);
+    if ($found !== null) {
+        return [$found];
+    }
+
+    return $billNo === '' ? [] : array_keys(array_filter($bills, static fn (array $bill): bool => strcasecmp((string) ($bill['ref'] ?? ''), $billNo) === 0));
+}
+
+/**
+ * How late a bill is on a date, and the interest that would have run on it.
+ *
+ * The interest is a figure for the report only: simple interest on what is
+ * still unpaid, from the due date, at the account's yearly rate. Nothing posts it.
+ *
+ * @return array{status: string, days: ?int, interest: float} days past due, negative while not yet due
+ */
+function voucher_bill_due(array $bill, string $on, float $rate): array
+{
+    if ($bill['left'] < 0.005) {
+        return ['status' => 'Paid', 'days' => null, 'interest' => 0.0];
+    }
+    $due = voucher_bill_date($bill['due_date'] ?? '');
+    if ($due === '') {
+        return ['status' => 'No due date', 'days' => null, 'interest' => 0.0];
+    }
+    $days = (int) (new DateTimeImmutable($due))->diff(new DateTimeImmutable($on))->format('%r%a');
+
+    return [
+        'status' => $days > 0 ? 'Overdue' : ($days === 0 ? 'Due today' : 'Not due'),
+        'days' => $days,
+        'interest' => $days > 0 ? round($bill['left'] * $rate / 100 * $days / 365, 2) : 0.0,
+    ];
+}
+
+/**
  * Every bill of one account, and what is left on each.
  *
  * $movements: one row per voucher in date order - voucher_id, voucher_no, date,
@@ -108,7 +159,8 @@ function voucher_bill_state(int $sign, float $opening, array $movements): array
             $bills[$key]['amount'] = round($bills[$key]['amount'] + $row['amount'], 2);
             return;
         }
-        $bills[$key] = ['key' => $key, 'voucher_id' => $voucherId, 'bill_no' => $billNo, 'paid' => 0.0, 'auto' => 0.0] + $row;
+        $bills[$key] = ['key' => $key, 'voucher_id' => $voucherId, 'bill_no' => $billNo, 'ref' => '', 'paid' => 0.0, 'auto' => 0.0];
+        $bills[$key] = array_merge($bills[$key], $row);
     };
     $opening = round($opening * $sign, 2);
     if ($opening > 0) {
@@ -128,6 +180,7 @@ function voucher_bill_state(int $sign, float $opening, array $movements): array
         }
         foreach ($rows as $row) {
             $raise((int) $move['voucher_id'], trim((string) ($row['bill_no'] ?? '')) ?: $ownNo, [
+                'ref' => trim((string) ($move['reference_no'] ?? '')),
                 'date' => (string) $move['date'],
                 'due_date' => (string) ($row['due_date'] ?? '') ?: ((string) ($move['due_date'] ?? '') ?: (string) $move['date']),
                 'amount' => round((float) $row['amount'], 2),
@@ -145,13 +198,14 @@ function voucher_bill_state(int $sign, float $opening, array $movements): array
         }
         foreach ($rows as $row) {
             $part = round((float) ($row['amount'] ?? 0), 2);
-            $key = ($row['type'] ?? '') === 'against'
-                ? voucher_bill_find($bills, (string) ($row['key'] ?? ''), (string) ($row['bill_no'] ?? '')) : null;
-            $taken = $key !== null ? min($part, max(0.0, round($bills[$key]['amount'] - $bills[$key]['paid'], 2))) : 0.0;
-            if ($key !== null) {
+            $targets = ($row['type'] ?? '') === 'against'
+                ? voucher_bill_targets($bills, (string) ($row['key'] ?? ''), (string) ($row['bill_no'] ?? '')) : [];
+            foreach ($targets as $key) {
+                $taken = min($part, max(0.0, round($bills[$key]['amount'] - $bills[$key]['paid'], 2)));
                 $bills[$key]['paid'] = round($bills[$key]['paid'] + $taken, 2);
+                $part = round($part - $taken, 2);
             }
-            $unmatched = round($unmatched + $part - $taken, 2);
+            $unmatched = round($unmatched + $part, 2);
         }
     }
     foreach ($bills as &$bill) {
@@ -162,6 +216,44 @@ function voucher_bill_state(int $sign, float $opening, array $movements): array
     unset($bill);
 
     return ['bills' => $bills, 'advance' => $unmatched];
+}
+
+/**
+ * The customer invoices behind each restaurant day sheet voucher.
+ *
+ * A day sheet posts one voucher for the whole day, but the sheet lists every
+ * invoice with its own number, and that is the number the customer pays by.
+ *
+ * @return array ledger id => voucher id => bill rows
+ */
+function voucher_bill_day_sheet_rows(int $companyId, array $ids): array
+{
+    if ($ids === [] || !table_exists('hospitality_sales_invoice_lines')) {
+        return [];
+    }
+    $marks = implode(',', array_fill(0, count($ids), '?'));
+    $stmt = db()->prepare("SELECT ledger_id, voucher_id, invoice_no, SUM(total_amount) AS amount
+        FROM hospitality_sales_invoice_lines
+        WHERE company_id = ? AND ledger_id IN ({$marks}) AND voucher_id IS NOT NULL
+        GROUP BY ledger_id, voucher_id, invoice_no ORDER BY MIN(id)");
+    $stmt->execute(array_merge([$companyId], $ids));
+    $rows = [];
+    $unusable = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $line) {
+        $ledgerId = (int) $line['ledger_id'];
+        $voucherId = (int) $line['voucher_id'];
+        $amount = round((float) $line['amount'], 2);
+        if ($amount < 0) {
+            $unusable[] = [$ledgerId, $voucherId]; // A return on the sheet: keep that day as one bill.
+        } elseif ($amount > 0) {
+            $rows[$ledgerId][$voucherId][] = ['type' => 'new', 'bill_no' => trim((string) $line['invoice_no']), 'due_date' => '', 'amount' => $amount];
+        }
+    }
+    foreach ($unusable as [$ledgerId, $voucherId]) {
+        unset($rows[$ledgerId][$voucherId]);
+    }
+
+    return $rows;
 }
 
 /**
@@ -198,6 +290,13 @@ function voucher_bill_positions(int $companyId, array $accounts, int $excludeVou
             'date' => (string) $row['bill_date'], 'due_date' => (string) $row['due_date'], 'net' => (float) $row['net'],
             'stored' => $decoded[$voucherId][(int) $row['ledger_id']] ?? null,
         ];
+    }
+    foreach (voucher_bill_day_sheet_rows($companyId, $ids) as $ledgerId => $vouchers) {
+        foreach ($movements[$ledgerId] ?? [] as $index => $move) {
+            if ($move['net'] > 0 && voucher_bill_stored_rows($move['stored']) === [] && isset($vouchers[$move['voucher_id']])) {
+                $movements[$ledgerId][$index]['stored'] = ['rows' => $vouchers[$move['voucher_id']]];
+            }
+        }
     }
     $openings = [];
     if (column_exists('ledgers', 'opening_balance') && column_exists('ledgers', 'opening_side')) {

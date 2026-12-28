@@ -18,6 +18,7 @@ if (!column_exists('ledgers', 'pan_no') || !column_exists('ledgers', 'parent_led
     include __DIR__ . '/../../app/views/partials/admin_footer.php';
     exit;
 }
+$hasInterest = column_exists('ledgers', 'interest_rate'); // Added by the deployment's schema step.
 $companyId = (int) current_company()['id'];
 $editAccount = null;
 if ($editId > 0) {
@@ -79,6 +80,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!empty($values['is_cash_equivalent']) && $nature !== 'asset') throw new InvalidArgumentException('Cash or cash equivalent is available for asset accounts only.');
         foreach (['is_fixed_asset', 'maintain_bill_by_bill', 'use_cost_centre', 'is_cash_equivalent'] as $field) $metadata[$field] = empty($values[$field]) ? 0 : 1;
         if (!$isGroup) $metadata['pan_no'] = $panNo ?: null;
+        if (!$isGroup && $hasInterest) {
+            $interest = in_array($nature, ['asset', 'liability'], true) ? trim((string) ($values['interest_rate'] ?? '')) : '';
+            if ($interest !== '' && (!is_numeric($interest) || (float) $interest < 0 || (float) $interest > 100)) throw new InvalidArgumentException('Interest rate must be between 0 and 100 percent a year.');
+            $metadata['interest_rate'] = round((float) $interest, 2);
+        }
         db()->beginTransaction();
         // Serialize code allocation for this company's unified creation flow.
         $lock = db()->prepare('SELECT id FROM companies WHERE id = :cid FOR UPDATE');
@@ -163,7 +169,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if (!$isGroup) {
             $partyId = sync_party_from_chart_ledger($companyId, $id, (int) current_user()['id']);
-            if ($partyId > 0) db()->prepare('UPDATE accounting_parties SET pan_no = ? WHERE id = ? AND company_id = ?')->execute([$panNo ?: null, $partyId, $companyId]);
+            // Only a PAN changed here is carried over: one kept on the party alone must not be wiped by saving this form.
+            if ($partyId > 0 && $panNo !== trim((string) ($editAccount['pan_no'] ?? ''))) db()->prepare('UPDATE accounting_parties SET pan_no = ? WHERE id = ? AND company_id = ?')->execute([$panNo ?: null, $partyId, $companyId]);
             if ($opening !== '' && in_array($nature, ['asset', 'liability', 'equity'], true)) {
                 $openingError = post_ledger_opening_balance($companyId, $id, (float) $opening, $side, (int) current_user()['id']);
                 if ($openingError !== null) throw new InvalidArgumentException($openingError);
@@ -222,6 +229,12 @@ $field = static fn (string $key): string => e((string) ($values[$key] ?? ''));
             <label>Amount<input type="number" name="opening_balance" min="0" step="0.01" value="<?= $field('opening_balance') ?>"></label>
             <label>Side<select name="opening_side"><option value="debit">Debit (Dr)</option><option value="credit" <?= ($values['opening_side'] ?? '') === 'credit' ? 'selected' : '' ?>>Credit (Cr)</option></select></label>
         </div></fieldset>
+        <?php if ($hasInterest): ?>
+        <fieldset id="account-interest"><legend>Interest on late bills</legend><div class="workspace-form-grid">
+            <label>Interest rate (% a year)<input type="number" name="interest_rate" min="0" max="100" step="0.01" value="<?= (float) ($values['interest_rate'] ?? 0) > 0 ? $field('interest_rate') : '' ?>"></label>
+            <p class="muted">Shown in the Unpaid Bills report only. It is never posted to the books.</p>
+        </div></fieldset>
+        <?php endif; ?>
         <fieldset><legend>Type</legend><div class="actions">
             <?php foreach (['is_fixed_asset'=>'Fixed Asset','maintain_bill_by_bill'=>'Maintain bill by bill','use_cost_centre'=>'Cost centre','is_cash_equivalent'=>'Cash or cash equivalent','is_cash_or_bank'=>'Cash / bank group'] as $key=>$label): ?>
                 <label class="checkbox-line" <?= $key === 'is_cash_or_bank' ? 'id="account-bank-group"' : '' ?>><input type="checkbox" name="<?= $key ?>" value="1" <?= !empty($values[$key]) ? 'checked' : '' ?>><?= $label ?></label>
@@ -254,6 +267,8 @@ document.addEventListener('DOMContentLoaded', function () {
         const opening = document.getElementById('account-opening');
         opening.disabled = group || ['revenue','expense'].includes(nature.value);
         opening.hidden = opening.disabled;
+        const interest = document.getElementById("account-interest");
+        if (interest) { interest.hidden = interest.disabled = group || !['asset','liability'].includes(nature.value); }
         ['account-contact', 'account-bank'].forEach(function (id) {
             const section = document.getElementById(id);
             section.disabled = ['revenue','expense'].includes(nature.value);

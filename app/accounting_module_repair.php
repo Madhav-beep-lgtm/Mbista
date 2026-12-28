@@ -6,6 +6,7 @@ function accounting_repair_account_creation_schema(): void
         accounting_repair_add_column('ledger_groups', 'parent_group_id', '`parent_group_id` INT UNSIGNED DEFAULT NULL');
         accounting_repair_add_column('ledgers', 'parent_ledger_id', '`parent_ledger_id` INT UNSIGNED DEFAULT NULL');
         accounting_repair_add_column('ledgers', 'pan_no', '`pan_no` VARCHAR(60) DEFAULT NULL');
+        accounting_repair_add_column('ledgers', 'interest_rate', '`interest_rate` DECIMAL(6,2) NOT NULL DEFAULT 0.00');
         accounting_repair_add_index('ledgers', 'idx_ledgers_parent', 'KEY `idx_ledgers_parent` (`parent_ledger_id`)');
         accounting_repair_add_constraint('ledgers', 'fk_ledgers_parent', 'CONSTRAINT `fk_ledgers_parent` FOREIGN KEY (`parent_ledger_id`) REFERENCES `ledgers` (`id`) ON DELETE RESTRICT');
         foreach (['ledgers', 'ledger_groups'] as $table) {

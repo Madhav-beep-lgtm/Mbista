@@ -38,6 +38,23 @@ check($state['bills']['30|N']['paid'] === 10.0 && $state['bills']['30|N']['auto'
 $state = voucher_bill_state(1, 0, [$move(40, '2026-08-01', 100, 'Z'), $move(41, '2026-08-02', -90, '', [['type' => 'against', 'key' => '40|Z', 'amount' => 90]]), $move(42, '2026-08-02', -90, '', [['type' => 'against', 'key' => '40|Z', 'amount' => 90]])]);
 check($state['bills']['40|Z']['left'] === 0.0 && $state['advance'] === 80.0, 'A bill is never settled for more than it is');
 
+// --- Restaurant day sheets: one voucher, each invoice its own bill ---
+$sheet = [['type' => 'new', 'bill_no' => 'INV-1', 'due_date' => '', 'amount' => 60], ['type' => 'new', 'bill_no' => 'INV-2', 'due_date' => '', 'amount' => 40]];
+$state = voucher_bill_state(1, 0, [$move(50, '2026-08-01', 100, 'Day sheet 1', $sheet), $move(51, '2026-08-01', 30, 'Other'),
+    $move(52, '2026-08-05', -75, '', [['type' => 'against', 'key' => '50|Day sheet 1', 'bill_no' => 'Day sheet 1', 'amount' => 75]])]);
+check($state['bills']['50|INV-1']['left'] === 0.0 && $state['bills']['50|INV-2']['left'] === 25.0 && $state['bills']['51|Other']['left'] === 30.0, 'A payment that named the day sheet stays on its invoices');
+$state = voucher_bill_state(1, 0, [$move(51, '2026-08-01', 30, 'Other'), $move(50, '2026-08-01', 100, 'Day sheet 1', $sheet), $move(52, '2026-08-05', -75, 'Day sheet 1')]);
+check($state['bills']['50|INV-2']['left'] === 25.0 && $state['bills']['51|Other']['left'] === 30.0 && $balances($state, 55), 'So does an older payment by reference');
+
+// --- How late, and the interest shown for it ---
+$bill = ['left' => 36500.0, 'due_date' => '2026-08-01'];
+check(voucher_bill_due($bill, '2026-08-11', 12.0) === ['status' => 'Overdue', 'days' => 10, 'interest' => 120.0], 'Interest runs from the due date');
+check(voucher_bill_due($bill, '2026-08-01', 12.0) === ['status' => 'Due today', 'days' => 0, 'interest' => 0.0], 'Due today');
+check(voucher_bill_due($bill, '2026-07-30', 12.0) === ['status' => 'Not due', 'days' => -2, 'interest' => 0.0], 'No interest before the due date');
+check(voucher_bill_due($bill, '2026-08-11', 0.0)['interest'] === 0.0, 'No rate, no interest');
+check(voucher_bill_due(['left' => 0.0] + $bill, '2026-08-11', 12.0) === ['status' => 'Paid', 'days' => null, 'interest' => 0.0], 'Paid');
+check(voucher_bill_due(['due_date' => ''] + $bill, '2026-08-11', 12.0)['status'] === 'No due date', 'Opening balance');
+
 // --- Vouchers that bring bills in ---
 $purchase = [$line(2, 'debit', 100), $line(3, 'credit', 60), $line(3, 'credit', 40)];
 $context = ['type' => 'purchase', 'reference_no' => 'S-9', 'date' => '2026-08-05', 'due_date' => '2026-09-04', 'positions' => [3 => ['bills' => [], 'advance' => 0.0]]];

@@ -327,6 +327,18 @@ body.admin-layout .vch-table, body.admin-layout .frm-entries { width: auto; min-
 .rc-table tr[data-level="1"] td.rpt-cell-main { padding-left:34px; }
 .rc-table tr[data-level="2"] td.rpt-cell-main { padding-left:56px; }
 .rc-table tr[data-level="1"] td { font-weight:600; }
+.rc-bill-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:16px 20px; }
+.rc-bill-head h2 { margin:0; font-size:18px; }
+.rc-bill-head p { margin:4px 0 0; font-size:13px; }
+.rc-table .rpt-tone-late td:nth-child(3) { color:var(--color-danger); font-weight:600; }
+.rc-table .rpt-tone-ok td:nth-child(3) { color:var(--color-success); font-weight:600; }
+.rc-table td .button.is-compact { min-height:32px; height:32px; padding:0 12px; font-size:13px; white-space:nowrap; }
+#account-interest .muted { align-self:end; margin:0 0 10px; font-size:13px; }
+@media (max-width: 640px) {
+  .rc-table.responsive-list tbody td { border-width:0 0 1px !important; }
+  .rc-table.responsive-list tbody td::before { text-align:left; }
+  .rc-table.responsive-list tbody td[data-card-title] { display:block; right:var(--space-3); padding:0 !important; border:0 !important; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
+}
 .reports-center-page .rc-table tr[data-node] { cursor:pointer; }
 .reports-center-page .rc-table tr[data-node] td.rpt-cell-main::before { content:""; display:inline-block; width:6px; height:6px; margin-right:10px; border-right:2px solid var(--color-text-muted); border-bottom:2px solid var(--color-text-muted); transform:translateY(-3px) rotate(45deg); }
 .reports-center-page .rc-table tr.is-collapsed td.rpt-cell-main::before { transform:translateY(-1px) rotate(-45deg); }

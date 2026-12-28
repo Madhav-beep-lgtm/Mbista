@@ -118,7 +118,7 @@ if ($fyClampStart !== '' && $fyClampEnd !== '') {
 }
 
 $voucherType = '';
-$ledgerFilterId = $reportId === 'ledger-report' ? (int) ($_GET['ledger_id'] ?? 0) : 0;
+$ledgerFilterId = in_array($reportId, ['ledger-report', 'bills-outstanding'], true) ? (int) ($_GET['ledger_id'] ?? 0) : 0;
 $groupFilterId = $reportId === 'group-report' ? (int) ($_GET['group_id'] ?? 0) : 0;
 $itemFilterId = $reportId === 'stock-ledger' ? (int) ($_GET['item_id'] ?? 0) : 0;
 $businessType = $companyBusinessType;
@@ -471,9 +471,10 @@ if (table_exists('inventory_items')) {
 
 $bodyClass = 'admin-layout accounting-module-page reports-center-page';
 $showItemFilter = $reportId === 'stock-ledger' && $allItems !== [] && ($companyBusinessProfile['show_inventory'] ?? false);
+$billAccount = $report['bill_account'] ?? null;
 // Balance the visible report-specific controls across two desktop rows.
 $filterControlCount = 2 + ($supportsDimensions ? 3 : 0)
-    + (in_array($reportId, ['ledger-report', 'group-report', 'salary-sheet'], true) ? 1 : 0)
+    + (in_array($reportId, ['ledger-report', 'group-report', 'salary-sheet'], true) || $billAccount !== null ? 1 : 0)
     + ($showItemFilter ? 1 : 0) + ($compareEnabled ? 2 : 0)
     + 2 + ($reportId === 'trial-balance' ? 1 : 0) + ($hasHierarchy ? 1 : 0); // Apply+Clear share one cell, plus Export
 $filterColumns = (int) ceil($filterControlCount / 2);
@@ -571,6 +572,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             </select>
         </label>
         <?php endif; ?>
+        <?php if ($billAccount !== null): ?>
+            <input type="hidden" name="ledger_id" value="<?= (int) $billAccount['id'] ?>">
+            <label>Account<input value="<?= e($billAccount['name']) ?>" readonly></label>
+        <?php endif; ?>
         <?php if ($reportId === 'group-report'): ?>
         <label>Group
             <select name="group_id">
@@ -635,6 +640,26 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 </form>
 
 <?php $emailPdfAction = rc_url([]); require __DIR__ . '/../../app/views/partials/email_pdf_dialog.php'; ?>
+<?php
+if ($reportId === 'bills-outstanding' && $billAccount === null) {
+    $report['details_url'] = rc_url(['report' => $reportId, 'ledger_id' => null]) . '&ledger_id=';
+    if ($compareReport !== null) {
+        $compareReport['details_url'] = rc_url(['report' => $reportId, 'from' => $compareFrom, 'to' => $compareTo, 'compare' => null, 'cfrom' => null, 'cto' => null, 'ledger_id' => null]) . '&ledger_id=';
+    }
+}
+?>
+<?php if ($billAccount !== null): ?>
+<div class="mbw-card rc-bill-head">
+    <div>
+        <h2><?= e($billAccount['name']) ?></h2>
+        <p class="muted"><?= e($billAccount['note']) ?></p>
+    </div>
+    <div class="actions">
+        <?php if ($scopeCompanyId === $companyId && user_can_do('accounting', 'edit')): ?><a class="button secondary" href="<?= e(url('admin/create-account.php?edit_id=' . (int) $billAccount['id'])) ?>#account-interest"><?= icon('edit') ?>Interest rate</a><?php endif; ?>
+        <a class="button secondary" href="<?= e(rc_url(['ledger_id' => null])) ?>"><?= icon('layers') ?>All accounts</a>
+    </div>
+</div>
+<?php endif; ?>
 <section class="rc2-preview mbw-card" id="rc2Preview" aria-label="Report preview">
 <div class="rpt-fullwidth">
     <main class="rc-report-view rpt-statement" id="rc2Statement">

@@ -14,7 +14,7 @@ function rc_report_registry(): array
         'group-report' => ['Group Report', 'Summary by ledger groups', 'teams'],
         'consolidated' => ['Consolidated Report', 'Consolidated financials', 'companies'],
         'party-wise' => ['Receivables Aging Report', 'Customer dues by age bucket', 'users'],
-        'bills-outstanding' => ['Unpaid Bills', 'Every bill still to receive or to pay, with its due date', 'invoices'],
+        'bills-outstanding' => ['Unpaid Bills', 'What each customer owes and what each supplier is owed, bill by bill', 'invoices'],
         'cash-book' => ['Cash & Bank Book', 'Cash and bank transactions with running balance', 'bank'],
         'daybook' => ['Daybook', 'All day transactions', 'compliance'],
         'sales-register' => ['Sales Register', 'Sales transaction details', 'invoices'],
@@ -1315,40 +1315,81 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             require_once __DIR__ . '/voucher_types.php';
             $accounts = voucher_bill_accounts($scopeCompanyId, voucher_ledger_directory($scopeCompanyId));
             uasort($accounts, static fn (array $a, array $b): int => strnatcasecmp((string) $a['name'], (string) $b['name']));
+            $detailId = (int) ($ctx['ledger_id'] ?? 0);
+
+            // One account: every bill on it.
+            if (isset($accounts[$detailId])) {
+                $account = $accounts[$detailId];
+                $position = voucher_bill_positions($scopeCompanyId, [$detailId => $account], 0, $to)[$detailId];
+                $rate = 0.0;
+                if (column_exists('ledgers', 'interest_rate')) {
+                    $rateStmt = db()->prepare('SELECT interest_rate FROM ledgers WHERE id = ? AND company_id = ?');
+                    $rateStmt->execute([$detailId, $scopeCompanyId]);
+                    $rate = (float) $rateStmt->fetchColumn();
+                }
+                $on = min($to, date('Y-m-d')); // A bill is not late yet on a day still to come.
+                $open = $paid = [];
+                $sum = ['amount' => 0.0, 'settled' => 0.0, 'left' => 0.0, 'interest' => 0.0];
+                foreach ($position['bills'] as $bill) {
+                    $due = voucher_bill_due($bill, $on, $rate);
+                    $settled = $bill['paid'] + $bill['auto'];
+                    $dayText = $due['days'] === null || $due['days'] === 0 ? '–'
+                        : ($due['days'] < 0 ? 'in ' : '') . abs($due['days']) . (abs($due['days']) === 1 ? ' day' : ' days');
+                    $row = rc_row([$bill['bill_no'], app_date_short($bill['due_date']) ?: '–', $due['status'], $dayText, rc_fmt($bill['amount']),
+                        rc_fmt($settled), rc_fmt($bill['left']), rc_fmt($due['interest'])], '', ['tone' => ['Overdue' => 'late', 'Paid' => 'ok'][$due['status']] ?? '']);
+                    if ($bill['left'] < 0.005) { $paid[] = $row; } else { $open[] = $row; }
+                    $sum['amount'] += $bill['amount'];
+                    $sum['settled'] += $settled;
+                    $sum['left'] += $bill['left'];
+                    $sum['interest'] += $due['interest'];
+                }
+                $rows = array_merge($open, $paid);
+                if ($position['advance'] > 0.004) {
+                    $rows[] = rc_row(['Advance, not matched to a bill', '–', '–', '–', '–', rc_fmt($position['advance']), rc_fmt(-$position['advance']), '–']);
+                    $sum['settled'] += $position['advance'];
+                    $sum['left'] -= $position['advance'];
+                }
+                $rateText = $rate > 0 ? 'Interest at ' . rtrim(rtrim(number_format($rate, 2), '0'), '.') . '% a year on the unpaid amount from its due date. For information only, not posted.'
+                    : 'No interest rate is set on this account.';
+
+                return [
+                    'title' => 'Unpaid Bills',
+                    'as_at' => true,
+                    'entity_line' => 'Account: ' . $account['name'],
+                    'subtitle' => $rateText,
+                    'bill_account' => ['id' => $detailId, 'name' => (string) $account['name'], 'note' => $rateText],
+                    'columns' => [['Bill Number', 'left', ''], ['Due Date', 'left', ''], ['Due Status', 'left', ''], ['Due Days', 'left', ''],
+                        ['Bill Amount', 'right', ''], ['Amount Paid', 'right', ''], ['Unpaid Amount', 'right', ''], ['Interest', 'right', '']],
+                    'rows' => $rows,
+                    'totals' => $rows === [] ? null : ['Total', '', '', '', rc_fmt($sum['amount']), rc_fmt($sum['settled']), rc_fmt($sum['left']), rc_fmt($sum['interest'])],
+                ];
+            }
+
+            // Every account that is not settled, one line each.
             $positions = voucher_bill_positions($scopeCompanyId, $accounts, 0, $to);
             $rows = [];
             foreach ([1 => 'To receive', -1 => 'To pay'] as $sign => $heading) {
                 $body = [];
-                $sum = 0.0;
+                $sum = [0.0, 0, 0.0, 0.0];
                 foreach ($accounts as $id => $account) {
                     if (voucher_bill_sign($account) !== $sign) {
                         continue;
                     }
-                    $lines = [];
-                    $owed = -(float) $positions[$id]['advance'];
-                    $node = 'b' . $id;
-                    foreach ($positions[$id]['bills'] as $bill) {
-                        if ($bill['left'] < 0.005) {
-                            continue;
-                        }
-                        $late = $bill['due_date'] !== '' ? (int) floor((strtotime(min($to, date('Y-m-d'))) - strtotime($bill['due_date'])) / 86400) : 0;
-                        $lines[] = rc_row([$bill['bill_no'], app_date_short($bill['date']), app_date_short($bill['due_date']), $late > 0 ? $late . ($late === 1 ? ' day' : ' days') : '–',
-                            rc_fmt($bill['amount']), rc_fmt($bill['paid'] + $bill['auto']), rc_fmt($bill['left'])],
-                            '', ['level' => 2, 'parent' => $node] + ($bill['voucher_id'] > 0 ? ['voucher_id' => $bill['voucher_id']] : []));
-                        $owed += $bill['left'];
-                    }
-                    if ($positions[$id]['advance'] > 0.004) {
-                        $lines[] = rc_row(['Advance, not matched to a bill', '', '', '', '', '', rc_fmt(-$positions[$id]['advance'])], '', ['level' => 2, 'parent' => $node]);
-                    }
-                    if ($lines === []) {
+                    $bills = $positions[$id]['bills'];
+                    $billed = array_sum(array_column($bills, 'amount'));
+                    $unpaid = round(array_sum(array_column($bills, 'left')) - $positions[$id]['advance'], 2);
+                    if (abs($unpaid) < 0.005) {
                         continue;
                     }
-                    $body[] = rc_row([(string) $account['name'], '', '', '', '', '', rc_fmt($owed)], 'bold', ['level' => 1, 'node' => $node, 'parent' => 's' . $sign]);
-                    array_push($body, ...$lines);
-                    $sum += $owed;
+                    $line = [$billed, count($bills), $billed - $unpaid, $unpaid];
+                    $body[] = rc_row([(string) $account['name'], rc_fmt($line[0]), (string) $line[1], rc_fmt($line[2]), rc_fmt($line[3])], '',
+                        ['level' => 1, 'parent' => 's' . $sign, 'details' => (int) $id]);
+                    foreach ($line as $index => $value) {
+                        $sum[$index] += $value;
+                    }
                 }
                 if ($body !== []) {
-                    $rows[] = rc_row([$heading, '', '', '', '', '', rc_fmt($sum)], 'bold', ['level' => 0, 'node' => 's' . $sign]);
+                    $rows[] = rc_row([$heading, rc_fmt($sum[0]), (string) $sum[1], rc_fmt($sum[2]), rc_fmt($sum[3])], 'bold', ['level' => 0, 'node' => 's' . $sign]);
                     array_push($rows, ...$body);
                 }
             }
@@ -1357,9 +1398,9 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                 'title' => 'Unpaid Bills',
                 'as_at' => true,
                 'subtitle' => $rows === [] ? 'No unpaid bills as at ' . date('d M Y', strtotime($to)) . '.'
-                    : 'Bills still open as at ' . date('d M Y', strtotime($to)) . '. A payment that named no bill is taken off the oldest bills first.',
-                'columns' => [['Bill', 'left', ''], ['Bill date', 'left', ''], ['Due date', 'left', ''], ['Overdue', 'left', ''],
-                    ['Bill amount', 'right', ''], ['Settled', 'right', ''], ['Unpaid', 'right', '']],
+                    : 'Accounts with bills still open as at ' . date('d M Y', strtotime($to)) . '. A payment that named no bill is taken off the oldest bills first.',
+                'columns' => [['Ledger Name', 'left', ''], ['Total Billed Amount', 'right', ''], ['Number of Bills', 'right', ''],
+                    ['Paid up to this date', 'right', ''], ['Unpaid', 'right', '']],
                 'rows' => $rows,
                 'totals' => null,
             ];
@@ -3000,6 +3041,8 @@ function rc_render_table(array $report, bool $hasGroups, string $ledgerLinkBase 
 {
     $isTrialBalance = ($report['title'] ?? '') === 'Trial Balance';
     $isProfitLoss = str_starts_with((string)($report['title'] ?? ''), 'Profit or Loss Statement');
+    // Set for the screen only: a printed or exported report has nothing to press.
+    $detailsUrl = (string) ($report['details_url'] ?? '');
     ?>
     <table class="rc-table<?= $isTrialBalance ? ' rc-trial-balance' : ($isProfitLoss ? ' rc-profit-loss' : '') ?>">
         <?php if ($isTrialBalance): ?>
@@ -3040,12 +3083,13 @@ function rc_render_table(array $report, bool $hasGroups, string $ledgerLinkBase 
                     <?php foreach ($report['columns'] as $col): ?>
                         <th class="align-<?= e($col[1]) ?>"><?= e($col[0]) ?></th>
                     <?php endforeach; ?>
+                    <?php if ($detailsUrl !== ''): ?><th class="align-right">Details</th><?php endif; ?>
                 </tr>
             <?php endif; ?>
         </thead>
         <tbody>
             <?php if ($report['rows'] === []): ?>
-                <tr><td colspan="<?= count($report['columns']) ?>">No data for the selected filters.</td></tr>
+                <tr><td colspan="<?= count($report['columns']) + ($detailsUrl !== '' ? 1 : 0) ?>">No data for the selected filters.</td></tr>
             <?php endif; ?>
             <?php foreach ($report['rows'] as $row): ?>
                 <?php
@@ -3055,6 +3099,7 @@ function rc_render_table(array $report, bool $hasGroups, string $ledgerLinkBase 
                 $classes = array_filter([
                     $style !== '' ? 'rpt-row-' . $style : '',
                     isset($meta['level']) ? 'rpt-lvl-' . (int) $meta['level'] : '',
+                    !empty($meta['tone']) ? 'rpt-tone-' . $meta['tone'] : '',
                 ]);
                 $attrs = '';
                 if (isset($meta['level'])) {
@@ -3075,6 +3120,7 @@ function rc_render_table(array $report, bool $hasGroups, string $ledgerLinkBase 
                     <?php foreach ($cells as $cellIndex => $cell): ?>
                         <td class="align-<?= e($report['columns'][$cellIndex][1] ?? 'left') ?><?= $cellIndex === $labelCell ? ' rpt-cell-main' : '' ?>"><?php if ($ledgerLinkBase !== '' && (int) ($meta['ledger_id'] ?? 0) > 0 && $cellIndex === $labelCell): ?><a class="rc-ledger-link" href="<?= e($ledgerLinkBase . (int) $meta['ledger_id']) ?>"><?= e((string) $cell) ?></a><?php else: ?><?= e((string) $cell) ?><?php endif; ?></td>
                     <?php endforeach; ?>
+                    <?php if ($detailsUrl !== ''): ?><td class="align-right"><?php if (!empty($meta['details'])): ?><a class="button secondary is-compact" href="<?= e($detailsUrl . (int) $meta['details']) ?>" aria-label="View details of <?= e((string) ($cells[0] ?? '')) ?>"><?= icon('eye') ?>View details</a><?php endif; ?></td><?php endif; ?>
                 </tr>
             <?php endforeach; ?>
             <?php if ($report['totals'] !== null): ?>
