@@ -191,7 +191,7 @@ function smtp_send(string $to, string $subject, array $headers, string $mimeBody
     $username = mail_cfg('smtp_username', 'MAIL_USERNAME', '');
     $password = mail_cfg('smtp_password', 'MAIL_PASSWORD', '');
     $encryption = strtolower(mail_cfg('smtp_encryption', 'MAIL_ENCRYPTION', 'tls'));
-    $timeout = 20;
+    $timeout = (int) ($GLOBALS['mail_timeout'] ?? 20);
 
     $remote = ($encryption === 'ssl' ? 'ssl://' : '') . $host;
     $errno = 0;

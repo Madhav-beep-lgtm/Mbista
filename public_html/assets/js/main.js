@@ -1471,6 +1471,21 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // One press, one message: sending takes a moment while the email goes out.
+  app.querySelectorAll('form[method="post"]').forEach(function (f) {
+    var btn = f.querySelector('button[type="submit"]');
+    var sending = false;
+    f.addEventListener('submit', function (e) {
+      if (sending) { e.preventDefault(); return; }
+      sending = true;
+      if (btn) { setTimeout(function () { btn.disabled = true; }, 0); }
+    });
+    window.addEventListener('pageshow', function () {
+      sending = false;
+      if (btn) { btn.disabled = false; }
+    });
+  });
+
   var composer = app.querySelector('[data-chat-composer]');
   if (composer) {
     var text = composer.querySelector('[data-chat-text]');
@@ -1491,10 +1506,6 @@ document.addEventListener('DOMContentLoaded', () => {
         fileName.textContent = f ? '📎 ' + f.name : '';
       });
     }
-    composer.addEventListener('submit', function () {
-      var btn = composer.querySelector('.chat-send');
-      if (btn) { setTimeout(function () { btn.disabled = true; }, 0); }
-    });
     if (!('ontouchstart' in window)) { text.focus({ preventScroll: true }); }
   }
 

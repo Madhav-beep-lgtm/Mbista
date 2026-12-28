@@ -8645,54 +8645,28 @@ function create_message_thread(int $companyId, ?int $clientId, string $subject, 
 
 /**
  * Tell everyone else in a chat, at their login email, that a message arrived.
- * Call it right after the message is saved. The emails leave once the page has
- * answered, so sending a message never waits for the mail server and a mail
- * problem never loses a message.
+ * Call it right after the message is saved: a mail problem is logged and never
+ * loses the message. The emails go out before the page answers. Sending them
+ * after litespeed_finish_request() lost them on the live server without an
+ * error; LiteSpeed can end the process once the page is delivered.
  */
 function notify_message_by_email(int $threadId, int $senderId): void
 {
-    static $queue = [];
-    static $registered = false;
+    ignore_user_abort(true);
     try {
         $stmt = db()->prepare('SELECT MAX(id) FROM messages WHERE thread_id = ? AND sender_id = ?');
         $stmt->execute([$threadId, $senderId]);
         $messageId = (int) $stmt->fetchColumn();
+        if ($messageId > 0) {
+            message_send_emails($messageId);
+        }
     } catch (Throwable $exception) {
-        return;
+        error_log('message email, chat ' . $threadId . ': ' . $exception->getMessage());
     }
-    if ($messageId <= 0) {
-        return;
-    }
-    $queue[$messageId] = true;
-    if ($registered) {
-        return;
-    }
-    $registered = true;
-    register_shutdown_function(static function () use (&$queue): void {
-        ignore_user_abort(true);
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            session_write_close();
-        }
-        if (function_exists('litespeed_finish_request')) {
-            litespeed_finish_request();
-        } elseif (function_exists('fastcgi_finish_request')) {
-            fastcgi_finish_request();
-        }
-        @set_time_limit(180);
-        foreach (array_keys($queue) as $id) {
-            try {
-                message_send_emails((int) $id);
-            } catch (Throwable $exception) {
-                error_log('message email ' . $id . ': ' . $exception->getMessage());
-            }
-        }
-    });
 }
 
 /**
- * Email one message to the other people in its chat. During a quick exchange a
- * person is emailed once: again only after they read the chat, or when the
- * unread messages before this one are more than 15 minutes old.
+ * Email one message to the other people in its chat. Every message is emailed.
  *
  * @return int how many emails were handed to the mail transport
  */
@@ -8712,7 +8686,7 @@ function message_send_emails(int $messageId): int
     if (!$message) {
         return 0;
     }
-    $peopleStmt = db()->prepare("SELECT u.id, u.name, u.email, u.role, p.last_read_at
+    $peopleStmt = db()->prepare("SELECT u.id, u.name, u.email, u.role
         FROM message_thread_participants p INNER JOIN users u ON u.id = p.user_id
         WHERE p.thread_id = :t AND u.id <> :s AND u.status = 'active'");
     $peopleStmt->execute(['t' => (int) $message['thread_id'], 's' => (int) $message['sender_id']]);
@@ -8724,10 +8698,6 @@ function message_send_emails(int $messageId): int
         require_once __DIR__ . '/mailer.php';
     }
 
-    $recentStmt = db()->prepare('SELECT COUNT(*) FROM messages
-        WHERE thread_id = :t AND id < :m AND sender_id <> :u
-          AND created_at > DATE_SUB(:at, INTERVAL 15 MINUTE)
-          AND (:r1 IS NULL OR created_at > :r2)');
     $sender = trim((string) preg_replace('/\s+/', ' ', (string) $message['sender_name']));
     if ($message['sender_role'] === 'customer' && !empty($message['organization_name'])) {
         $sender .= ' (' . $message['organization_name'] . ')';
@@ -8739,14 +8709,11 @@ function message_send_emails(int $messageId): int
     $previousScope = $GLOBALS['mail_settings_company_id'] ?? null;
     // Always the firm's own mail account, whoever is signed in.
     $GLOBALS['mail_settings_company_id'] = (int) $message['company_id'];
+    // The sender is waiting for the page, so do not wait long for a dead server.
+    $GLOBALS['mail_timeout'] = 8;
     $sent = 0;
     try {
         foreach ($people as $person) {
-            $recentStmt->execute(['t' => (int) $message['thread_id'], 'm' => $messageId, 'u' => (int) $person['id'],
-                'at' => $message['created_at'], 'r1' => $person['last_read_at'], 'r2' => $person['last_read_at']]);
-            if ((int) $recentStmt->fetchColumn() > 0) {
-                continue;
-            }
             $isClient = $person['role'] === 'customer';
             $from = $isClient && !empty($message['firm_name']) ? $sender . ', ' . $message['firm_name'] : $sender;
             $path = $isClient ? 'dashboard.php?view=messages&thread_id=' : 'admin/messages.php?thread_id=';
@@ -8763,9 +8730,13 @@ function message_send_emails(int $messageId): int
                 $sent++;
             } else {
                 error_log('message email ' . $messageId . ' to user ' . (int) $person['id'] . ': ' . (string) ($result['error'] ?? 'not sent'));
+                if (str_starts_with((string) ($result['error'] ?? ''), 'SMTP connect failed')) {
+                    break;
+                }
             }
         }
     } finally {
+        unset($GLOBALS['mail_timeout']);
         if ($previousScope === null) {
             unset($GLOBALS['mail_settings_company_id']);
         } else {
