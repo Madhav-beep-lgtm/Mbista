@@ -1,10 +1,21 @@
 <?php
 declare(strict_types=1);
 
+/**
+ * The accounting site asks everyone for a company code, firm staff and the
+ * Super Admin included. The admin site (Super Admin only) and the work portal
+ * keep exempting firm users.
+ */
+function login_company_code_required(): bool
+{
+    return function_exists('current_site') && !in_array(current_site(), ['admin', 'work'], true);
+}
+
 /** Zero exempts platform staff; false rejects the submitted tenant identity. */
 function login_company_target(array $user, string $code): int|false
 {
-    if (user_is_super_admin($user) || ($user['role'] ?? '') === 'staff') return 0;
+    $firmUser = user_is_super_admin($user) || ($user['role'] ?? '') === 'staff';
+    if ($firmUser && !login_company_code_required()) return 0;
     $code = trim($code);
     if ($code === '' || strlen($code) > 30) return false;
     $company = company_by_code($code);
@@ -14,6 +25,8 @@ function login_company_target(array $user, string $code): int|false
         $profile = client_profile_for_user((int)$user['id']);
         if (!$profile || empty($profile['is_active']) || (int)($profile['books_company_id'] ?? 0) !== $companyId) return false;
     }
+    // Super Admin: any active company. Staff: their firm, or the books of a
+    // client assigned or granted to them.
     return user_can_access_company($companyId, $user) ? $companyId : false;
 }
 
@@ -36,6 +49,17 @@ function finish_login_company_context(array $user): void
         activate_company_context($companyId);
         return;
     }
+    if (($user['role'] ?? '') === 'staff') {
+        // The firm's own code: their list of client books. A client's code:
+        // straight into that client's books.
+        $restricted = function_exists('staff_restricted_company_ids') ? staff_restricted_company_ids((int)$user['id']) : [];
+        $firmIds = $restricted !== [] ? $restricted : [(int)($user['company_id'] ?? 0)];
+        if (in_array($companyId, $firmIds, true)) return;
+        handle_company_switch($companyId, role_home_path($user));
+    }
+    // "Open books" on the admin site asked for a particular company: the
+    // portal opens that one rather than the code typed here.
+    if (!empty($_SESSION['portal_open_company'])) return;
     // Company admins still pass the existing company-opening authorization checks.
     handle_company_switch($companyId, 'portal.php');
 }

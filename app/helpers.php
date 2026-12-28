@@ -2458,7 +2458,10 @@ function current_user_uncached(): ?array
 function user_by_email(string $email): ?array
 {
     $passwordChangeSelect = column_exists('users', 'must_change_password') ? ', must_change_password' : '';
-    $stmt = db()->prepare('SELECT id, name, email, password_hash, role, status, company_id, phone, company, created_at' . $passwordChangeSelect . ' FROM users WHERE email = :email LIMIT 1');
+    // access_level too: sign-in decides from this row whether the user is a
+    // Super Admin, and must decide it the same way current_user() does later.
+    $accessLevelSelect = column_exists('users', 'access_level') ? ', access_level' : '';
+    $stmt = db()->prepare('SELECT id, name, email, password_hash, role, status, company_id, phone, company, created_at' . $passwordChangeSelect . $accessLevelSelect . ' FROM users WHERE email = :email LIMIT 1');
     $stmt->execute(['email' => $email]);
 
     $user = $stmt->fetch();

@@ -36,7 +36,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (!login_user($email, $password, (string)($_POST['company_code'] ?? ''))) {
-        flash('error', 'Invalid login credentials. Company users must enter their company code.');
+        flash('error', login_company_code_required()
+            ? 'Invalid login. Check your company code, email and password.'
+            : 'Invalid login credentials. Company users must enter their company code.');
         redirect('login.php');
     }
 
@@ -130,6 +132,8 @@ $authCopy ??= [
 ];
 $authOther = $authCopy['other'] && site_url($authCopy['other'][0]) !== site_url($authSite) ? $authCopy['other'] : null;
 $authAskCode = $authSite !== 'admin';
+// On the accounting site the code is required of everyone (login_company.php).
+$authCodeRequired = $authAskCode && login_company_code_required();
 ?>
 <section class="auth3 auth3--<?= e($authSite) ?>">
     <aside class="auth3-panel">
@@ -173,10 +177,10 @@ $authAskCode = $authSite !== 'admin';
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <?php if ($authAskCode): ?>
                 <label class="auth3-field">
-                    <span class="auth3-label">Company code <em>Not needed for firm staff</em></span>
+                    <span class="auth3-label">Company code <em><?= $authCodeRequired ? 'Required' : 'Not needed for firm staff' ?></em></span>
                     <span class="auth3-input">
                         <?= icon('companies') ?>
-                        <input type="text" name="company_code" maxlength="30" autocomplete="organization" spellcheck="false" placeholder="e.g. MBAACA">
+                        <input type="text" name="company_code" maxlength="30" autocomplete="organization" spellcheck="false" placeholder="e.g. MBAACA"<?= $authCodeRequired ? ' required' : '' ?>>
                     </span>
                 </label>
                 <?php endif; ?>

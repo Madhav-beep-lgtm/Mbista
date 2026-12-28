@@ -2,7 +2,38 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../app/bootstrap.php';
 
+// "Open books" on the admin site links here as portal.php?open=<company id>.
+// Not signed in here yet: remember the company through the sign-in (the
+// session keeps it; sign-in sends an admin back to this page).
+$openCompanyId = (int) ($_GET['open'] ?? 0);
+if ($openCompanyId > 0 && !current_user()) {
+    $_SESSION['portal_open_company'] = $openCompanyId;
+}
+
 require_admin();
+
+if ($openCompanyId <= 0 && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    $openCompanyId = (int) ($_SESSION['portal_open_company'] ?? 0);
+}
+unset($_SESSION['portal_open_company']);
+
+// Opening books changes state, so it goes through the same POST (with CSRF)
+// as the list below: a tiny page that submits itself.
+if ($openCompanyId > 0 && $_SERVER['REQUEST_METHOD'] !== 'POST' && user_can_access_company($openCompanyId)) {
+    $openCompany = company_by_id($openCompanyId);
+    ?><!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Opening books…</title></head>
+<body style="font-family:system-ui,sans-serif;padding:40px">
+<form id="openBooks" method="post" action="<?= e(url('portal.php?choose=1')) ?>">
+    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+    <input type="hidden" name="company_id" value="<?= $openCompanyId ?>">
+    <p>Opening the books of <strong><?= e((string) ($openCompany['name'] ?? 'this company')) ?></strong>…</p>
+    <button type="submit">Open books</button>
+</form>
+<script>document.getElementById('openBooks').submit();</script>
+</body></html><?php
+    exit;
+}
 
 // The Platform Admin chooses from the Companies list now, which says what each
 // company IS and carries the clients under it. Forwarded here rather than
