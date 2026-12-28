@@ -59,6 +59,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (in_array($postAction, ['approve_voucher', 'reject_voucher'], true) && $hasVoucherApprovals) {
+        // Working down the waiting list, the next one should be on screen.
+        $approvalReturn = 'admin/accounting.php' . (($_POST['return_to'] ?? '') === 'waiting' ? '?vstatus=waiting' : '');
         if (!user_can('approve')) {
             flash('error', 'You do not have approval permission.');
             redirect('admin/accounting.php');
@@ -77,23 +79,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $voucher = $voucherStmt->fetch();
         if (!$voucher || (string) ($voucher['approval_state'] ?? '') !== 'pending_approval') {
             flash('error', 'Voucher is not pending approval.');
-            redirect('admin/accounting.php');
+            redirect($approvalReturn);
         }
         if ($postAction === 'reject_voucher' && $rejectionReason === '') {
             flash('error', 'Rejection reason is required.');
-            redirect('admin/accounting.php');
+            redirect($approvalReturn);
         }
 
         if ($postAction === 'approve_voucher') {
             if (($blocker = client_mirror_admin_approval_blocker($voucher)) !== null) {
                 flash('error',$blocker);
-                redirect('admin/accounting.php');
+                redirect($approvalReturn);
             }
         try {
             voucher_billing_approve($voucherId,$companyId,$userId);
         } catch (Throwable $exception) {
             flash('error',$exception instanceof PDOException ? 'Posting failed; no changes saved.' : $exception->getMessage());
-            redirect('admin/accounting.php');
+            redirect($approvalReturn);
         }
             security_event('voucher_approved', 'success', 'Voucher #' . $voucherId . ' approved.', $companyId, $userId);
             log_activity('voucher', $voucherId, 'approved', 'Voucher approved and posted.', $userId);
@@ -116,7 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('info', implode(' ', $stockNotes));
             }
         }
-        redirect('admin/accounting.php');
+        redirect($approvalReturn);
     }
 
     if ($postAction === 'delete_voucher') {
@@ -170,6 +172,12 @@ $vStatus = '';
 $vSearch = '';
 $voucherTypeOptions = [];
 $fyTotals = ['dr' => 0, 'cr' => 0];
+$registerPerPage = 100;
+$registerPage = 1;
+$registerPages = 1;
+$registerRows = 0;
+$postedTotals = ['n' => 0, 'amount' => 0];
+$waitingByYear = [];
 
 if ($company && table_exists('ledgers')) {
     if (table_exists('accounting_parties')) {
@@ -186,13 +194,12 @@ if ($company && table_exists('ledgers')) {
     $vDateOk = static fn (string $value): bool => $value !== '' && DateTimeImmutable::createFromFormat('Y-m-d', $value) !== false;
     $vType = (string) ($_GET['vtype'] ?? '');
     $vStatus = (string) ($_GET['vstatus'] ?? '');
-    if (!in_array($vStatus, ['posted', 'draft', 'cancelled', ''], true)) {
+    if (!in_array($vStatus, ['posted', 'waiting', 'draft', 'cancelled', ''], true) || ($vStatus === 'waiting' && !$hasVoucherApprovals)) {
         $vStatus = '';
     }
     $vSearch = trim((string) ($_GET['q'] ?? ''));
 
-    $voucherSql = '
-        SELECT v.*, p.code AS party_code, p.name AS party_name
+    $voucherFrom = '
         FROM vouchers v
         LEFT JOIN accounting_parties p ON p.id = v.party_id
         WHERE v.company_id = :company_id AND v.fiscal_year_id = :fiscal_year_id
@@ -202,28 +209,42 @@ if ($company && table_exists('ledgers')) {
         'fiscal_year_id' => (int) ($fiscalYear['id'] ?? 0),
     ];
     if ($vDateOk($vFrom)) {
-        $voucherSql .= ' AND COALESCE(v.voucher_date, DATE(v.posted_at)) >= :from_date';
+        $voucherFrom .= ' AND COALESCE(v.voucher_date, DATE(v.posted_at)) >= :from_date';
         $voucherParams['from_date'] = $vFrom;
     }
     if ($vDateOk($vTo)) {
-        $voucherSql .= ' AND COALESCE(v.voucher_date, DATE(v.posted_at)) <= :to_date';
+        $voucherFrom .= ' AND COALESCE(v.voucher_date, DATE(v.posted_at)) <= :to_date';
         $voucherParams['to_date'] = $vTo;
     }
     if ($vType !== '') {
-        $voucherSql .= ' AND v.voucher_type = :vtype';
+        $voucherFrom .= ' AND v.voucher_type = :vtype';
         $voucherParams['vtype'] = $vType;
     }
-    if ($vStatus !== '') {
-        $voucherSql .= ' AND v.status = :vstatus';
+    if ($vStatus === 'waiting') {
+        $voucherFrom .= " AND v.status = 'draft' AND v.approval_state = 'pending_approval'";
+    } elseif ($vStatus !== '') {
+        $voucherFrom .= ' AND v.status = :vstatus';
         $voucherParams['vstatus'] = $vStatus;
+        if ($vStatus === 'draft' && $hasVoucherApprovals) {
+            $voucherFrom .= " AND v.approval_state <> 'pending_approval'";
+        }
     }
     if ($vSearch !== '') {
-        $voucherSql .= ' AND (v.voucher_no LIKE :q1 OR v.reference_no LIKE :q2 OR v.narration LIKE :q3 OR p.name LIKE :q4)';
+        $voucherFrom .= ' AND (v.voucher_no LIKE :q1 OR v.reference_no LIKE :q2 OR v.narration LIKE :q3 OR p.name LIKE :q4)';
         $vLike = '%' . $vSearch . '%';
         $voucherParams += ['q1' => $vLike, 'q2' => $vLike, 'q3' => $vLike, 'q4' => $vLike];
     }
-    $voucherSql .= ' ORDER BY COALESCE(v.voucher_date, DATE(v.posted_at)) DESC, v.id DESC LIMIT 200';
-    $voucherStmt = db()->prepare($voucherSql);
+    // Every voucher is reachable, a page at a time. The register used to stop
+    // at the newest 200 without a word, so older entries -- the ones waiting
+    // for approval among them -- looked as if they had been lost.
+    $countStmt = db()->prepare('SELECT COUNT(*)' . $voucherFrom);
+    $countStmt->execute($voucherParams);
+    $registerRows = (int) $countStmt->fetchColumn();
+    $registerPages = max(1, (int) ceil($registerRows / $registerPerPage));
+    $registerPage = min($registerPages, max(1, (int) ($_GET['page'] ?? 1)));
+    $voucherStmt = db()->prepare('SELECT v.*, p.code AS party_code, p.name AS party_name' . $voucherFrom
+        . ' ORDER BY COALESCE(v.voucher_date, DATE(v.posted_at)) DESC, v.id DESC LIMIT ' . $registerPerPage
+        . ' OFFSET ' . (($registerPage - 1) * $registerPerPage));
     $voucherStmt->execute($voucherParams);
     $vouchers = $voucherStmt->fetchAll();
 
@@ -251,9 +272,28 @@ if ($company && table_exists('ledgers')) {
         'fiscal_year_id' => (int) ($fiscalYear['id'] ?? 0),
     ]);
     $fyTotals = $totalsStmt->fetch() ?: ['dr' => 0, 'cr' => 0];
+
+    $postedStmt = db()->prepare("SELECT COUNT(*) AS n, COALESCE(SUM(total_amount), 0) AS amount FROM vouchers
+        WHERE company_id = :company_id AND fiscal_year_id = :fiscal_year_id AND status = 'posted'");
+    $postedStmt->execute(['company_id' => (int) $company['id'], 'fiscal_year_id' => (int) ($fiscalYear['id'] ?? 0)]);
+    $postedTotals = $postedStmt->fetch() ?: $postedTotals;
+
+    if ($hasVoucherApprovals) {
+        // Every year, because an entry dated in another one is not in this list.
+        $waitingStmt = db()->prepare("SELECT v.fiscal_year_id, fy.label, COUNT(*) AS n, COALESCE(SUM(v.total_amount), 0) AS amount
+            FROM vouchers v LEFT JOIN fiscal_years fy ON fy.id = v.fiscal_year_id
+            WHERE v.company_id = :company_id AND v.status = 'draft' AND v.approval_state = 'pending_approval'
+            GROUP BY v.fiscal_year_id, fy.label ORDER BY v.fiscal_year_id = :current_year DESC, fy.label DESC");
+        $waitingStmt->execute(['company_id' => (int) $company['id'], 'current_year' => (int) ($fiscalYear['id'] ?? 0)]);
+        $waitingByYear = $waitingStmt->fetchAll();
+    }
 }
 
-$voucherTotal = array_sum(array_map(static fn (array $voucher): float => (float) $voucher['total_amount'], $vouchers));
+$registerUrl = static function (int $page) use ($vFrom, $vTo, $vType, $vStatus, $vSearch): string {
+    return url('admin/accounting.php?' . http_build_query(array_filter([
+        'from' => $vFrom, 'to' => $vTo, 'vtype' => $vType, 'vstatus' => $vStatus, 'q' => $vSearch, 'page' => $page > 1 ? $page : null,
+    ], static fn ($value): bool => $value !== null && $value !== '')));
+};
 $ledgerDebitTotal = (float) ($fyTotals['dr'] ?? 0);
 $ledgerCreditTotal = (float) ($fyTotals['cr'] ?? 0);
 $fiscalYears = table_exists('fiscal_years') ? fiscal_years_for_company((int) $company['id']) : [];
@@ -268,7 +308,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 </nav>
 
 <section class="mbw-kpi-grid">
-    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Posted vouchers</span><div class="mbw-kpi-value"><?= e((string) count($vouchers)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= e(site_currency_symbol()) ?><?= e(number_format($voucherTotal, 2)) ?> total</span></span></div><span class="mbw-chip tone-blue"><?= icon('journal') ?></span></article>
+    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Posted vouchers</span><div class="mbw-kpi-value"><?= e(number_format((int) $postedTotals['n'])) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= e(site_currency_symbol()) ?><?= e(number_format((float) $postedTotals['amount'], 2)) ?> total</span></span></div><span class="mbw-chip tone-blue"><?= icon('journal') ?></span></article>
     <article class="mbw-kpi"><div><span class="mbw-kpi-label">Total debits</span><div class="mbw-kpi-value"><?= e(site_currency_symbol()) ?><?= e(number_format($ledgerDebitTotal, 2)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Selected fiscal year</span></span></div><span class="mbw-chip tone-green"><?= icon('trend-up') ?></span></article>
     <article class="mbw-kpi"><div><span class="mbw-kpi-label">Total credits</span><div class="mbw-kpi-value"><?= e(site_currency_symbol()) ?><?= e(number_format($ledgerCreditTotal, 2)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Selected fiscal year</span></span></div><span class="mbw-chip tone-red"><?= icon('trend-down') ?></span></article>
     <a class="mbw-kpi" href="<?= e(url('admin/accounting-parties.php')) ?>"><div><span class="mbw-kpi-label">Active parties</span><div class="mbw-kpi-value"><?= e((string) $partyCount) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Available for voucher posting</span></span></div><span class="mbw-chip tone-purple"><?= icon('users') ?></span></a>
@@ -277,6 +317,16 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 <?php if ($lockedThrough !== null): ?>
     <div class="alert alert-info">Accounting entries dated on or before <?= e($lockedThrough) ?> are locked for this fiscal year.</div>
 <?php endif; ?>
+
+<?php foreach ($waitingByYear as $waiting): ?>
+    <?php $waitingHere = (int) $waiting['fiscal_year_id'] === $fiscalYearId; ?>
+    <?php if ($waitingHere && $vStatus === 'waiting') { continue; } ?>
+    <div class="alert warning">
+        <strong><?= (int) $waiting['n'] ?> <?= (int) $waiting['n'] === 1 ? 'voucher is' : 'vouchers are' ?> waiting for approval<?= $waitingHere ? '' : ' in ' . e((string) ($waiting['label'] ?? 'another year')) ?></strong>
+        (<?= e(site_currency_symbol()) ?><?= e(number_format((float) $waiting['amount'], 2)) ?>). Reports leave them out until they are approved.
+        <a href="<?= e(url('admin/accounting.php?vstatus=waiting' . ($waitingHere ? '' : '&fiscal_year_id=' . (int) $waiting['fiscal_year_id']))) ?>">Show them</a>
+    </div>
+<?php endforeach; ?>
 
 <?php // Shareholding rules are listed under Settings > Shareholding & Consolidation. ?>
 
@@ -294,6 +344,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <label><span>Status</span><select name="vstatus" class="field-compact" aria-label="Status">
             <option value="">All statuses</option>
             <option value="posted" <?= $vStatus === 'posted' ? 'selected' : '' ?>>Posted</option>
+            <?php if ($hasVoucherApprovals): ?><option value="waiting" <?= $vStatus === 'waiting' ? 'selected' : '' ?>>Waiting for approval</option><?php endif; ?>
             <option value="draft" <?= $vStatus === 'draft' ? 'selected' : '' ?>>Draft</option>
             <option value="cancelled" <?= $vStatus === 'cancelled' ? 'selected' : '' ?>>Cancelled</option>
         </select></label>
@@ -317,7 +368,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         </thead>
         <tbody>
             <?php if ($vouchers === []): ?>
-                <tr><td colspan="<?= $hasVoucherApprovals ? '8' : '7' ?>">No vouchers posted for selected context.</td></tr>
+                <tr><td colspan="<?= $hasVoucherApprovals ? '8' : '7' ?>"><?= $vStatus === 'waiting' ? 'Nothing is waiting for approval in this fiscal year.' : 'No vouchers match.' ?></td></tr>
             <?php endif; ?>
             <?php $canEditVouchers = user_can('edit') && user_can_do('accounting', 'edit'); ?>
             <?php $canDeleteVouchers = user_can('delete') && user_can_do('accounting', 'edit') && !staff_accountant_forces_approval(); ?>
@@ -344,16 +395,21 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                 <form method="post" class="inline-action-form">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="action" value="approve_voucher">
+                                    <?php if ($vStatus === 'waiting'): ?><input type="hidden" name="return_to" value="waiting"><?php endif; ?>
                                     <input type="hidden" name="voucher_id" value="<?= e((int) $voucher['id']) ?>">
                                     <button type="submit" class="button secondary">Approve</button>
                                 </form>
-                                <form method="post" class="inline-action-form">
-                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                    <input type="hidden" name="action" value="reject_voucher">
-                                    <input type="hidden" name="voucher_id" value="<?= e((int) $voucher['id']) ?>">
-                                    <input type="text" name="rejection_reason" placeholder="Reason" required>
-                                    <button type="submit" class="button secondary">Reject</button>
-                                </form>
+                                <details class="voucher-reject">
+                                    <summary class="button secondary">Reject…</summary>
+                                    <form method="post" class="voucher-reject-form">
+                                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                        <input type="hidden" name="action" value="reject_voucher">
+                                        <?php if ($vStatus === 'waiting'): ?><input type="hidden" name="return_to" value="waiting"><?php endif; ?>
+                                        <input type="hidden" name="voucher_id" value="<?= e((int) $voucher['id']) ?>">
+                                        <label>Reason<input type="text" name="rejection_reason" required></label>
+                                        <button type="submit" class="button danger">Reject voucher</button>
+                                    </form>
+                                </details>
                             <?php elseif (!empty($voucher['rejection_reason'])): ?>
                                 <br><small class="muted"><?= e($voucher['rejection_reason']) ?></small>
                             <?php endif; ?>
@@ -400,6 +456,24 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         </tbody>
     </table>
     </div>
+    <?php if ($registerRows > 0): ?>
+    <nav class="ssr-pagination" aria-label="Voucher pages" style="margin-top:14px">
+        <div class="ssr-pagination-summary">
+            <strong><?= number_format(($registerPage - 1) * $registerPerPage + 1) ?>&ndash;<?= number_format(min($registerRows, $registerPage * $registerPerPage)) ?></strong> of <strong><?= number_format($registerRows) ?></strong> vouchers
+        </div>
+        <?php if ($registerPages > 1): ?>
+            <div class="ssr-pagination-pages">
+                <?php if ($registerPage > 1): ?><a href="<?= e($registerUrl($registerPage - 1)) ?>">&lsaquo; Previous</a><?php endif; ?>
+                <?php for ($p = 1; $p <= $registerPages; $p++): ?>
+                    <?php if ($p === 1 || $p === $registerPages || abs($p - $registerPage) <= 2): ?>
+                        <a class="<?= $p === $registerPage ? 'is-active' : '' ?>" href="<?= e($registerUrl($p)) ?>" <?= $p === $registerPage ? 'aria-current="page"' : '' ?>><?= $p ?></a>
+                    <?php elseif (abs($p - $registerPage) === 3): ?><span class="ssr-pagination-gap">&hellip;</span><?php endif; ?>
+                <?php endfor; ?>
+                <?php if ($registerPage < $registerPages): ?><a href="<?= e($registerUrl($registerPage + 1)) ?>">Next &rsaquo;</a><?php endif; ?>
+            </div>
+        <?php endif; ?>
+    </nav>
+    <?php endif; ?>
 </section>
 
 <script>

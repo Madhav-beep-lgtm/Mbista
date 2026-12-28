@@ -316,6 +316,19 @@ body.admin-layout .vch-table, body.admin-layout .frm-entries { width: auto; min-
 .chart-accounts-page .coa-row-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .reports-center-page .rc-profit-loss { table-layout:fixed; width:100%; }
 .reports-center-page .rc-profit-loss td { overflow-wrap:anywhere; }
+/* Statement tree: accounts sit under their group, groups under their headline. */
+.rc-table tr.rpt-hidden { display:none; }
+.rc-table tr[data-level="1"] td.rpt-cell-main { padding-left:34px; }
+.rc-table tr[data-level="2"] td.rpt-cell-main { padding-left:56px; }
+.rc-table tr[data-level="1"] td { font-weight:600; }
+.reports-center-page .rc-table tr[data-node] { cursor:pointer; }
+.reports-center-page .rc-table tr[data-node] td.rpt-cell-main::before { content:""; display:inline-block; width:6px; height:6px; margin-right:10px; border-right:2px solid var(--color-text-muted); border-bottom:2px solid var(--color-text-muted); transform:translateY(-3px) rotate(45deg); }
+.reports-center-page .rc-table tr.is-collapsed td.rpt-cell-main::before { transform:translateY(-1px) rotate(-45deg); }
+.voucher-reject { display:inline-block; vertical-align:middle; }
+.voucher-reject > summary { list-style:none; cursor:pointer; }
+.voucher-reject > summary::-webkit-details-marker { display:none; }
+.voucher-reject-form { display:grid; gap:8px; width:220px; margin-top:8px; }
+.voucher-reject-form label { display:grid; gap:4px; font-size:12px; font-weight:600; }
 .chart-accounts-page .coa-action { display:inline-flex; align-items:center; justify-content:center; min-height:30px; padding:4px 8px; border:1px solid var(--color-border); border-radius:6px; color:var(--color-text); background:var(--color-surface); font-size:12px; font-weight:500; text-decoration:none; }
 .chart-accounts-page .coa-action:hover { background:var(--color-primary-soft); }
 .chart-accounts-page .coa-action:focus-visible { outline:2px solid var(--color-primary); outline-offset:2px; }

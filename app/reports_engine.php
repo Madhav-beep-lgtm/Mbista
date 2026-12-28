@@ -171,15 +171,22 @@ function rc_variance_cells(float $current, float $previous): array
  * Period movements aggregated for the P&L / cash-flow templates. Returns
  * per-ledger movement rows plus bucket totals keyed by statement line.
  */
-function rc_pl_figures(int $scopeCompanyId, string $from, string $to): array
+function rc_pl_figures(int $scopeCompanyId, string $from, string $to, array $dims = []): array
 {
-    $balances = rc_ledger_balances($scopeCompanyId, $from, $to);
+    $balances = rc_ledger_balances($scopeCompanyId, $from, $to, '', 0, 0, $dims);
     $f = [
         'gross_sales' => 0.0, 'sales_returns' => 0.0, 'other_income' => 0.0,
         'cogs' => 0.0, 'operating_expenses' => 0.0, 'finance_cost' => 0.0,
         'income_tax' => 0.0, 'employee_cost' => 0.0, 'depreciation' => 0.0,
         'revenue_lines' => [], 'purchase_lines' => [],
+        // The accounts behind each headline, so the statement can list them.
+        'accounts' => [],
     ];
+    $account = static function (string $line, array $b, float $amount) use (&$f): void {
+        if (abs($amount) > 0.004) {
+            $f['accounts'][$line][(int) $b['id']] = ['ledger' => $b, 'amount' => $amount];
+        }
+    };
     foreach ($balances as $b) {
         $nature = rc_ledger_nature($b);
         $master = (string) ($b['master_key'] ?? '');
@@ -203,6 +210,7 @@ function rc_pl_figures(int $scopeCompanyId, string $from, string $to): array
         if ($master === 'purchases') {
             $movement = $txDr - $txCr;
             $f['cogs'] += $movement;
+            $account('cogs', $b, $movement);
             if (abs($movement) > 0.004) {
                 $f['purchase_lines'][] = ['name' => $name, 'amount' => $movement];
             }
@@ -212,9 +220,12 @@ function rc_pl_figures(int $scopeCompanyId, string $from, string $to): array
         if ($nature === 'revenue') {
             if ($master === 'indirect_income') {
                 $f['other_income'] += $txCr - $txDr;
+                $account('other_income', $b, $txCr - $txDr);
             } else {
                 $f['gross_sales'] += $txCr;
                 $f['sales_returns'] += $txDr;
+                $account('gross_sales', $b, $txCr);
+                $account('sales_returns', $b, $txDr);
             }
             if (abs($txCr - $txDr) > 0.004) {
                 $f['revenue_lines'][] = ['name' => $name, 'amount' => $txCr - $txDr];
@@ -227,10 +238,13 @@ function rc_pl_figures(int $scopeCompanyId, string $from, string $to): array
             $haystack = strtolower($name . ' ' . (string) ($b['group_name'] ?? ''));
             if (preg_match('/income tax|tax expense/', $haystack)) {
                 $f['income_tax'] += $movement;
+                $account('income_tax', $b, $movement);
             } elseif (preg_match('/interest|finance (cost|charge)|bank charge/', $haystack)) {
                 $f['finance_cost'] += $movement;
+                $account('finance_cost', $b, $movement);
             } elseif ($master === 'direct_expense') {
                 $f['cogs'] += $movement;
+                $account('cogs', $b, $movement);
             } else {
                 if (preg_match('/salar|wage|staff|employee|payroll/', $haystack)) {
                     $f['employee_cost'] += $movement;
@@ -238,6 +252,7 @@ function rc_pl_figures(int $scopeCompanyId, string $from, string $to): array
                     $f['depreciation'] += $movement;
                 }
                 $f['operating_expenses'] += $movement;
+                $account('operating_expenses', $b, $movement);
             }
         }
     }
@@ -337,48 +352,129 @@ function rc_trading_figures(int $scopeCompanyId, string $from, string $to): arra
 }
 
 /**
- * Cash movements classified by activity (indirect approximation): each
- * posted voucher touching cash/bank is assigned to the activity of its
- * dominant counterpart ledger group.
+ * Cash movements by activity, and by the account the cash came from or went to.
+ *
+ * Each posted voucher's net cash movement is shared over the accounts on the
+ * OPPOSITE side of it, in proportion to their amounts: what a receipt credits
+ * is where the money came from, what a payment debits is what it was spent on.
+ * Sharing only the cash that moved keeps a part-credit sale or purchase from
+ * reporting money nobody has handed over yet. Each account carries its own
+ * activity, so a loan instalment splits into principal (financing) and
+ * interest (operating) instead of going wholly to the larger of the two.
+ *
+ * The opening balance is the one the balance sheet uses: earlier vouchers,
+ * openings entered on the cash and bank accounts themselves, and an opening
+ * journal dated on the first day, which is where the period started and not
+ * cash that arrived in it.
+ *
+ * @return array{operating: float, investing: float, financing: float, net: float,
+ *     opening: float, closing: float, accounts: array}
  */
-function rc_cash_flow_figures(int $scopeCompanyId, string $from, string $to): array
+function rc_cash_flow_figures(int $scopeCompanyId, string $from, string $to, ?string $fyStart = null): array
 {
+    $openingSql = accounting_opening_source_sql('v.source_type');
     $stmt = db()->prepare("
-        SELECT v.id,
-               SUM(CASE WHEN COALESCE(g.is_cash_or_bank, 0) = 1 THEN (CASE WHEN e.entry_type = 'debit' THEN e.amount ELSE -e.amount END) ELSE 0 END) AS cash_net,
-               SUM(CASE WHEN COALESCE(g.is_cash_or_bank, 0) = 0 AND g.master_key IN ('non_current_asset') THEN e.amount ELSE 0 END) AS w_investing,
-               SUM(CASE WHEN COALESCE(g.is_cash_or_bank, 0) = 0 AND g.master_key IN ('equity', 'non_current_liability') THEN e.amount ELSE 0 END) AS w_financing,
-               SUM(CASE WHEN COALESCE(g.is_cash_or_bank, 0) = 0 AND (g.master_key NOT IN ('non_current_asset', 'equity', 'non_current_liability') OR g.master_key IS NULL) THEN e.amount ELSE 0 END) AS w_operating
+        SELECT v.id AS voucher_id, l.id AS ledger_id, l.code, l.name, g.master_key,
+               COALESCE(g.is_cash_or_bank, 0) AS is_cash,
+               SUM(CASE WHEN e.entry_type = 'debit' THEN e.amount ELSE -e.amount END) AS net_debit
         FROM vouchers v
         INNER JOIN voucher_entries e ON e.voucher_id = v.id
         INNER JOIN ledgers l ON l.id = e.ledger_id
         LEFT JOIN ledger_groups g ON g.id = l.group_id
         WHERE v.company_id = :company_id AND v.status = 'posted'
           AND v.voucher_date BETWEEN :from AND :to
-        GROUP BY v.id
-        HAVING cash_net <> 0
+          AND NOT (v.voucher_date = :open AND {$openingSql})
+          AND EXISTS (
+              SELECT 1 FROM voucher_entries ce
+              INNER JOIN ledgers cl ON cl.id = ce.ledger_id
+              INNER JOIN ledger_groups cg ON cg.id = cl.group_id AND cg.is_cash_or_bank = 1
+              WHERE ce.voucher_id = v.id
+          )
+        GROUP BY v.id, l.id, l.code, l.name, g.master_key, g.is_cash_or_bank
+        ORDER BY v.id, l.id
     ");
-    $stmt->execute(['company_id' => $scopeCompanyId, 'from' => $from, 'to' => $to]);
-    $flows = ['operating' => 0.0, 'investing' => 0.0, 'financing' => 0.0];
-    foreach ($stmt->fetchAll() as $row) {
-        $weights = ['operating' => (float) $row['w_operating'], 'investing' => (float) $row['w_investing'], 'financing' => (float) $row['w_financing']];
-        arsort($weights);
-        $flows[(string) array_key_first($weights)] += (float) $row['cash_net'];
+    $stmt->execute(['company_id' => $scopeCompanyId, 'from' => $from, 'to' => $to, 'open' => $from]);
+    $vouchers = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $vouchers[(int) $row['voucher_id']][] = $row;
+    }
+
+    $flows = ['operating' => 0.0, 'investing' => 0.0, 'financing' => 0.0, 'accounts' => []];
+    $add = static function (string $activity, array $ledger, float $amount) use (&$flows): void {
+        $flows[$activity] += $amount;
+        $direction = $amount > 0 ? 'in' : 'out';
+        $id = (int) $ledger['ledger_id'];
+        $flows['accounts'][$activity][$direction][$id] ??= ['ledger' => $ledger, 'amount' => 0.0];
+        $flows['accounts'][$activity][$direction][$id]['amount'] += $amount;
+    };
+    foreach ($vouchers as $lines) {
+        $cashNet = 0.0;
+        foreach ($lines as $line) {
+            if ((int) $line['is_cash'] === 1) {
+                $cashNet += (float) $line['net_debit'];
+            }
+        }
+        $cashNet = round($cashNet, 2);
+        if (abs($cashNet) < 0.005) {
+            continue; // cash moved between the company's own accounts
+        }
+        $sources = array_values(array_filter($lines, static fn (array $line): bool => (int) $line['is_cash'] === 0
+            && ($cashNet > 0 ? (float) $line['net_debit'] < -0.004 : (float) $line['net_debit'] > 0.004)));
+        if ($sources === []) {
+            $add('operating', ['ledger_id' => 0, 'code' => '', 'name' => 'Not matched to an account'], $cashNet);
+            continue;
+        }
+        $base = array_sum(array_map(static fn (array $line): float => abs((float) $line['net_debit']), $sources));
+        $left = $cashNet;
+        foreach ($sources as $index => $line) {
+            // The last share takes the rounding, so the shares add up to the voucher.
+            $share = $index === count($sources) - 1 ? round($left, 2) : round($cashNet * abs((float) $line['net_debit']) / $base, 2);
+            $left -= $share;
+            if (abs($share) < 0.005) {
+                continue;
+            }
+            $activity = match ((string) ($line['master_key'] ?? '')) {
+                'non_current_asset' => 'investing',
+                'equity', 'non_current_liability' => 'financing',
+                default => 'operating',
+            };
+            $add($activity, $line, $share);
+        }
     }
     $flows['net'] = $flows['operating'] + $flows['investing'] + $flows['financing'];
 
-    $openStmt = db()->prepare("
-        SELECT COALESCE(SUM(CASE WHEN e.entry_type = 'debit' THEN e.amount ELSE -e.amount END), 0)
-        FROM voucher_entries e
-        INNER JOIN vouchers v ON v.id = e.voucher_id AND v.company_id = :company_id AND v.status = 'posted'
-        INNER JOIN ledgers l ON l.id = e.ledger_id
-        INNER JOIN ledger_groups g ON g.id = l.group_id AND COALESCE(g.is_cash_or_bank, 0) = 1
-        WHERE v.voucher_date < :from
-    ");
-    $openStmt->execute(['company_id' => $scopeCompanyId, 'from' => $from]);
-    $flows['opening'] = (float) $openStmt->fetchColumn();
+    $flows['opening'] = 0.0;
+    foreach (rc_ledger_balances($scopeCompanyId, $from, $to, '', 0, 0, [], $fyStart) as $balance) {
+        if ((int) ($balance['is_cash_or_bank'] ?? 0) === 1) {
+            $flows['opening'] += (float) $balance['opening_net'];
+        }
+    }
     $flows['closing'] = $flows['opening'] + $flows['net'];
     return $flows;
+}
+
+/**
+ * Entries a posted-only report leaves out: vouchers waiting for approval and
+ * drafts dated in the period. A statement that is short should say so itself.
+ *
+ * @return array{waiting: int, waiting_amount: float, draft: int, draft_amount: float}
+ */
+function rc_unposted_summary(int $scopeCompanyId, string $from, string $to): array
+{
+    $out = ['waiting' => 0, 'waiting_amount' => 0.0, 'draft' => 0, 'draft_amount' => 0.0];
+    if (!column_exists('vouchers', 'approval_state')) {
+        return $out;
+    }
+    $stmt = db()->prepare("SELECT approval_state = 'pending_approval' AS is_waiting, COUNT(*) AS n, COALESCE(SUM(total_amount), 0) AS amount
+        FROM vouchers WHERE company_id = :cid AND status = 'draft' AND voucher_date BETWEEN :f AND :t
+        GROUP BY approval_state = 'pending_approval'");
+    $stmt->execute(['cid' => $scopeCompanyId, 'f' => $from, 't' => $to]);
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $key = (int) $row['is_waiting'] === 1 ? 'waiting' : 'draft';
+        $out[$key] += (int) $row['n'];
+        $out[$key . '_amount'] += (float) $row['amount'];
+    }
+    return $out;
 }
 
 /**
@@ -702,8 +798,9 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                 ? (string) $ctx['biz']
                 : (string) ($ctx['org_default'] ?? 'service');
             [$prevFrom, $prevTo] = rc_previous_period($from, $to);
-            $cur = rc_pl_figures($scopeCompanyId, $from, $to);
-            $prev = rc_pl_figures($scopeCompanyId, $prevFrom, $prevTo);
+            $plDims = array_filter((array) ($ctx['dims'] ?? []), static fn ($value): bool => trim((string) $value) !== '');
+            $cur = rc_pl_figures($scopeCompanyId, $from, $to, $plDims);
+            $prev = rc_pl_figures($scopeCompanyId, $prevFrom, $prevTo, $plDims);
 
             $columns = [
                 ['Code', 'left', ''], ['Particulars', 'left', ''],
@@ -819,8 +916,44 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             } else {
                 $number = $orgType === 'manufacturing' ? '2A' : '2B';
                 $titleSuffix = ucfirst($orgType);
-                $rows[] = $line('Gross Sales', $cur['gross_sales'], $prev['gross_sales']);
-                $rows[] = $line('Less: Sales Returns', $cur['sales_returns'], $prev['sales_returns'], '', true, true);
+
+                // A headline, then the group and the accounts that make it up.
+                $detail = static function (string $label, string $key, string $style = '', bool $negative = false) use ($cur, $prev): array {
+                    $sign = $negative ? -1.0 : 1.0;
+                    $groups = [];
+                    foreach ([0 => $cur, 1 => $prev] as $slot => $figures) {
+                        foreach ((array) ($figures['accounts'][$key] ?? []) as $id => $entry) {
+                            $group = (string) (($entry['ledger']['group_name'] ?? '') !== '' ? $entry['ledger']['group_name'] : 'Ungrouped');
+                            $groups[$group][$id] ??= ['ledger' => $entry['ledger'], 'amounts' => [0.0, 0.0]];
+                            $groups[$group][$id]['amounts'][$slot] = $sign * (float) $entry['amount'];
+                        }
+                    }
+                    $amounts = [rc_fmt($sign * (float) $cur[$key]), rc_fmt($sign * (float) $prev[$key])];
+                    if ($groups === []) {
+                        return [rc_row(array_merge(['', $label], $amounts), $style)];
+                    }
+                    ksort($groups);
+                    $node = 't-' . $key;
+                    $out = [rc_row(array_merge(['', $label], $amounts), 'bold', ['level' => 0, 'node' => $node, 'label_cell' => 1])];
+                    $number = 0;
+                    foreach ($groups as $group => $entries) {
+                        $groupNode = $node . '.' . (++$number);
+                        $out[] = rc_row(['', $group,
+                            rc_fmt(array_sum(array_map(static fn (array $entry): float => $entry['amounts'][0], $entries))),
+                            rc_fmt(array_sum(array_map(static fn (array $entry): float => $entry['amounts'][1], $entries))),
+                        ], 'bold', ['level' => 1, 'node' => $groupNode, 'parent' => $node, 'label_cell' => 1]);
+                        uasort($entries, static fn (array $a, array $b): int => strnatcasecmp((string) $a['ledger']['code'], (string) $b['ledger']['code']));
+                        foreach ($entries as $id => $entry) {
+                            $out[] = rc_row([(string) $entry['ledger']['code'], (string) $entry['ledger']['name'],
+                                rc_fmt($entry['amounts'][0]), rc_fmt($entry['amounts'][1]),
+                            ], '', ['level' => 2, 'parent' => $groupNode, 'ledger_id' => (int) $id, 'label_cell' => 1]);
+                        }
+                    }
+                    return $out;
+                };
+
+                array_push($rows, ...$detail('Gross Sales', 'gross_sales'));
+                array_push($rows, ...$detail('Less: Sales Returns', 'sales_returns', '', true));
                 $rows[] = $line('Net Sales', $cur['net_sales'], $prev['net_sales'], 'bold', false);
 
                 // THE WORKING BEHIND THE COST, where the stock records can
@@ -830,7 +963,9 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                 // supplier bills. A company keeping no stock keeps the single
                 // line, because a trading account made of noughts would
                 // report a real cost of sales as nothing at all.
-                $trade = rc_trading_figures($scopeCompanyId, $from, $to);
+                // The stock records carry no branch, department or cost centre, so
+                // a filtered statement shows the cost from the accounts alone.
+                $trade = $plDims === [] ? rc_trading_figures($scopeCompanyId, $from, $to) : ['available' => false];
                 $tradePrev = $trade['available']
                     ? rc_trading_figures($scopeCompanyId, $prevFrom, $prevTo)
                     : $trade;
@@ -865,19 +1000,21 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                         // direct cost that never was stock — freight inward,
                         // direct wages. Negative is stock that moved without
                         // the ledger being told, which is a gap, not a cost.
-                        $rows[] = $line('Difference from the Cost of Goods Sold ledger', $drift, $driftPrev);
+                        $rows[] = $line($drift < -0.004
+                            ? 'Less: Stock used but not charged in the accounts'
+                            : 'Add: Direct costs that did not come out of stock', $drift, $driftPrev);
                     }
                 }
-                $rows[] = $line('Cost of Goods Sold', $cur['cogs'], $prev['cogs'], 'bold', !$trade['available']);
+                array_push($rows, ...$detail('Cost of Goods Sold', 'cogs', 'bold'));
                 $rows[] = $line('Gross Profit', $cur['gross_profit'], $prev['gross_profit'], 'bold', false);
                 if (abs($cur['other_income']) > 0.004 || abs($prev['other_income']) > 0.004) {
-                    $rows[] = $line('Other Operating Income', $cur['other_income'], $prev['other_income']);
+                    array_push($rows, ...$detail('Other Operating Income', 'other_income'));
                 }
-                $rows[] = $line('Operating Expenses', $cur['operating_expenses'], $prev['operating_expenses']);
+                array_push($rows, ...$detail('Operating Expenses', 'operating_expenses'));
                 $rows[] = $line('Operating Profit', $cur['operating_profit'], $prev['operating_profit'], 'bold', false);
-                $rows[] = $line('Finance Cost', $cur['finance_cost'], $prev['finance_cost']);
+                array_push($rows, ...$detail('Finance Cost', 'finance_cost'));
                 $rows[] = $line('Profit Before Tax', $cur['pbt'], $prev['pbt'], 'bold', false);
-                $rows[] = $line('Income Tax Expense', $cur['income_tax'], $prev['income_tax']);
+                array_push($rows, ...$detail('Income Tax Expense', 'income_tax'));
                 $rows[] = $line('Profit After Tax', $cur['pat'], $prev['pat'], 'total', false);
             }
 
@@ -986,20 +1123,51 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
 
         case 'cash-flow': {
             [$prevFrom, $prevTo] = rc_previous_period($from, $to);
-            $cur = rc_cash_flow_figures($scopeCompanyId, $from, $to);
-            $prev = rc_cash_flow_figures($scopeCompanyId, $prevFrom, $prevTo);
-            $rows = [
-                rc_row(['Cash Flow from Operating Activities', '1', rc_fmt($cur['operating']), rc_fmt($prev['operating'])]),
-                rc_row(['Cash Flow from Investing Activities', '2', rc_fmt($cur['investing']), rc_fmt($prev['investing'])]),
-                rc_row(['Cash Flow from Financing Activities', '3', rc_fmt($cur['financing']), rc_fmt($prev['financing'])]),
+            $cur = rc_cash_flow_figures($scopeCompanyId, $from, $to, rc_ctx_fy_start($ctx));
+            $prev = rc_cash_flow_figures($scopeCompanyId, $prevFrom, $prevTo, rc_ctx_fy_start($ctx));
+            // Activity, then money in and money out, then the accounts.
+            $rows = [];
+            $activities = ['operating' => ['Cash Flow from Operating Activities', '1'],
+                'investing' => ['Cash Flow from Investing Activities', '2'],
+                'financing' => ['Cash Flow from Financing Activities', '3']];
+            foreach ($activities as $activity => [$activityLabel, $activityNote]) {
+                $node = 'c' . $activityNote;
+                $body = [];
+                foreach (['in' => 'Cash received from', 'out' => 'Cash paid for'] as $direction => $directionLabel) {
+                    $accounts = [];
+                    foreach ([0 => $cur, 1 => $prev] as $slot => $figures) {
+                        foreach ((array) ($figures['accounts'][$activity][$direction] ?? []) as $id => $entry) {
+                            $accounts[$id] ??= ['ledger' => $entry['ledger'], 'amounts' => [0.0, 0.0]];
+                            $accounts[$id]['amounts'][$slot] = (float) $entry['amount'];
+                        }
+                    }
+                    if ($accounts === []) {
+                        continue;
+                    }
+                    uasort($accounts, static fn (array $a, array $b): int => abs($b['amounts'][0]) <=> abs($a['amounts'][0]) ?: strnatcasecmp((string) $a['ledger']['name'], (string) $b['ledger']['name']));
+                    $directionNode = $node . '.' . $direction;
+                    $body[] = rc_row([$directionLabel, '',
+                        rc_fmt(array_sum(array_map(static fn (array $entry): float => $entry['amounts'][0], $accounts))),
+                        rc_fmt(array_sum(array_map(static fn (array $entry): float => $entry['amounts'][1], $accounts))),
+                    ], 'bold', ['level' => 1, 'node' => $directionNode, 'parent' => $node]);
+                    foreach ($accounts as $id => $entry) {
+                        $body[] = rc_row([(string) $entry['ledger']['name'], '', rc_fmt($entry['amounts'][0]), rc_fmt($entry['amounts'][1])],
+                            '', ['level' => 2, 'parent' => $directionNode, 'ledger_id' => (int) $id]);
+                    }
+                }
+                $rows[] = rc_row([$activityLabel, $activityNote, rc_fmt($cur[$activity]), rc_fmt($prev[$activity])],
+                    $body === [] ? '' : 'bold', $body === [] ? [] : ['level' => 0, 'node' => $node]);
+                array_push($rows, ...$body);
+            }
+            array_push($rows,
                 rc_row(['Net Increase / (Decrease) in Cash', '', rc_fmt($cur['net']), rc_fmt($prev['net'])], 'bold'),
                 rc_row(['Opening Cash and Bank Balance', '', rc_fmt($cur['opening']), rc_fmt($prev['opening'])], 'bold'),
                 rc_row(['Closing Cash and Bank Balance', '', rc_fmt($cur['closing']), rc_fmt($prev['closing'])], 'total'),
-            ];
+            );
             return [
                 'number' => '4',
                 'title' => 'Cash Flow Statement',
-                'subtitle' => 'Cash flows by activity with previous-period comparison (indirect classification).',
+                'subtitle' => 'Cash received and paid by activity and account, with previous-period comparison.',
                 'columns' => [
                     ['Particulars', 'left', ''], ['Note', 'left', ''],
                     ['Current Period (' . $sym . ')', 'right', ''], ['Previous Period (' . $sym . ')', 'right', ''],

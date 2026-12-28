@@ -310,6 +310,11 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
 // Print / PDF view (standalone, browser print dialog handles PDF).
 // ---------------------------------------------------------------------------
 $hasGroups = rc_has_group_columns($report);
+// Reports read posted vouchers only. Say what that leaves out, on screen, so
+// an entry still waiting for approval is not taken for a missing one.
+$unposted = in_array($reportId, ['trial-balance', 'profit-loss', 'balance-sheet', 'cash-flow', 'ledger-report', 'group-report'], true)
+    ? rc_unposted_summary($scopeCompanyId, $fromDate, $toDate)
+    : ['waiting' => 0, 'waiting_amount' => 0.0, 'draft' => 0, 'draft_amount' => 0.0];
 $hasHierarchy = (bool) array_filter($report['rows'] ?? [], static fn (array $row): bool => isset($row['meta']['level']));
 
 $reportMeta = [
@@ -489,6 +494,15 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 <?php if ($dateFilterNotice !== ''): ?>
     <div class="notice" style="margin-bottom:12px" role="status"><?= e($dateFilterNotice) ?></div>
 <?php endif; ?>
+<?php foreach ([['waiting', 'waiting for approval'], ['draft', 'saved as draft']] as [$unpostedKey, $unpostedLabel]): ?>
+    <?php if ($unposted[$unpostedKey] > 0): ?>
+    <div class="alert warning" style="margin-bottom:12px">
+        <strong><?= (int) $unposted[$unpostedKey] ?> <?= $unposted[$unpostedKey] === 1 ? 'voucher' : 'vouchers' ?> in this period <?= $unposted[$unpostedKey] === 1 ? 'is' : 'are' ?> <?= e($unpostedLabel) ?></strong>
+        (<?= e($currencySymbol) ?> <?= e(number_format($unposted[$unpostedKey . '_amount'], 2)) ?>) and not included in this report.
+        <a href="<?= e(url('admin/accounting.php?' . http_build_query(['fiscal_year_id' => $fiscalYearId, 'vstatus' => $unpostedKey, 'from' => $fromDate, 'to' => $toDate]))) ?>">Show them</a>
+    </div>
+    <?php endif; ?>
+<?php endforeach; ?>
 <form method="get" action="<?= e(url('admin/reports-center.php')) ?>" class="rc-filter-card rc2-filters" id="rc2FilterForm" data-fy-start="<?= e((string) ($selectedFiscalYear['start_date'] ?? '')) ?>" data-fy-end="<?= e((string) ($selectedFiscalYear['end_date'] ?? '')) ?>">
     <input type="hidden" name="report" value="<?= e($reportId) ?>">
     <?php if ($compareEnabled): ?><input type="hidden" name="compare" value="1"><?php endif; ?>
@@ -596,8 +610,8 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <label class="rc2-view-select">Display Level
             <select id="rc2Level" aria-label="Display level">
                 <option value="master">Summary — Masters</option>
-                <option value="group" selected>Group Summary</option>
-                <option value="ledger">Full Ledger Detail</option>
+                <option value="group">Group Summary</option>
+                <option value="ledger" selected>Full Ledger Detail</option>
                 <option value="compact">Compact Detail</option>
             </select>
         </label>

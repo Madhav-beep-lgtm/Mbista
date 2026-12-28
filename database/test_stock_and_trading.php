@@ -224,7 +224,7 @@ db()->prepare("INSERT INTO fiscal_years (company_id, label, start_date, end_date
 $pl = rc_generate('profit-loss', $cid, '2026-01-01', '2026-12-31',
     ['currency' => 'Rs.', 'biz' => 'trading', 'org_default' => 'trading', 'company_id' => $cid, 'fy_start' => '2026-01-01']);
 $labels = [];
-foreach ($pl['rows'] as $row) { $labels[] = (string) rc_row_cells($row)[0]; }
+foreach ($pl['rows'] as $row) { $labels[] = (string) rc_row_cells($row)[1]; }
 ok(in_array('Opening Stock', $labels, true), 'The statement opens the cost with what was on the shelf');
 ok(in_array('Add: Purchases', $labels, true), '  ...adds what was bought');
 ok(in_array('Less: Closing Stock', $labels, true), '  ...takes off what is left');
