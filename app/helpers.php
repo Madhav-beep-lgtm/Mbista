@@ -1144,6 +1144,29 @@ function verify_csrf(): void
     $token = $_POST['csrf_token'] ?? '';
 
     if (!hash_equals(csrf_token(), (string) $token)) {
+        // The page was opened under an earlier sign-in (signed out, timed out,
+        // or signed in as someone else in another tab). Nothing is processed.
+        // A person gets the page back with a plain message instead of a bare
+        // error; scripts still get status 419.
+        $wantsJson = str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')
+            || strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest';
+        if (!$wantsJson && !headers_sent()) {
+            $signedIn = !empty($_SESSION['user_id']);
+            flash('error', $signedIn
+                ? 'This page was out of date, so nothing was changed. Please try again.'
+                : 'Your sign-in had ended, so nothing was changed. Please sign in and try again.');
+            $back = '';
+            $referer = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+            $refererParts = $referer !== '' ? parse_url($referer) : false;
+            if (is_array($refererParts) && strcasecmp((string) ($refererParts['host'] ?? ''), (string) parse_url('//' . ($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST)) === 0) {
+                $back = ($refererParts['path'] ?? '/') . (isset($refererParts['query']) ? '?' . $refererParts['query'] : '');
+            }
+            if ($back === '' || !str_starts_with($back, '/') || str_starts_with($back, '//')) {
+                $back = $signedIn ? '/' : '/login.php';
+            }
+            header('Location: ' . $back, true, 303);
+            exit;
+        }
         http_response_code(419);
         exit('Invalid CSRF token.');
     }

@@ -17,7 +17,13 @@ $currentUser = current_user();
 $companyId = (int) ($company['id'] ?? 0);
 $fiscalYearId = (int) ($fiscalYear['id'] ?? 0);
 $userId = (int) ($currentUser['id'] ?? 0);
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' && empty($_GET['legacy']) && empty($_GET['export'])) {
+// The journal-first register shows the list and one asset (?asset_id= or a
+// numeric ?view=). Named tabs (leases, categories, models, register,
+// revaluation) belong to the full page below; sending them to the register
+// read the tab name as an asset number and refused the page.
+$faRequestedView = (string) ($_GET['view'] ?? '');
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' && empty($_GET['legacy']) && empty($_GET['export'])
+    && ($faRequestedView === '' || ctype_digit($faRequestedView))) {
     require __DIR__.'/../../app/views/fixed_asset_register.php';
     return;
 }
