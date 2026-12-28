@@ -17,21 +17,21 @@ include __DIR__ . '/../partials/admin_header.php';
     <input type="hidden" name="action" value="record_movement">
     <input type="hidden" name="context_fiscal_year_id" value="<?= $fiscalYearId ?>">
     <div class="frm-main">
-        <section class="mbw-card frm-section vch-head-card"><div class="frm-grid vch-header-grid">
+        <section class="mbw-card frm-section vch-head-card">
+            <div class="mbw-card-head"><h2><span class="mbw-chip is-square tone-cyan"><?= icon('reconcile') ?></span>New Stock Transfer Voucher</h2></div>
+            <div class="frm-grid vch-header-grid">
             <?php include __DIR__ . '/type_strip.php'; ?>
-            <label>Voucher number<input name="ref_no" value="<?= e($number) ?>" readonly required></label>
-            <label>Date<input type="date" name="transaction_date" value="<?= e($transferDate) ?>" min="<?= e($fiscalYear['start_date']) ?>" max="<?= e($fiscalYear['end_date']) ?>" required></label>
-        </div></section>
-        <section class="mbw-card frm-section"><div class="frm-grid">
+            <label>Voucher no.<input name="ref_no" value="<?= e($number) ?>" readonly required></label>
+            <label><span>Voucher date <em>*</em></span><input type="date" name="transaction_date" value="<?= e($transferDate) ?>" min="<?= e($fiscalYear['start_date']) ?>" max="<?= e($fiscalYear['end_date']) ?>" required></label>
             <label>Transfer type<select name="transaction_type"><option value="warehouse_transfer">Warehouse transfer</option><option value="departmental_transfer">Departmental transfer</option></select></label>
-            <label>From warehouse / location<select class="js-searchable" name="warehouse_id" required><option value="">Select source</option><?php foreach ($warehouses as $warehouse): ?><option value="<?= (int)$warehouse['id'] ?>"><?= e($warehouse['name']) ?></option><?php endforeach; ?></select></label>
-            <label>To warehouse / location<select class="js-searchable" name="to_warehouse_id" required><option value="">Select destination</option><?php foreach ($warehouses as $warehouse): ?><option value="<?= (int)$warehouse['id'] ?>"><?= e($warehouse['name']) ?></option><?php endforeach; ?></select></label>
+            <label class="vch-wide"><span>From warehouse / location <em>*</em></span><select class="js-searchable" name="warehouse_id" required><option value="">Select source</option><?php foreach ($warehouses as $warehouse): ?><option value="<?= (int)$warehouse['id'] ?>"><?= e($warehouse['name']) ?></option><?php endforeach; ?></select></label>
+            <label class="vch-wide"><span>To warehouse / location <em>*</em></span><select class="js-searchable" name="to_warehouse_id" required><option value="">Select destination</option><?php foreach ($warehouses as $warehouse): ?><option value="<?= (int)$warehouse['id'] ?>"><?= e($warehouse['name']) ?></option><?php endforeach; ?></select></label>
         </div></section>
-        <section class="mbw-card frm-section"><div class="mbw-tablewrap"><table class="frm-entries vch-table"><thead><tr><th>Item</th><th>Quantity</th></tr></thead><tbody><tr>
+        <section class="mbw-card frm-section"><div class="mbw-card-head"><h2><?= icon('inventory') ?>Item to move</h2></div><div class="mbw-tablewrap"><table class="frm-entries vch-table"><thead><tr><th>Item <em>*</em></th><th class="is-numeric" style="width:200px">Quantity <em>*</em></th></tr></thead><tbody><tr>
             <td><select name="item_id" class="js-searchable" aria-label="Transfer item" required><option value="">Select item</option><?php foreach ($items as $item): if ($item['status'] !== 'active') continue; ?><option value="<?= (int)$item['id'] ?>"><?= e($item['sku'] . ' - ' . $item['name'] . ' (' . $item['unit'] . ')') ?></option><?php endforeach; ?></select></td>
             <td><input type="number" name="quantity" aria-label="Transfer quantity" min="0.001" step="0.001" required></td>
         </tr></tbody></table></div></section>
-        <section class="mbw-card frm-section vch-support-card"><label>Narration<textarea name="notes" rows="2" required></textarea></label></section>
+        <section class="mbw-card frm-section vch-support-card"><label><span>Narration <em>*</em></span><textarea name="notes" rows="2" required></textarea></label></section>
         <div class="frm-footer mbw-card"><a class="button secondary" href="<?= e(url('admin/inventory-transfers.php')) ?>">Cancel</a><button class="button frm-submit" type="submit"><?= icon('save') ?>Post Stock Transfer</button></div>
     </div>
 </form>

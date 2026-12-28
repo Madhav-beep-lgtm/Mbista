@@ -267,7 +267,7 @@ echo "\n3c. Every screen wires the two controls the shared shell owns\n";
 foreach (array_keys(voucher_type_catalog()) as $wiredType) {
     ok(str_contains($rendered[$wiredType], "setAttribute('data-balanced'"),
         voucher_type_label($wiredType) . ' arms the submit guard, so it can actually be posted');
-    ok(str_contains($rendered[$wiredType], 'window.vchMoney('),
+    ok(str_contains($rendered[$wiredType], 'window.vchShow('),
         voucher_type_label($wiredType) . ' works out and shows its own running total');
 }
 ok(!str_contains($rendered['journal'], 'vch-display-total'),

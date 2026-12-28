@@ -89,7 +89,9 @@
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
-    margin: -2px 0 14px;
+    /* Edge to edge, like every other card in the app. */
+    margin: -16px -18px 16px;
+    padding: 10px 18px;
 }
 .jw-card-head h2 {
     margin: 0;
@@ -288,8 +290,11 @@ table.jw-lines .jw-derived {
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
-    margin: -4px 0 10px;
+    margin: 0 0 12px;
 }
+.jw-grid-toolbar label { display: inline-flex; align-items: center; gap: 8px; font-size: .85rem; font-weight: 600; }
+.jw-grid-toolbar .purchase-import-panel label { display: grid; gap: 6px; }
+.jw-grid-toolbar .purchase-import-panel input[type="file"] { max-width: none; }
 .jw-grid-toolbar .button { min-height: 32px; padding: 4px 12px; font-size: .85rem; }
 .jw-grid-toolbar form { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .jw-grid-toolbar select,
@@ -588,7 +593,7 @@ table.jw-opening-import-table td:nth-child(17) { min-width: 190px; }
     .jw-page-head { flex-direction: column; align-items: flex-start; gap: 10px; }
     .jw-page-head-aside { width: 100%; }
     .jw-card { padding: 12px; border-radius: 12px; }
-    .jw-card-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+    .jw-card-head { gap: 8px; margin: -12px -12px 12px; padding: 10px 12px; }
     .jw-card-head-actions { width: 100%; display: flex; flex-wrap: wrap; gap: 8px; }
 
     /* Toolbars and filter rows wrap rather than scroll: a control the thumb
@@ -730,4 +735,15 @@ body.admin-layout .jw-memo-col {
 .mbw-stat-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
 @media (max-width: 720px) {
   .mbw-stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* --- the entry window ---------------------------------------------------- */
+
+/* The totals stay in view beside the bill the whole way down it. */
+.jw-order-dialog .jw-rail { top: 0; }
+.jw-order-dialog .jw-layout > div > .jw-card { margin: 0; }
+.jw-order-dialog .jw-shortcuts a { padding-block: 7px; }
+@media (max-width: 1000px) {
+    .jw-order-dialog .jw-layout { grid-template-columns: minmax(0, 1fr) !important; }
+    .jw-order-dialog .jw-rail { position: static; width: 100% !important; max-width: none !important; }
 }

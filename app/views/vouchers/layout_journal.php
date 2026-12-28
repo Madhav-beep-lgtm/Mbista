@@ -12,34 +12,35 @@ declare(strict_types=1);
  */
 ?>
 <section class="mbw-card frm-section vch-focus vch-entry-panel">
+    <div class="mbw-card-head"><h2><?= icon('journal') ?>Debit and credit lines</h2></div>
     <div class="vch-grid" data-grid data-min-rows="2" data-prefill="<?= e(json_encode($prefill['journal'] ?? [], JSON_UNESCAPED_SLASHES)) ?>">
         <div class="mbw-tablewrap">
             <table class="frm-entries vch-table">
                 <thead>
                     <tr>
-                        <th style="width:36px">SN</th>
+                        <th class="vch-sn">SN</th>
                         <th style="width:220px">Ledger <em>*</em></th>
                         <th style="width:180px">Cost centre <em>*</em></th>
                         <th>Description</th>
                         <th class="is-numeric" style="width:140px">Debit (<?= e(trim($currency)) ?>)</th>
                         <th class="is-numeric" style="width:140px">Credit (<?= e(trim($currency)) ?>)</th>
-                        <th style="width:40px"></th>
+                        <th class="vch-act"></th>
                     </tr>
                 </thead>
                 <tbody data-rows></tbody>
             </table>
         </div>
         <div class="frm-entries-foot">
-            <button type="button" class="button soft" data-add-row>＋ Add line</button>
+            <button type="button" class="button soft" data-add-row><?= icon('plus') ?>Add line</button>
             <div class="frm-entry-totals">
-                <span>Total debit (<?= e(trim($currency)) ?>) <strong id="vch-total-debit">0.00</strong></span>
-                <span>Total credit (<?= e(trim($currency)) ?>) <strong id="vch-total-credit">0.00</strong></span>
+                <span>Debit (<?= e(trim($currency)) ?>) <strong id="vch-total-debit">0.00</strong></span>
+                <span>Credit (<?= e(trim($currency)) ?>) <strong id="vch-total-credit">0.00</strong></span>
                 <span class="mbw-pill tone-gray" id="vch-balance-pill">Enter lines</span>
             </div>
         </div>
         <template data-row-template>
             <tr>
-                <td data-sn>1</td>
+                <td class="vch-sn" data-sn>1</td>
                 <td>
                     <select name="ledger_id[]" data-field="ledger_id" class="vch-ledger vch-journal-ledger">
                         <option value="">Select ledger</option>
@@ -57,7 +58,7 @@ declare(strict_types=1);
                     <input type="hidden" name="entry_type[]" data-field="entry_type" value="debit">
                     <input type="hidden" name="amount[]" data-field="amount" value="0">
                 </td>
-                <td><button type="button" class="frm-del" data-remove-row aria-label="Remove this line">&#128465;</button></td>
+                <td class="vch-act"><button type="button" class="frm-del" data-remove-row aria-label="Remove this line"><?= icon('trash') ?></button></td>
             </tr>
         </template>
     </div>
@@ -105,8 +106,8 @@ document.addEventListener('DOMContentLoaded', function () {
             if (ledger && ledger.value && cashBankIds.indexOf(Number(ledger.value)) !== -1) { hasCashBank = true; }
         });
 
-        document.getElementById('vch-total-debit').textContent = window.vchMoney(totalDebit);
-        document.getElementById('vch-total-credit').textContent = window.vchMoney(totalCredit);
+        document.getElementById('vch-total-debit').textContent = window.vchShow(totalDebit);
+        document.getElementById('vch-total-credit').textContent = window.vchShow(totalCredit);
         warning.hidden = !hasCashBank;
 
         var pill = document.getElementById('vch-balance-pill');
@@ -115,10 +116,10 @@ document.addEventListener('DOMContentLoaded', function () {
             pill.textContent = 'Enter lines';
             pill.className = 'mbw-pill tone-gray';
         } else if (balanced) {
-            pill.textContent = '✓ Balanced';
+            pill.textContent = 'Balanced';
             pill.className = 'mbw-pill tone-green';
         } else {
-            pill.textContent = 'Off by ' + window.vchMoney(Math.abs(totalDebit - totalCredit));
+            pill.textContent = 'Off by ' + window.vchShow(Math.abs(totalDebit - totalCredit));
             pill.className = 'mbw-pill tone-red';
         }
 

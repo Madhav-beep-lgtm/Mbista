@@ -20,10 +20,6 @@ declare(strict_types=1);
  */
 $partySide = (string) $spec['party_side'];
 $partyIsDebit = $partySide === 'debit';
-$settlementMode = (string) ($prefill['settlement_mode'] ?? 'party');
-if (!in_array($settlementMode, ['party', 'cash', 'split'], true)) {
-    $settlementMode = 'party';
-}
 $taxMode = (string) ($prefill['tax_mode'] ?? 'exclusive');
 $taxRate = (float) ($prefill['tax_rate'] ?? 13);
 // Cash rails first, "on credit" last: a split line is usually money that
@@ -32,54 +28,13 @@ $settlementModeOptions = voucher_instrument_modes();
 $settlementModeOptions['credit'] = voucher_settlement_modes()['credit'];
 $settledLabel = $partyIsDebit ? 'Received' : 'Paid';
 ?>
-<?php if ($spec['key']==='debit_note' && (int) ($_GET['edit'] ?? 0)===0 && empty($existingVoucher)): ?>
-<div class="actions"><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=debit_note&entry=return')) ?>">Return original purchase</a></div>
-<?php endif; ?>
-<input type="hidden" name="settlement_mode" value="<?= e($settlementMode) ?>">
-<input type="hidden" name="reference_no" value="<?= e((string) ($prefill['reference_no'] ?? '')) ?>">
-<input type="hidden" name="reference_date" value="<?= e((string) ($prefill['reference_date'] ?? '')) ?>">
-<section class="frm-section vch-focus" <?= $spec['key'] !== 'purchase' && $warehouseOptions === [] && empty($spec['needs_reason']) && $settlementMode !== 'cash' ? 'hidden' : '' ?>>
-    <div class="frm-grid frm-grid-4">
-        <?php // Shown for a credit document and for a split alike: a split can
-              // leave part of the bill on the party's account, and that part
-              // has to be owed by somebody. ?>
-        <label data-settlement-field="cash" hidden>Cash / bank account <em>*</em>
-            <select name="settlement_ledger_id" id="vch-settlement-ledger">
-                <option value="">Select cash / bank</option>
-                <?= $renderLedgerOptions($optionsCashBank, $settlementMode === 'cash' ? (int) ($prefill['settlement_ledger_id'] ?? 0) : 0) ?>
-            </select>
-        </label>
-        <?php if ($warehouseOptions !== [] || $spec['key'] === 'purchase'): ?>
-            <label data-goods-field>Warehouse
-                <select name="warehouse_id" data-goods-required="<?= $spec['key'] === 'purchase' ? '1' : '0' ?>" <?= $spec['key'] === 'purchase' ? 'required' : '' ?>>
-                    <option value="">Select warehouse</option>
-                    <?php foreach ($warehouseOptions as $warehouse): ?>
-                        <option value="<?= (int) $warehouse['id'] ?>" <?= (int) ($prefill['warehouse_id'] ?? 0) === (int) $warehouse['id'] ? 'selected' : '' ?>><?= e((string) $warehouse['name']) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
-        <?php endif; ?>
-    </div>
-
-
-
-    <?php if (!empty($spec['needs_reason'])): ?>
-        <div class="frm-grid frm-grid-2">
-            <label class="frm-span-3"><?= e((string) $spec['reason_label']) ?> <em>*</em>
-                <input type="text" name="return_reason" maxlength="255" placeholder="Reason for adjustment" value="<?= e((string) ($prefill['return_reason'] ?? '')) ?>" required>
-            </label>
-        </div>
-    <?php endif; ?>
-</section>
-
 <?php // How the money moved, one line per way. Each becomes its own entry on
       // the party side of the voucher, so the till, the wallet and the
       // receivable each carry exactly what they took — which is the only way
       // the drawer can be counted against the day book at close of business. ?>
-<section class="frm-section vch-entry-panel" data-settlement-field="split" id="vch-settle-section" hidden>
-    <div class="frm-section-head">
-        <span class="mbw-chip is-square tone-green"><?= icon('coins') ?></span>
-        <h2>How it was settled</h2>
+<section class="mbw-card frm-section vch-entry-panel" data-settlement-field="split" id="vch-settle-section" hidden>
+    <div class="mbw-card-head">
+        <h2><?= icon('coins') ?>How it was settled</h2>
         <span class="frm-optional">One line per mode. They must add up to the <?= $partyIsDebit ? 'invoice' : 'bill' ?> total.</span>
     </div>
 
@@ -88,19 +43,19 @@ $settledLabel = $partyIsDebit ? 'Received' : 'Paid';
             <table class="frm-entries vch-table">
                 <thead>
                     <tr>
-                        <th style="width:36px">SN</th>
+                        <th class="vch-sn">SN</th>
                         <th style="width:240px">Account <em>*</em></th>
                         <th style="width:160px">Mode</th>
                         <th>Txn / cheque / reference</th>
                         <th class="is-numeric" style="width:150px"><?= e($settledLabel) ?> (<?= e(trim($currency)) ?>) <em>*</em></th>
-                        <th style="width:40px"></th>
+                        <th class="vch-act"></th>
                     </tr>
                 </thead>
                 <tbody data-rows></tbody>
             </table>
         </div>
         <div class="frm-entries-foot">
-            <button type="button" class="button soft" data-add-row>＋ Add another mode</button>
+            <button type="button" class="button soft" data-add-row><?= icon('plus') ?>Add another mode</button>
             <button type="button" class="button soft" id="vch-settle-balance" title="Put whatever is still unallocated onto the first empty line">Put the rest here</button>
             <div class="frm-entry-totals">
                 <span><?= e($settledLabel) ?> (<?= e(trim($currency)) ?>) <strong id="vch-settle-total">0.00</strong></span>
@@ -108,7 +63,7 @@ $settledLabel = $partyIsDebit ? 'Received' : 'Paid';
         </div>
         <template data-row-template>
             <tr>
-                <td data-sn>1</td>
+                <td class="vch-sn" data-sn>1</td>
                 <td>
                     <select name="settle_ledger[]" data-field="ledger_id" class="vch-settle-ledger">
                         <option value="">Select account</option>
@@ -125,17 +80,20 @@ $settledLabel = $partyIsDebit ? 'Received' : 'Paid';
                 </td>
                 <td><input type="text" name="settle_instrument_no[]" data-field="instrument_no" maxlength="80" placeholder="Fonepay / cheque / txn no."></td>
                 <td class="is-numeric"><input type="number" name="settle_amount[]" data-field="amount" class="frm-num vch-settle-amount" step="0.01" min="0" placeholder="0.00"></td>
-                <td><button type="button" class="frm-del" data-remove-row aria-label="Remove this settlement line">&#128465;</button></td>
+                <td class="vch-act"><button type="button" class="frm-del" data-remove-row aria-label="Remove this settlement line"><?= icon('trash') ?></button></td>
             </tr>
         </template>
     </div>
     <p class="vch-settle-note" id="vch-settle-note" data-state="short"></p>
 </section>
 
-<section class="frm-section vch-entry-panel">
-    <?php if ($spec['key'] === 'purchase'): ?>
-        <div class="purchase-items-toolbar">
-            <h2>Purchase details</h2>
+<section class="mbw-card frm-section vch-entry-panel">
+    <div class="mbw-card-head">
+        <h2><?= icon((string) $spec['icon']) ?><?= ['sales' => 'Sales details', 'purchase' => 'Purchase details', 'debit_note' => 'Return details', 'credit_note' => 'Return details'][$spec['key']] ?? 'Details' ?></h2>
+        <?php if ($spec['key'] === 'debit_note' && $editVoucher === null): ?>
+            <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=debit_note&entry=return')) ?>">Return original purchase</a>
+        <?php endif; ?>
+        <?php if ($spec['key'] === 'purchase'): ?>
             <details class="purchase-item-import" data-goods-field>
                 <summary class="button secondary"><?= icon('upload') ?>Import items</summary>
                 <div class="purchase-import-panel">
@@ -148,36 +106,45 @@ $settledLabel = $partyIsDebit ? 'Received' : 'Paid';
                     <button class="button secondary" type="submit" name="grid_action" value="import_purchase_lines" formnovalidate>Upload and review</button>
                 </div>
             </details>
-        </div>
-    <?php endif; ?>
+        <?php endif; ?>
+    </div>
     <div class="vch-grid" data-grid data-min-rows="1" data-prefill="<?= e(json_encode($prefill['values'] ?? [], JSON_UNESCAPED_SLASHES)) ?>">
         <div class="mbw-tablewrap">
             <table class="frm-entries vch-table">
                 <thead>
                     <tr>
-                        <th style="width:36px">SN</th>
-                        <th style="width:190px" data-goods-field><?= ($businessType ?? '')==='hospitality' ? 'Ingredient / supply' : 'Inventory item' ?> <em>*</em></th>
-                        <th style="width:200px" data-service-ledger><?= $spec['value_role'] === 'income' ? 'Sales ledger' : 'Purchase / expense ledger' ?> <em>*</em></th>
-                        <th data-description-heading data-service-field>Service</th><th style="width:180px">Cost centre <em>*</em></th>
-                        <th class="is-numeric" style="width:100px" data-goods-field>Qty</th>
-                        <th style="width:95px" data-goods-field>Unit</th>
-                        <th class="is-numeric" style="width:120px" data-goods-field>Rate</th>
-                        <th style="width:145px">Tax treatment</th><th style="width:85px">Tax %</th><th class="is-numeric" style="width:120px">Line total</th><th class="is-numeric" style="width:150px">Amount (<?= e(trim($currency)) ?>) <em>*</em></th>
-                        <th style="width:40px"></th>
+                        <th class="vch-sn">SN</th>
+                        <th style="min-width:190px" data-goods-field><?= ($businessType ?? '')==='hospitality' ? 'Ingredient / supply' : 'Inventory item' ?> <em>*</em></th>
+                        <th style="min-width:200px" data-service-ledger><?= $spec['value_role'] === 'income' ? 'Sales ledger' : 'Purchase / expense ledger' ?> <em>*</em></th>
+                        <th data-description-heading data-service-field>Service</th><th style="width:160px">Cost centre <em>*</em></th>
+                        <th class="is-numeric" style="width:86px" data-goods-field>Qty</th>
+                        <th style="width:84px" data-goods-field>Unit</th>
+                        <th class="is-numeric" style="width:106px" data-goods-field>Rate</th>
+                        <th class="is-numeric" style="width:118px">Amount <em>*</em></th>
+                        <th style="width:126px">Tax treatment</th><th class="is-numeric" style="width:70px">Tax %</th><th class="is-numeric" style="width:108px">Line total</th>
+                        <th class="vch-act"></th>
                     </tr>
                 </thead>
                 <tbody data-rows></tbody>
             </table>
         </div>
         <div class="frm-entries-foot">
-            <button type="button" class="button soft" data-add-row>＋ Add line</button>
-            <div class="frm-entry-totals">
-                <span>Lines (<?= e(trim($currency)) ?>) <strong id="vch-value-total">0.00</strong></span>
-            </div>
+            <button type="button" class="button soft" data-add-row><?= icon('plus') ?>Add line</button>
+            <label class="vch-tax-ledger" data-tax-field hidden><span>Tax ledger <em>*</em></span>
+                <select name="tax_ledger_id" id="vch-tax-ledger">
+                    <option value="">Select tax ledger</option>
+                    <?= $renderLedgerOptions($optionsTax, (int) ($prefill['tax_ledger_id'] ?? 0)) ?>
+                </select>
+            </label>
+            <dl class="vch-totals">
+                <div><dt>Before tax</dt><dd id="vch-value-total">0.00</dd></div>
+                <div><dt>Tax</dt><dd id="vch-tax-total">0.00</dd></div>
+                <div class="is-total"><dt>Total (<?= e(trim($currency)) ?>)</dt><dd id="vch-grand-total">0.00</dd></div>
+            </dl>
         </div>
         <template data-row-template>
             <tr>
-                <td data-sn>1</td>
+                <td class="vch-sn" data-sn>1</td>
                 <td data-goods-field>
                     <select name="value_item[]" data-field="item_id" class="vch-item">
                         <option value="">Select inventory item</option>
@@ -202,26 +169,15 @@ $settledLabel = $partyIsDebit ? 'Received' : 'Paid';
                 <td class="is-numeric" data-goods-field><input type="number" name="value_qty[]" data-field="qty" class="frm-num vch-qty" step="0.001" min="0" placeholder="0"><small class="vch-unit-note" data-unit-note hidden></small></td>
                 <td data-goods-field><select name="value_unit[]" data-field="unit" class="vch-unit" aria-label="Unit"><option value="">—</option></select></td>
                 <td class="is-numeric" data-goods-field><input type="number" name="value_rate[]" data-field="rate" class="frm-num vch-rate" step="any" min="0" placeholder="0.00"><small class="vch-unit-note is-warning" data-rate-note hidden></small></td>
-
-                <td><select name="value_tax_mode[]" data-field="tax_mode" class="vch-line-tax-mode"><option value="exclusive" <?= $taxMode === 'exclusive' ? 'selected' : '' ?>>Exclusive</option><option value="inclusive" <?= $taxMode === 'inclusive' ? 'selected' : '' ?>>Inclusive</option><option value="none" <?= $taxMode === 'none' ? 'selected' : '' ?>>Exempt / no tax</option></select></td>
-                <td><input type="number" name="value_tax_rate[]" data-field="tax_rate" class="vch-line-tax-rate" min="0" max="100" step="0.01" value="<?= e((string) $taxRate) ?>"></td>
-                <td class="is-numeric" data-line-total>0.00</td>
                 <td class="is-numeric"><input type="number" name="value_amount[]" data-field="amount" class="frm-num vch-value-amount" step="0.01" min="0" placeholder="0.00"></td>
-                <td><button type="button" class="frm-del" data-remove-row aria-label="Remove this line">&#128465;</button></td>
+                <td><select name="value_tax_mode[]" data-field="tax_mode" class="vch-line-tax-mode"><option value="exclusive" <?= $taxMode === 'exclusive' ? 'selected' : '' ?>>Exclusive</option><option value="inclusive" <?= $taxMode === 'inclusive' ? 'selected' : '' ?>>Inclusive</option><option value="none" <?= $taxMode === 'none' ? 'selected' : '' ?>>Exempt / no tax</option></select></td>
+                <td><input type="number" name="value_tax_rate[]" data-field="tax_rate" class="frm-num vch-line-tax-rate" min="0" max="100" step="0.01" value="<?= e((string) $taxRate) ?>"></td>
+                <td class="is-numeric" data-line-total>0.00</td>
+                <td class="vch-act"><button type="button" class="frm-del" data-remove-row aria-label="Remove this line"><?= icon('trash') ?></button></td>
             </tr>
         </template>
     </div>
 </section>
-
-<div class="frm-grid frm-grid-4">
-    <label data-tax-field>Tax ledger
-        <select name="tax_ledger_id" id="vch-tax-ledger">
-            <option value="">Select configured tax ledger</option>
-            <?= $renderLedgerOptions($optionsTax, (int) ($prefill['tax_ledger_id'] ?? 0)) ?>
-        </select>
-    </label>
-</div>
-
 
 <script>
 document.addEventListener('DOMContentLoaded', function () {
@@ -411,14 +367,16 @@ document.addEventListener('DOMContentLoaded', function () {
             taxable += lineTaxable;
             var lineTax = mode === 'none' ? 0 : Math.round(lineTaxable * (rate / 100) * 100) / 100;
             tax += lineTax;
-            row.querySelector('[data-line-total]').textContent = window.vchMoney(lineTaxable + lineTax);
+            row.querySelector('[data-line-total]').textContent = window.vchShow(lineTaxable + lineTax);
         });
 
         taxable = Math.round(taxable * 100) / 100;
         tax = Math.round(tax * 100) / 100;
         var total = Math.round((taxable + tax) * 100) / 100;
 
-        document.getElementById('vch-value-total').textContent = window.vchMoney(taxable);
+        document.getElementById('vch-value-total').textContent = window.vchShow(taxable);
+        document.getElementById('vch-tax-total').textContent = window.vchShow(tax);
+        document.getElementById('vch-grand-total').textContent = window.vchShow(total);
 
         var settleWay = settlementMode();
         lastTotal = total;
@@ -443,22 +401,22 @@ document.addEventListener('DOMContentLoaded', function () {
         var unallocated = Math.round((total - settled) * 100) / 100;
 
         var settledCell = document.getElementById('vch-settle-total');
-        if (settledCell) { settledCell.textContent = window.vchMoney(settled); }
+        if (settledCell) { settledCell.textContent = window.vchShow(settled); }
 
         var settleNote = document.getElementById('vch-settle-note');
         if (settleNote) {
             if (settledLines === 0) {
                 settleNote.setAttribute('data-state', 'short');
-                settleNote.textContent = 'Nothing allocated yet — ' + window.vchMoney(total) + ' to account for.';
+                settleNote.textContent = 'Nothing allocated yet — ' + window.vchShow(total) + ' to account for.';
             } else if (Math.abs(unallocated) < 0.005) {
                 settleNote.setAttribute('data-state', 'ok');
                 settleNote.textContent = 'Allocated in full, across ' + settledLines + ' line(s).';
             } else if (unallocated > 0) {
                 settleNote.setAttribute('data-state', 'short');
-                settleNote.textContent = window.vchMoney(unallocated) + ' still unallocated — put the rest on credit, or on another mode.';
+                settleNote.textContent = window.vchShow(unallocated) + ' still unallocated — put the rest on credit, or on another mode.';
             } else {
                 settleNote.setAttribute('data-state', 'over');
-                settleNote.textContent = window.vchMoney(-unallocated) + ' more has been allocated than was billed.';
+                settleNote.textContent = window.vchShow(-unallocated) + ' more has been allocated than was billed.';
             }
             if (creditLineNeedsParty) {
                 settleNote.setAttribute('data-state', 'short');

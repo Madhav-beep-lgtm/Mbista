@@ -44,7 +44,9 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         $invoiceNo=trim((string)($input['reference_no'] ?? ''));
         if ($invoiceNo==='') throw new RuntimeException('Enter the bill reference.');
         $invoices=[$templates[HOSPITALITY_SHEET_INVOICES][0],[$date,$invoiceNo,'Voucher',$settlement['code'],$totals['amount'],$totals['discount'],$totals['taxable'],$totals['vat'],$totals['total']]];
-        $parsed=hospitality_workbook_parse_rows($items,$invoices,$companyId,$fiscalYearId,hospitality_settings($companyId));
+        // The engine reads numbered rows of text cells, as they come off a sheet.
+        $sheetRows=static fn(array $rows): array => array_map(static fn(array $cells,int $i): array => ['n'=>$i+1,'cells'=>array_map(static fn($cell): string => trim((string)$cell),$cells)],$rows,array_keys($rows));
+        $parsed=hospitality_workbook_parse_rows($sheetRows($items),$sheetRows($invoices),$companyId,$fiscalYearId,hospitality_settings($companyId));
         // The workbook engine performs the same reconciliation and posting as upload.
         $result=hospitality_post_sales_workbook($companyId,$fiscalYearId,$parsed,'Voucher '.$invoiceNo,$userId,true,true);
         if (empty($result['ok'])) throw new RuntimeException((string)$result['error']);
@@ -59,26 +61,99 @@ if (!$token || !isset($_SESSION['hospitality_voucher_tokens'][$companyId][$token
     $_SESSION['hospitality_voucher_tokens'][$companyId][$token]=time();
     $_SESSION['hospitality_voucher_tokens'][$companyId]=array_slice($_SESSION['hospitality_voucher_tokens'][$companyId],-20,null,true);
 }
-$pageTitle='Sales voucher'; $pageHero=false;
+$pageTitle='New Sales Voucher'; $pageHero=false;
+$bodyClass='admin-layout accounting-module-page voucher-entry-page voucher-type-hospitality-sales';
+$spec=['key'=>'sales'];
+$currency=site_currency_symbol();
+$columns=['qty'=>'Quantity','amount'=>'Sales amount','discount'=>'Discount','vat'=>'VAT'];
 include __DIR__.'/../partials/admin_header.php';
 ?>
-<section class="mbw-card">
- <div class="mbw-card-head"><h2>Sales voucher</h2><div class="actions"><a class="button secondary" href="<?= e(url('admin/hospitality.php?view=menu-items')) ?>">Menu items</a><a class="button secondary" href="<?= e(url('admin/hospitality.php?view=sales-upload')) ?>">Sales upload</a></div></div>
- <?php if($error): ?><div class="notice error"><?= e($error) ?></div><?php endif; ?>
- <form method="post">
- <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="type" value="sales"><input type="hidden" name="entry_token" value="<?= e($token) ?>"><input type="hidden" name="context_fiscal_year_id" value="<?= $fiscalYearId ?>">
- <div class="frm-grid frm-grid-3">
- <label>Date<input type="date" name="voucher_date" required value="<?= e($input['voucher_date'] ?? date('Y-m-d')) ?>"></label>
- <label>Bill reference<input name="reference_no" maxlength="100" required value="<?= e($input['reference_no'] ?? '') ?>"></label>
- <label>Settlement account<select name="settlement_ledger_id" required><option value="">Select account</option><?php foreach($ledgers as $ledger): ?><option value="<?= (int)$ledger['id'] ?>" <?= (int)($input['settlement_ledger_id'] ?? 0)===(int)$ledger['id'] ? 'selected' : '' ?>><?= e($ledger['name'].' · '.$ledger['code']) ?></option><?php endforeach; ?></select></label>
- </div>
- <div class="table-responsive"><table><thead><tr><th>Menu item</th><th>Quantity</th><th>Sales amount (excl. VAT)</th><th>Discount</th><th>VAT</th></tr></thead><tbody id="hospitality-voucher-lines">
- <?php for($i=0;$i<min(100,max(3,count((array)($input['menu_id'] ?? []))));$i++): ?><tr>
- <td><select name="menu_id[]"><option value="">Select menu item</option><?php foreach($menu as $item): ?><option value="<?= (int)$item['id'] ?>" <?= (int)($input['menu_id'][$i] ?? 0)===(int)$item['id'] ? 'selected' : '' ?>><?= e($item['name']) ?></option><?php endforeach; ?></select></td>
- <?php foreach(['qty','amount','discount','vat'] as $field): ?><td><input type="number" name="<?= $field ?>[]" step="<?= $field==='qty' ? '0.001' : '0.01' ?>" min="0" value="<?= e((string)($input[$field][$i] ?? '')) ?>" aria-label="<?= e($field) ?>"></td><?php endforeach; ?>
- </tr><?php endfor; ?></tbody></table></div>
- <div class="actions"><button type="button" class="button secondary" id="hospitality-add-line">Add item</button><button class="button" type="submit">Save sales voucher</button></div>
- </form>
-</section>
-<script>document.getElementById('hospitality-add-line').addEventListener('click',function(){var body=document.getElementById('hospitality-voucher-lines'),row=body.rows[0].cloneNode(true);row.querySelectorAll('input,select').forEach(function(field){field.value='';});body.appendChild(row);});</script>
+<nav class="mbw-tabbar" aria-label="Voucher workspace">
+    <a class="mbw-tab" href="<?= e(url('admin/accounting.php')) ?>"><?= icon('journal') ?>Voucher Register</a>
+    <a class="mbw-tab" href="<?= e(url('admin/hospitality.php?view=menu-items')) ?>"><?= icon('inventory') ?>Menu items</a>
+    <a class="mbw-tab" href="<?= e(url('admin/hospitality.php?view=sales-upload')) ?>"><?= icon('upload') ?>Sales upload</a>
+</nav>
+<?php if($error): ?><div class="notice error"><?= e($error) ?></div><?php endif; ?>
+<form method="post" class="voucher-entry-form" id="hospitality-sales-voucher">
+    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+    <input type="hidden" name="type" value="sales">
+    <input type="hidden" name="entry_token" value="<?= e($token) ?>">
+    <input type="hidden" name="context_fiscal_year_id" value="<?= $fiscalYearId ?>">
+    <div class="frm-main">
+        <section class="mbw-card frm-section vch-head-card">
+            <div class="mbw-card-head"><h2><span class="mbw-chip is-square tone-green"><?= icon('coins') ?></span>New Sales Voucher</h2></div>
+            <div class="frm-grid vch-header-grid">
+                <?php include __DIR__.'/type_strip.php'; ?>
+                <label><span>Voucher date <em>*</em></span><input type="date" name="voucher_date" required value="<?= e($input['voucher_date'] ?? date('Y-m-d')) ?>"></label>
+                <label><span>Bill reference <em>*</em></span><input name="reference_no" maxlength="100" required value="<?= e($input['reference_no'] ?? '') ?>"></label>
+                <label><span>Settlement account <em>*</em></span><select name="settlement_ledger_id" required><option value="">Select account</option><?php foreach($ledgers as $ledger): ?><option value="<?= (int)$ledger['id'] ?>" <?= (int)($input['settlement_ledger_id'] ?? 0)===(int)$ledger['id'] ? 'selected' : '' ?>><?= e($ledger['name'].' · '.$ledger['code']) ?></option><?php endforeach; ?></select></label>
+            </div>
+        </section>
+        <section class="mbw-card frm-section">
+            <div class="mbw-card-head"><h2><?= icon('coins') ?>Menu items sold</h2></div>
+            <div class="mbw-tablewrap"><table class="frm-entries vch-table">
+                <thead><tr><th class="vch-sn">SN</th><th>Menu item <em>*</em></th><th class="is-numeric" style="width:120px">Quantity <em>*</em></th><th class="is-numeric" style="width:170px">Sales excl. VAT <em>*</em></th><th class="is-numeric" style="width:140px">Discount</th><th class="is-numeric" style="width:140px">VAT</th><th class="is-numeric" style="width:130px">Line total</th><th class="vch-act"></th></tr></thead>
+                <tbody id="hospitality-voucher-lines">
+                <?php for($i=0;$i<min(100,max(3,count((array)($input['menu_id'] ?? []))));$i++): ?><tr>
+                    <td class="vch-sn"><?= $i+1 ?></td>
+                    <td><select name="menu_id[]" aria-label="Menu item"><option value="">Select menu item</option><?php foreach($menu as $item): ?><option value="<?= (int)$item['id'] ?>" <?= (int)($input['menu_id'][$i] ?? 0)===(int)$item['id'] ? 'selected' : '' ?>><?= e($item['name']) ?></option><?php endforeach; ?></select></td>
+                    <?php foreach($columns as $field=>$label): ?><td><input type="number" name="<?= $field ?>[]" step="<?= $field==='qty' ? '0.001' : '0.01' ?>" min="0" value="<?= e((string)($input[$field][$i] ?? '')) ?>" aria-label="<?= e($label) ?>"></td><?php endforeach; ?>
+                    <td class="is-numeric" data-line-total>0.00</td>
+                    <td class="vch-act"><button type="button" class="frm-del" data-remove-line aria-label="Remove this line"><?= icon('trash') ?></button></td>
+                </tr><?php endfor; ?></tbody>
+            </table></div>
+            <div class="frm-entries-foot">
+                <button type="button" class="button soft" id="hospitality-add-line"><?= icon('plus') ?>Add line</button>
+                <dl class="vch-totals">
+                    <div><dt>Sales less discount</dt><dd data-total="net">0.00</dd></div>
+                    <div><dt>VAT</dt><dd data-total="vat">0.00</dd></div>
+                    <div class="is-total"><dt>Total (<?= e(trim($currency)) ?>)</dt><dd data-total="all">0.00</dd></div>
+                </dl>
+            </div>
+        </section>
+        <div class="frm-footer mbw-card">
+            <a class="button secondary" href="<?= e(url('admin/accounting.php')) ?>">Cancel</a>
+            <button class="button frm-submit" type="submit"><?= icon('badge-check') ?>Save sales voucher</button>
+        </div>
+    </div>
+</form>
+<script>
+(function () {
+    var form = document.getElementById('hospitality-sales-voucher');
+    var body = document.getElementById('hospitality-voucher-lines');
+    // Kept aside untouched, so an added line never copies a search box that
+    // has already been attached to the line above it.
+    var blank = body.rows[0].cloneNode(true);
+    blank.querySelectorAll('input,select').forEach(function (field) { field.value = ''; });
+    blank.querySelectorAll('option[selected]').forEach(function (option) { option.removeAttribute('selected'); });
+
+    function money(value) { return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    function refresh() {
+        var net = 0, vat = 0;
+        Array.prototype.forEach.call(body.rows, function (row, index) {
+            function read(name) { return parseFloat(row.querySelector('[name="' + name + '[]"]').value) || 0; }
+            var lineNet = read('amount') - read('discount');
+            var lineVat = read('vat');
+            row.querySelector('.vch-sn').textContent = index + 1;
+            row.querySelector('[data-line-total]').textContent = money(lineNet + lineVat);
+            row.querySelector('[data-remove-line]').disabled = body.rows.length === 1;
+            net += lineNet; vat += lineVat;
+        });
+        form.querySelector('[data-total="net"]').textContent = money(net);
+        form.querySelector('[data-total="vat"]').textContent = money(vat);
+        form.querySelector('[data-total="all"]').textContent = money(net + vat);
+    }
+    document.getElementById('hospitality-add-line').addEventListener('click', function () {
+        if (body.rows.length >= 100) { return; }
+        body.appendChild(blank.cloneNode(true));
+        refresh();
+    });
+    body.addEventListener('click', function (event) {
+        var button = event.target.closest('[data-remove-line]');
+        if (button && body.rows.length > 1) { button.closest('tr').remove(); refresh(); }
+    });
+    body.addEventListener('input', refresh);
+    refresh();
+})();
+</script>
 <?php include __DIR__.'/../partials/admin_footer.php'; ?>

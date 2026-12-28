@@ -18,6 +18,8 @@ declare(strict_types=1);
         return (Math.round((Number(value) || 0) * 100) / 100).toFixed(2);
     }
     window.vchMoney = money;
+    // For figures only read on screen. A field must keep the plain form.
+    window.vchShow = function (value) { return money(value).replace(/\B(?=(\d{3})+\.)/g, ','); };
 
     function fields(row) {
         var map = {};
@@ -119,13 +121,26 @@ declare(strict_types=1);
         var addButton = grid.querySelector('[data-add-row]');
         if (addButton) {
             addButton.addEventListener('click', function () {
-                var row = addRow(grid, null);
+                // A new line nearly always belongs to the same cost centre as
+                // the one above it. Shown, and changed as easily as any other.
+                var above = grid.querySelector('[data-rows] tr:last-child [data-field="cost_centre"]');
+                var row = addRow(grid, above && above.value ? { cost_centre: above.value } : null);
                 var first = row.querySelector('select, input');
                 if (first) { first.focus(); }
                 announce(grid);
             });
         }
         announce(grid);
+    });
+
+    // The first cost centre picked fills the lines still waiting for one, and
+    // never touches a line that already has its own.
+    document.addEventListener('change', function (event) {
+        var picked = event.target;
+        if (!picked || !picked.matches || !picked.matches('[data-rows] [data-field="cost_centre"]') || !picked.value) { return; }
+        document.querySelectorAll('[data-rows] [data-field="cost_centre"]').forEach(function (field) {
+            if (field.value === '') { field.value = picked.value; }
+        });
     });
 })();
 </script>

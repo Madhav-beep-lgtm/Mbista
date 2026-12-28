@@ -14,6 +14,7 @@ foreach(['<strong>Reference only.</strong>','<strong>Ingredients come from','Men
 ck(str_contains($page,'New menu item'),'Direct menu creation');
 $view=file_get_contents(__DIR__.'/../app/views/vouchers/hospitality_sales.php');
 foreach(['verify_csrf();','context_fiscal_year_id','hospitality_workbook_parse_rows','hospitality_post_sales_workbook','entry_token','settlement_ledger_id'] as $hook) ck(str_contains($view,$hook),'Manual voucher control: '.$hook);
+ck(str_contains($view,'hospitality_workbook_parse_rows($sheetRows($items)'),'Manual lines reach the engine as sheet rows');
 $posting=file_get_contents(__DIR__.'/../app/hospitality_sales_workbook.php');
 ck(str_contains($posting,'SELECT id FROM companies WHERE id=? FOR UPDATE'),'Posting serialized per company');
 ck(str_contains($posting,'This bill reference has already been recorded'),'Duplicate manual bill blocked');

@@ -37,31 +37,32 @@ if ($selected) {
     $q->execute([$companyId,$selectedId]); $preview=$q->fetchAll();
 }
 $pageTitle=$title; $pageHero=false;
+$bodyClass='admin-layout accounting-module-page voucher-entry-page voucher-type-return';
 include __DIR__.'/../partials/admin_header.php';
 ?>
-<section class="mbw-card">
- <div class="mbw-card-head"><h2><?= e($title) ?></h2><a class="button secondary" href="<?= e(url('admin/accounting.php')) ?>">Voucher register</a></div>
+<nav class="mbw-tabbar" aria-label="Voucher workspace"><a class="mbw-tab" href="<?= e(url('admin/accounting.php')) ?>"><?= icon('journal') ?>Voucher Register</a></nav>
+<section class="mbw-card vch-head-card">
+ <div class="mbw-card-head"><h2><span class="mbw-chip is-square tone-<?= $type==='credit_note' ? 'cyan' : 'red' ?>"><?= icon($type==='credit_note' ? 'trend-up' : 'trend-down') ?></span><?= e($title) ?></h2><?php if($type==='debit_note'): ?><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=debit_note&entry='.($businessType==='jewellery' ? 'expense' : 'adjustment'))) ?>">Expense adjustment</a><?php endif; ?></div>
  <?php if($error): ?><div class="notice error"><?= e($error) ?></div><?php endif; ?>
- <form method="get" class="reference-toolbar" style="display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px;margin-bottom:16px">
+ <form method="get" class="vch-load">
  <input type="hidden" name="type" value="<?= e($type) ?>"><input type="hidden" name="entry" value="return">
- <label>Original document<select name="original_id" required><option value="">Select posted document</option><?php foreach($sources as $source): ?><option value="<?= (int)$source['id'] ?>" <?= $selectedId===(int)$source['id'] ? 'selected' : '' ?>><?= e($source['voucher_no'].' · '.app_date($source['voucher_date']).' · '.number_format((float)$source['total_amount'],2)) ?></option><?php endforeach; ?></select></label>
+ <label><span>Original document <em>*</em></span><select name="original_id" required><option value="">Select posted document</option><?php foreach($sources as $source): ?><option value="<?= (int)$source['id'] ?>" <?= $selectedId===(int)$source['id'] ? 'selected' : '' ?>><?= e($source['voucher_no'].' · '.app_date($source['voucher_date']).' · '.number_format((float)$source['total_amount'],2)) ?></option><?php endforeach; ?></select></label>
  <button class="button secondary" type="submit" <?= $sources===[] ? 'disabled' : '' ?>>Load document</button>
- <?php if($type==='debit_note'): ?><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=debit_note&entry='.($businessType==='jewellery' ? 'expense' : 'adjustment'))) ?>">Expense adjustment</a><?php endif; ?>
  </form>
- <?php if($sources===[]): ?><p>No eligible posted documents.</p><?php endif; ?>
+ <?php if($sources===[]): ?><p class="muted">There is no posted document left to return.</p><?php endif; ?>
  <?php if($selected): ?>
- <div class="mbw-tablewrap"><table><thead><tr><th>Account / description</th><th>Quantity</th><th>Return debit</th><th>Return credit</th></tr></thead><tbody>
- <?php foreach($preview as $line): ?><tr><td><?= e($line['ledger_name']) ?><?php if(!empty($line['memo'])): ?><br><?= e($line['memo']) ?><?php endif; ?></td><td><?= !empty($line['quantity']) ? e(number_format((float)$line['quantity'],3)) : '—' ?></td><td><?= $line['entry_type']==='credit' ? e(number_format((float)$line['amount'],2)) : '—' ?></td><td><?= $line['entry_type']==='debit' ? e(number_format((float)$line['amount'],2)) : '—' ?></td></tr><?php endforeach; ?>
+ <div class="mbw-tablewrap"><table><thead><tr><th>Account / description</th><th class="is-numeric">Quantity</th><th class="is-numeric">Return debit</th><th class="is-numeric">Return credit</th></tr></thead><tbody>
+ <?php foreach($preview as $line): ?><tr><td><?= e($line['ledger_name']) ?><?php if(!empty($line['memo'])): ?><br><?= e($line['memo']) ?><?php endif; ?></td><td class="is-numeric"><?= !empty($line['quantity']) ? e(number_format((float)$line['quantity'],3)) : '—' ?></td><td class="is-numeric"><?= $line['entry_type']==='credit' ? e(number_format((float)$line['amount'],2)) : '—' ?></td><td class="is-numeric"><?= $line['entry_type']==='debit' ? e(number_format((float)$line['amount'],2)) : '—' ?></td></tr><?php endforeach; ?>
  </tbody></table></div>
  <form method="post">
  <input type="hidden" name="original_id" value="<?= $selectedId ?>">
  <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="context_fiscal_year_id" value="<?= $fiscalYearId ?>">
- <div class="frm-grid frm-grid-3">
- <label>Return date<input type="date" name="voucher_date" required value="<?= e($_POST['voucher_date'] ?? date('Y-m-d')) ?>"></label>
- <label>Reason<input name="reason" maxlength="255" required value="<?= e($_POST['reason'] ?? '') ?>"></label>
+ <div class="frm-grid vch-header-grid vch-return-fields">
+ <label><span>Return date <em>*</em></span><input type="date" name="voucher_date" required value="<?= e($_POST['voucher_date'] ?? date('Y-m-d')) ?>"></label>
+ <label class="vch-wide"><span>Reason <em>*</em></span><input name="reason" maxlength="255" required value="<?= e($_POST['reason'] ?? '') ?>"></label>
  </div>
  <label class="checkbox-line"><input type="checkbox" required name="confirm_full_return" value="1">Return the entire original document, including its tax and settlement entries.</label>
- <div class="actions"><button class="button" type="submit">Save return note</button></div>
+ <div class="actions"><button class="button" type="submit"><?= icon('save') ?>Save return note</button></div>
  </form>
  <?php endif; ?>
 </section>

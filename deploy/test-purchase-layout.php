@@ -13,7 +13,8 @@ $checks = [
     'Import endpoint preserved' => str_contains($trade, 'value="import_purchase_lines" formnovalidate'),
     'Instructions retained in disclosure' => str_contains($trade, '<summary>Instructions</summary>'),
     'Hospitality purchase type is not category' => str_contains($picker, "=== 'hospitality' ? 'Purchase'"),
-    'Responsive purchase fields' => str_contains($css, '.voucher-type-purchase .frm-grid.vch-trade-header-grid { grid-template-columns:1fr; }'),
+    'Supplier bill number and date can be typed' => str_contains((string) file_get_contents($root . '/app/views/vouchers/trade_fields.php'), 'name="reference_no"'),
+    'Responsive purchase fields' => str_contains($css, '.frm-grid.vch-header-grid, .voucher-entry-page .vch-support-grid { grid-template-columns:minmax(0,1fr); }'),
 ];
 foreach ($checks as $label => $passed) {
     if (!$passed) {

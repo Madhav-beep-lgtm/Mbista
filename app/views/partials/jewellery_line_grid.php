@@ -57,9 +57,13 @@ function jw_line_grid_styles(): void
 .jw-lines-scroll::-webkit-scrollbar-track { background: var(--mbw-border-soft, #eef2f6); border-radius: 6px; }
 .jw-lines-scroll::-webkit-scrollbar-thumb { background: var(--mbw-muted, #9fb3c4); border-radius: 6px; }
 .jw-lines-scroll::-webkit-scrollbar-thumb:hover { background: var(--mbw-primary, #7d95a9); }
-table.jw-lines { font-size: .85rem; table-layout: fixed; width: auto; min-width: 100%; }
+table.jw-lines { font-size: .85rem; width: auto; min-width: 100%; }
+/* A fixed layout only counts when the table HAS a width: with width:auto the
+   browser quietly falls back to squeezing every column, which is how a weight
+   box came to show half a digit. The page adds the columns up and says so. */
+table.jw-lines.is-sized { table-layout: fixed; width: max(100%, var(--jw-lines-width)); }
 table.jw-lines th,
-table.jw-lines td { padding: 3px 4px; }
+table.jw-lines td { padding: 4px; vertical-align: middle; }
 table.jw-lines thead th { font-size: .74rem; line-height: 1.2; text-align: center; white-space: nowrap; }
 table.jw-lines input,
 table.jw-lines select {
@@ -105,6 +109,11 @@ table.jw-lines td.c-del button {
     background: transparent; cursor: pointer; color: var(--mbw-red, #e5484d);
 }
 table.jw-lines td.c-del button:hover { background: var(--mbw-red-soft, #fdeaea); }
+.jw-add-item-btn { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; min-height: 32px; padding: 3px 9px;
+    border: 1px solid var(--color-border, #d5e2ec); border-radius: 999px; background: var(--color-surface, #fff);
+    color: var(--color-primary, #1676A3); font: inherit; font-size: .8rem; font-weight: 650; cursor: pointer; }
+.jw-add-item-btn:hover { background: var(--color-primary-soft, #EAF6FD); }
+.jw-add-item-btn .ui-icon { width: 13px; height: 13px; }
 .jw-lines-actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 
 /* Every control hangs directly under its one-line caption, and anything that
@@ -183,7 +192,7 @@ table.jw-lines td.c-del button:hover { background: var(--mbw-red-soft, #fdeaea);
        want them. */
     table.jw-lines thead,
     table.jw-lines colgroup { display: none; }
-    table.jw-lines { table-layout: auto; font-size: 1rem; }
+    table.jw-lines.is-sized { table-layout: auto; width: auto; font-size: 1rem; }
 
     table.jw-lines tr {
         display: grid;
@@ -258,8 +267,8 @@ function jw_render_line_grid(string $prefix, array $existing, int $slots, string
     // them order THAT piece — and a row that names one never goes to a kaligad.
     $stockPieces = $ctx['stock_pieces'] ?? null;
     $withStock = $withWorkshop && is_array($stockPieces);
+    $full = $prefix === 'l';
     ?>
-    <?php $full = $prefix === 'l'; ?>
     <fieldset class="jw-lines-box" style="border:1px solid var(--mbw-border,#d9e2ec);border-radius:10px;padding:10px;margin:12px 0;min-width:0">
         <legend style="padding:0 6px;font-weight:600"><?= $legend ?></legend>
         <?php
@@ -271,7 +280,6 @@ function jw_render_line_grid(string $prefix, array $existing, int $slots, string
         <?php if ($headActions !== ''): ?>
             <div class="jw-grid-toolbar"><?= $headActions ?></div>
         <?php endif; ?>
-        <div class="jw-lines-scroll"><table class="jw-lines">
             <?php
                 // The widths live here rather than on the header cells. Under
                 // table-layout:fixed only the FIRST row sets column widths, and
@@ -309,9 +317,13 @@ function jw_render_line_grid(string $prefix, array $existing, int $slots, string
                     $cols[] = 'c-note';
                 }
                 $cols[] = 'c-del';
+                $columnWidths = ['c-src' => 170, 'c-item' => 220, 'c-sel' => 104, 'c-unit' => 76, 'c-pcs' => 62, 'c-wt' => 84,
+                    'c-rate' => 104, 'c-crt' => 72, 'c-amt' => 96, 'c-krg' => 120, 'c-date' => 150, 'c-size' => 80, 'c-note' => 170, 'c-del' => 44];
+                $gridWidth = array_sum(array_map(static fn (string $c): int => $columnWidths[$c], $cols));
             ?>
+        <div class="jw-lines-scroll"><table class="jw-lines is-sized" style="--jw-lines-width:<?= $gridWidth ?>px">
             <colgroup>
-                <?php foreach ($cols as $colClass): ?><col class="<?= e($colClass) ?>"><?php endforeach; ?>
+                <?php foreach ($cols as $colClass): ?><col class="<?= e($colClass) ?>" style="width:<?= $columnWidths[$colClass] ?>px"><?php endforeach; ?>
             </colgroup>
             <thead>
                 <tr>
@@ -434,7 +446,7 @@ function jw_render_line_grid(string $prefix, array $existing, int $slots, string
                             </select>
                         </td>
                     <?php endif; ?>
-                    <td data-label="Item" style="display:flex;gap:4px;align-items:center">
+                    <td data-label="Item">
                         <?php if ($withWorkshop && $withStock): ?>
                             <!-- Stock picker for Showroom Stock -->
                             <?php
@@ -565,7 +577,7 @@ function jw_render_line_grid(string $prefix, array $existing, int $slots, string
                                 <?php endif; ?>
                             </select>
                             <?php if ($allowItemCreate && (!$withWorkshop || $rowItemId <= 0)): ?>
-                                <button type="button" class="jw-add-item-btn" data-row-index="<?= $i ?>" title="Create a new item">+ Add</button>
+                                <button type="button" class="jw-add-item-btn" data-row-index="<?= $i ?>" title="Create a new item"><?= icon('plus') ?>New</button>
                             <?php endif; ?>
                         </div>
                     </td>
@@ -654,7 +666,7 @@ function jw_render_line_grid(string $prefix, array $existing, int $slots, string
             </tbody>
         </table></div>
         <div class="jw-lines-actions">
-            <button type="button" class="button secondary jw-line-add" style="min-height:30px;padding:4px 12px">+ Add item</button>
+            <button type="button" class="button secondary jw-line-add"><?= icon('plus') ?>Add item</button>
         </div>
     </fieldset>
 <?php

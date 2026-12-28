@@ -3,10 +3,8 @@ if (($spec['key']==='sales' && $billingRequired) || $spec['key']==='receipt'):
  $billingSaved = $editVoucher ? voucher_billing_link((int)$editVoucher['id']) : [];
  $billingInput = is_array($retry) && ($retry['type'] ?? '') === $type ? ($retry['input'] ?? []) : [];
 ?>
-<section class="mbw-card frm-section">
- <div class="frm-grid frm-grid-2">
  <?php if ($spec['key'] === 'sales'): ?>
- <label>Completed task / stage <em>*</em>
+ <label class="vch-wide"><span>Completed task / stage <em>*</em></span>
   <select name="billing_task" required>
    <option value="">Select completed, uninvoiced work</option>
    <?php $billingSelected = $billingInput['billing_task'] ?? (!empty($billingSaved['task_id']) ? $billingSaved['task_id'].':'.(int)$billingSaved['stage_id'] : ''); ?>
@@ -16,7 +14,7 @@ if (($spec['key']==='sales' && $billingRequired) || $spec['key']==='receipt'):
   </select>
  </label>
  <?php else: ?>
- <label>Uncollected invoice / task <?= $billingRequired ? '<em>*</em>' : '(optional)' ?>
+ <label class="vch-wide"><span>Uncollected invoice / task<?= $billingRequired ? ' <em>*</em>' : '' ?></span>
   <select name="billing_invoice_id" <?= $billingRequired ? 'required' : '' ?>>
    <option value="">Select outstanding invoice</option>
    <?php foreach (voucher_billing_outstanding($companyId) as $bill): ?>
@@ -25,6 +23,4 @@ if (($spec['key']==='sales' && $billingRequired) || $spec['key']==='receipt'):
   </select>
  </label>
  <?php endif; ?>
- </div>
-</section>
 <?php endif; ?>

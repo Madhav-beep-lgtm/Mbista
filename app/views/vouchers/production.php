@@ -25,31 +25,27 @@ include __DIR__ . '/../partials/admin_header.php';
     <input type="hidden" name="context_fiscal_year_id" value="<?= $fiscalYearId ?>">
     <div class="frm-main">
         <section class="mbw-card frm-section vch-head-card">
+            <div class="mbw-card-head"><h2><span class="mbw-chip is-square tone-purple"><?= icon('settings') ?></span>New Production Voucher</h2></div>
             <div class="frm-grid vch-header-grid">
                 <?php include __DIR__ . '/type_strip.php'; ?>
-                <label>Voucher number<input name="order_no" value="<?= e($productionNumber) ?>" maxlength="60" readonly required></label>
-                <label>Date<input type="date" name="voucher_date" value="<?= e($productionDateDefault) ?>" min="<?= e($fiscalYear['start_date']) ?>" max="<?= e($fiscalYear['end_date']) ?>" required></label>
+                <label>Voucher no.<input name="order_no" value="<?= e($productionNumber) ?>" maxlength="60" readonly required></label>
+                <label><span>Voucher date <em>*</em></span><input type="date" name="voucher_date" value="<?= e($productionDateDefault) ?>" min="<?= e($fiscalYear['start_date']) ?>" max="<?= e($fiscalYear['end_date']) ?>" required></label>
+                <label class="vch-wide"><span>Finished item <em>*</em></span><select name="finished_item_id" class="js-searchable" required><option value="">Select finished item</option><?php foreach ($items as $item): if ($item['status'] !== 'active') continue; ?><option value="<?= (int) $item['id'] ?>"><?= e($item['sku'] . ' - ' . $item['name']) ?></option><?php endforeach; ?></select></label>
+                <label><span>Quantity made <em>*</em></span><input type="number" name="quantity" min="0.001" step="0.001" required></label>
             </div>
         </section>
         <section class="mbw-card frm-section">
-            <h3>Finished output</h3>
-            <div class="frm-grid">
-                <label>Item<select name="finished_item_id" class="js-searchable" required><option value="">Select finished item</option><?php foreach ($items as $item): if ($item['status'] !== 'active') continue; ?><option value="<?= (int) $item['id'] ?>"><?= e($item['sku'] . ' - ' . $item['name']) ?></option><?php endforeach; ?></select></label>
-                <label>Quantity<input type="number" name="quantity" min="0.001" step="0.001" required></label>
-            </div>
+            <div class="mbw-card-head"><h2><?= icon('inventory') ?>Materials used</h2></div>
+            <div class="mbw-tablewrap"><table class="frm-entries vch-table"><thead><tr><th>Item <em>*</em></th><th class="is-numeric" style="width:180px">Quantity <em>*</em></th><th class="vch-act"></th></tr></thead><tbody id="production-materials"></tbody></table></div>
+            <div class="frm-entries-foot"><button type="button" class="button soft" data-add-production="material"><?= icon('plus') ?>Add material</button></div>
         </section>
         <section class="mbw-card frm-section">
-            <h3>Materials consumed</h3>
-            <div class="mbw-tablewrap"><table class="frm-entries vch-table"><thead><tr><th>Item</th><th>Quantity</th><th></th></tr></thead><tbody id="production-materials"></tbody></table></div>
-            <button type="button" class="button secondary" data-add-production="material">+ Add material</button>
-        </section>
-        <section class="mbw-card frm-section">
-            <h3>Additional costs</h3>
+            <div class="mbw-card-head"><h2><?= icon('coins') ?>Other costs</h2></div>
             <div id="production-costs"></div>
-            <button type="button" class="button secondary" data-add-production="cost">+ Add cost</button>
+            <div class="frm-entries-foot"><button type="button" class="button soft" data-add-production="cost"><?= icon('plus') ?>Add cost</button></div>
         </section>
         <section class="mbw-card frm-section vch-support-card">
-            <label>Narration<textarea name="notes" rows="2" required></textarea></label>
+            <label><span>Narration <em>*</em></span><textarea name="notes" rows="2" required></textarea></label>
         </section>
         <div class="frm-footer mbw-card">
             <a class="button secondary" href="<?= e(url('admin/manufacturing-orders.php')) ?>">Cancel</a>
@@ -60,7 +56,7 @@ include __DIR__ . '/../partials/admin_header.php';
 <template id="production-material-template"><tr>
     <td><select name="input_item_id[]" aria-label="Material item" required><option value="">Select material</option><?php foreach ($items as $item): if ($item['status'] !== 'active') continue; ?><option value="<?= (int) $item['id'] ?>"><?= e($item['sku'] . ' - ' . $item['name'] . ' (' . $item['unit'] . ')') ?></option><?php endforeach; ?></select></td>
     <td><input type="number" name="input_quantity[]" aria-label="Material quantity" min="0.001" step="0.001" required></td>
-    <td><button type="button" class="button secondary" data-remove-production aria-label="Remove material"><?= icon('trash') ?></button></td>
+    <td class="vch-act"><button type="button" class="frm-del" data-remove-production aria-label="Remove material"><?= icon('trash') ?></button></td>
 </tr></template>
 <template id="production-cost-template"><fieldset class="production-cost-row">
     <legend>Cost</legend><div class="frm-grid">

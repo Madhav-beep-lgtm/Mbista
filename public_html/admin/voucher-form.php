@@ -997,6 +997,7 @@ $renderLedgerOptions = static function (array $ledgers, int $selectedId = 0): st
 
 $pageTitle = $editVoucher ? 'Edit ' . $spec['label'] . ' ' . (string) $editVoucher['voucher_no'] : 'New ' . $spec['label'];
 $pageSubtitle = '';
+$pageHero = false; // The form's own first card carries the title.
 $bodyClass = 'admin-layout accounting-module-page voucher-entry-page voucher-type-' . $spec['key'];
 include __DIR__ . '/../../app/views/partials/admin_header.php';
 ?>
@@ -1026,7 +1027,25 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 
     <div class="frm-main">
         <section class="mbw-card frm-section vch-head-card">
-            <div class="frm-grid vch-header-grid<?= $spec['layout'] === 'trade' ? ' vch-trade-header-grid' : '' ?>">
+            <div class="mbw-card-head">
+                <h2><span class="mbw-chip is-square tone-<?= e((string) ($spec['tone'] ?? 'blue')) ?>"><?= icon((string) ($spec['icon'] ?? 'journal')) ?></span><?= e($editVoucher ? 'Edit ' . $spec['label'] : 'New ' . $spec['label']) ?></h2>
+                <span class="vch-number" title="<?= $editVoucher ? 'A voucher keeps its number for life' : 'The next number in this type\'s series — issued when you save' ?>">Voucher no. <strong><?= e($nextNumberPreview) ?></strong></span>
+            </div>
+            <?php
+            if ((string) $spec['layout'] === 'trade') {
+                $settlementMode = (string) ($prefill['settlement_mode'] ?? 'party');
+                if (!in_array($settlementMode, ['party', 'cash', 'split'], true)) {
+                    $settlementMode = 'party';
+                }
+                $hasExistingValues = !empty($prefill['values']);
+                $hasInventoryValues = count(array_filter($prefill['values'] ?? [], static fn (array $row): bool => (int) ($row['item_id'] ?? 0) > 0)) > 0;
+                $tradeMode = (string) ($prefill['trade_mode'] ?? (($hasExistingValues && !$hasInventoryValues) || (!$hasExistingValues && in_array($businessType,['service','internal_service'],true)) ? 'services' : 'goods'));
+                if (!$businessWorkflow['inventory']) {
+                    $tradeMode = 'services';
+                }
+            }
+            ?>
+            <div class="frm-grid vch-header-grid">
                 <?php if ($editVoucher === null): ?>
                     <?php include __DIR__ . '/../../app/views/vouchers/type_strip.php'; ?>
                 <?php else: ?>
@@ -1034,23 +1053,20 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <input type="text" value="<?= e((string) $spec['short']) ?>" disabled>
                     </label>
                 <?php endif; ?>
-                <label>Voucher no.
-                    <input type="text" value="<?= e($nextNumberPreview) ?>" disabled title="<?= $editVoucher ? 'A voucher keeps its number for life' : 'The next number in this type\'s series — issued when you save' ?>">
-                </label>
                 <label><span>Voucher date <em>*</em></span>
                     <input type="date" name="voucher_date" id="frm-date" value="<?= e((string) ($prefill['voucher_date'] ?? $defaultEntryDate)) ?>" <?= $fyStartBound !== '' ? 'min="' . e($fyStartBound) . '" max="' . e($fyEndBound) . '"' : '' ?> required>
                 </label>
                 <?php if ((string) $spec['layout'] === 'trade'): ?>
-        <label><span class="vch-party-label"><em aria-hidden="true">*</em><?= e((string) $spec['party_label']) ?></span>
-            <select name="party_id" id="vch-party" class="js-searchable">
-                <option value="0">Select <?= e(strtolower((string) $spec['party_label'])) ?></option>
-                <?php foreach ($partyOptions as $party): ?>
-                    <option value="<?= (int) $party['id'] ?>"
-                            data-ledger="<?= (int) $party['side_ledger_id'] ?>"
-                            <?= (int) ($prefill['party_id'] ?? 0) === (int) $party['id'] ? 'selected' : '' ?>><?= e((string) $party['name']) ?> (<?= e((string) $party['code']) ?>)</option>
-                <?php endforeach; ?>
-            </select>
-        </label>
+                    <label><span><?= e((string) $spec['party_label']) ?> <em>*</em></span>
+                        <select name="party_id" id="vch-party" class="js-searchable">
+                            <option value="0">Select <?= e(strtolower((string) $spec['party_label'])) ?></option>
+                            <?php foreach ($partyOptions as $party): ?>
+                                <option value="<?= (int) $party['id'] ?>"
+                                        data-ledger="<?= (int) $party['side_ledger_id'] ?>"
+                                        <?= (int) ($prefill['party_id'] ?? 0) === (int) $party['id'] ? 'selected' : '' ?>><?= e((string) $party['name']) ?> (<?= e((string) $party['code']) ?>)</option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
                 <?php endif; ?>
                 <label>Branch
                     <select name="location">
@@ -1060,20 +1076,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <?php endforeach; ?>
                     </select>
                 </label>
-                <?php if ((string) $spec['layout'] === 'trade'):
-                    $supportsServices = true;
-                    $hasExistingValues = !empty($prefill['values']);
-                    $hasInventoryValues = count(array_filter($prefill['values'] ?? [], static fn (array $row): bool => (int) ($row['item_id'] ?? 0) > 0)) > 0;
-                    $tradeMode = $supportsServices ? (string) ($prefill['trade_mode'] ?? (($hasExistingValues && !$hasInventoryValues) || (!$hasExistingValues && in_array($businessType,['service','internal_service'],true)) ? 'services' : 'goods')) : 'goods';
-                    if (!$businessWorkflow['inventory']) $tradeMode='services';
-                ?>
-                <label><span>Category</span>
-                    <select name="trade_mode" id="vch-trade-mode">
-                        <?php if ($businessWorkflow['inventory']): ?><option value="goods" <?= $tradeMode === 'goods' ? 'selected' : '' ?>><?= $businessType==='hospitality' ? 'Ingredients & supplies' : 'Goods' ?></option><?php endif; ?>
-                        <option value="services" <?= $tradeMode === 'services' ? 'selected' : '' ?>>Services</option>
-                    </select>
-                </label>
-                <?php endif; ?>
+                <?php if ((string) $spec['layout'] === 'trade') { include __DIR__ . '/../../app/views/vouchers/trade_fields.php'; } ?>
                 <?php if ((string) $spec['layout'] === 'tender'): ?>
                     <?php
                     $selectedTenderBill = (string) ($prefill['reference_no'] ?? '');
@@ -1081,9 +1084,12 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     $selectedTenderBillFound = false;
                     ?>
                     <input type="hidden" name="party_id" id="vch-party" value="<?= (int) ($prefill['party_id'] ?? 0) ?>">
-                    <label class="vch-against-bill-field">Against bill
+                    <label>Cheque date
+                        <input type="date" name="instrument_date" value="<?= e((string) ($prefill['instrument_date'] ?? '')) ?>">
+                    </label>
+                    <label class="vch-wide">Against bill
                         <select name="reference_no" id="vch-bill">
-                            <option value=""></option>
+                            <option value="">Not against a bill</option>
                             <?php foreach ($partyOptions as $billParty): ?>
                                 <?php $billsForParty = $partyBills[(int) $billParty['id']] ?? []; ?>
                                 <?php if ($billsForParty !== []): ?>
@@ -1109,39 +1115,50 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                             <?php endif; ?>
                         </select>
                     </label>
-                    <label>Instrument date
+                <?php endif; ?>
+                <?php if ((string) $spec['layout'] === 'transfer'): ?>
+                    <label>Mode
+                        <select name="instrument_type">
+                            <option value="">Not recorded</option>
+                            <?php foreach (voucher_instrument_modes() as $modeKey => $modeLabel): ?>
+                                <option value="<?= e($modeKey) ?>" <?= (string) ($prefill['instrument_type'] ?? '') === $modeKey ? 'selected' : '' ?>><?= e($modeLabel) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label>Cheque / transaction no.
+                        <input type="text" name="instrument_no" maxlength="80" value="<?= e((string) ($prefill['instrument_no'] ?? '')) ?>">
+                    </label>
+                    <label>Cheque date
                         <input type="date" name="instrument_date" value="<?= e((string) ($prefill['instrument_date'] ?? '')) ?>">
                     </label>
                 <?php endif; ?>
+                <?php include __DIR__ . '/../../app/views/vouchers/billing_selection.php'; ?>
                 <?php if (in_array((string) $spec['layout'], ['journal', 'transfer'], true)): ?>
                     <input type="hidden" name="reference_no" value="<?= e((string) ($prefill['reference_no'] ?? '')) ?>">
                 <?php endif; ?>
                 <input type="hidden" name="cost_centre" value="<?= e((string) ($prefill['cost_centre'] ?? '')) ?>">
             </div>
-            <?php if ($spec['layout'] === 'trade') include __DIR__ . '/../../app/views/vouchers/layout_trade.php'; ?>
         </section>
 
-        <?php include __DIR__ . '/../../app/views/vouchers/billing_selection.php'; ?>
-        <?php if ($spec['layout'] !== 'trade') include __DIR__ . '/../../app/views/vouchers/layout_' . $spec['layout'] . '.php'; ?>
+        <?php include __DIR__ . '/../../app/views/vouchers/layout_' . $spec['layout'] . '.php'; ?>
 
         <section class="mbw-card frm-section vch-support-card">
             <div class="vch-support-grid">
                 <label><span>Narration <em>*</em></span>
-                    <textarea name="narration" rows="2" placeholder="Additional description for this voucher" required><?= e($editNarration) ?></textarea>
+                    <textarea name="narration" rows="2" required><?= e($editNarration) ?></textarea>
                 </label>
-                <div class="vch-attachment-field">
-                    <label id="frm-dropzone" for="frm-attachments">Supporting files
-                        <input type="file" name="attachments[]" id="frm-attachments" multiple accept=".pdf,.xls,.xlsx,.csv,.jpg,.jpeg,.png">
-                    </label>
-                    <span id="frm-file-list">No files selected</span>
-                </div>
+                <label class="vch-attachment-field" id="frm-dropzone">Supporting files
+                    <input type="file" name="attachments[]" id="frm-attachments" multiple accept=".pdf,.xls,.xlsx,.csv,.jpg,.jpeg,.png">
+                    <span id="frm-file-list">PDF, Excel, CSV or photo</span>
+                </label>
             </div>
         </section>
 
         <div class="frm-footer mbw-card">
             <a class="button secondary" href="<?= e(url('admin/accounting.php')) ?>">Cancel</a>
+            <span class="vch-footer-extra"></span>
             <button type="submit" class="button secondary vch-save-draft" onclick="document.getElementById('frm-save-mode').value='draft'"><?= icon('save') ?>Save draft</button>
-            <button type="submit" class="button frm-submit" onclick="document.getElementById('frm-save-mode').value='submit'"><?= icon('chevron-right') ?><?= $editVoucher ? ($canApprove ? 'Save &amp; post changes' : 'Save &amp; submit for approval') : ($canApprove ? 'Post ' . e((string) $spec['short']) : 'Submit for approval') ?></button>
+            <button type="submit" class="button frm-submit" onclick="document.getElementById('frm-save-mode').value='submit'"><?= icon('badge-check') ?><?= $editVoucher ? ($canApprove ? 'Save &amp; post changes' : 'Save &amp; submit for approval') : ($canApprove ? 'Post ' . e((string) $spec['short']) : 'Submit for approval') ?></button>
         </div>
     </div>
 </form>
@@ -1154,7 +1171,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (attach) {
         attach.addEventListener('change', function () {
             var names = Array.prototype.map.call(attach.files, function (file) { return file.name; });
-            document.getElementById('frm-file-list').textContent = names.length ? names.join(', ') : 'No files selected';
+            document.getElementById('frm-file-list').textContent = names.length ? names.join(', ') : 'PDF, Excel, CSV or photo';
         });
     }
 

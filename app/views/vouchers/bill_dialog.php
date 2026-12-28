@@ -42,14 +42,11 @@ document.addEventListener('DOMContentLoaded', function () {
     var hidden = document.createElement('div');
     hidden.hidden = true;
     form.appendChild(hidden);
-    var toolbar = document.createElement('div');
-    toolbar.className = 'vch-bill-actions';
     var manage = document.createElement('button');
     manage.type = 'button';
-    manage.className = 'button soft';
+    manage.className = 'button secondary';
     manage.textContent = 'Bill details';
-    toolbar.appendChild(manage);
-    form.querySelector('.vch-support-card').before(toolbar);
+    form.querySelector('.vch-footer-extra').appendChild(manage);
 
     function writeHidden() {
         hidden.replaceChildren();

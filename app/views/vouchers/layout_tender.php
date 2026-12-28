@@ -16,31 +16,32 @@ $bankSide = (string) $spec['bank_side'];
 $isMoneyIn = $bankSide === 'debit';
 ?>
 <section class="mbw-card frm-section vch-focus vch-work-section vch-money-section vch-entry-panel">
+    <div class="mbw-card-head"><h2><?= icon('wallet') ?><?= e((string) $spec['bank_label']) ?></h2></div>
 
     <div class="vch-grid" data-grid data-min-rows="1" data-prefill="<?= e(json_encode($prefill['tender'] ?? [], JSON_UNESCAPED_SLASHES)) ?>">
         <div class="mbw-tablewrap">
             <table class="frm-entries vch-table">
                 <thead>
                     <tr>
-                        <th style="width:36px">SN</th>
+                        <th class="vch-sn">SN</th>
                         <th style="width:200px">Cash / bank account <em>*</em></th>
                         <th style="width:180px">Cost centre <em>*</em></th><th>Cheque / transaction no.</th>
                         <th class="is-numeric" style="width:150px"><?= $isMoneyIn ? 'Received' : 'Paid' ?> (<?= e(trim($currency)) ?>) <em>*</em></th>
-                        <th style="width:40px"></th>
+                        <th class="vch-act"></th>
                     </tr>
                 </thead>
                 <tbody data-rows></tbody>
             </table>
         </div>
         <div class="frm-entries-foot">
-            <button type="button" class="button soft" data-add-row>＋ Add row</button>
+            <button type="button" class="button soft" data-add-row><?= icon('plus') ?>Add row</button>
             <div class="frm-entry-totals">
-                <span><?= e((string) $spec['bank_label']) ?> (<?= e(trim($currency)) ?>) <strong id="vch-tender-total">0.00</strong></span>
+                <span>Total (<?= e(trim($currency)) ?>) <strong id="vch-tender-total">0.00</strong></span>
             </div>
         </div>
         <template data-row-template>
             <tr>
-                <td data-sn>1</td>
+                <td class="vch-sn" data-sn>1</td>
                 <td>
                     <select name="tender_ledger[]" data-field="ledger_id" class="vch-ledger">
                         <option value="">Select cash / bank</option>
@@ -50,43 +51,40 @@ $isMoneyIn = $bankSide === 'debit';
                 <td><select name="tender_cost_centre[]" data-field="cost_centre" required aria-label="Cost centre"><option value="">Select cost centre</option><?php foreach ($costCentres as $centre): ?><option value="<?= e($centre) ?>"><?= e($centre) ?></option><?php endforeach; ?></select></td>
                 <td><input type="text" name="tender_instrument_no[]" data-field="instrument_no" maxlength="80" placeholder="Cheque / txn reference"></td>
                 <td class="is-numeric"><input type="number" name="tender_amount[]" data-field="amount" class="frm-num vch-amount" step="0.01" min="0" placeholder="0.00"></td>
-                <td><button type="button" class="frm-del" data-remove-row aria-label="Remove this line">&#128465;</button></td>
+                <td class="vch-act"><button type="button" class="frm-del" data-remove-row aria-label="Remove this line"><?= icon('trash') ?></button></td>
             </tr>
         </template>
     </div>
 </section>
 
 <section class="mbw-card frm-section vch-work-section vch-against-section vch-entry-panel">
-    <div class="frm-section-head">
-        <span class="mbw-chip is-square tone-blue"><?= icon('layers') ?></span>
-        <h2><?= e((string) $spec['lines_label']) ?></h2>
-    </div>
+    <div class="mbw-card-head"><h2><?= icon('layers') ?><?= e((string) $spec['lines_label']) ?></h2></div>
 
     <div class="vch-grid" data-grid data-min-rows="1" data-prefill="<?= e(json_encode($prefill['lines'] ?? [], JSON_UNESCAPED_SLASHES)) ?>">
         <div class="mbw-tablewrap">
             <table class="frm-entries vch-table" id="vch-lines-table">
                 <thead>
                     <tr>
-                        <th style="width:36px">SN</th>
+                        <th class="vch-sn">SN</th>
                         <th style="width:220px">Ledger <em>*</em></th>
                         <th style="width:180px">Cost centre <em>*</em></th><th>Description</th>
                         <th class="is-numeric" style="width:150px">Amount (<?= e(trim($currency)) ?>) <em>*</em></th>
-                        <th style="width:40px"></th>
+                        <th class="vch-act"></th>
                     </tr>
                 </thead>
                 <tbody data-rows></tbody>
             </table>
         </div>
         <div class="frm-entries-foot">
-            <button type="button" class="button soft" data-add-row>＋ Add line</button>
+            <button type="button" class="button soft" data-add-row><?= icon('plus') ?>Add line</button>
             <div class="frm-entry-totals">
-                <span><?= e((string) $spec['lines_label']) ?> (<?= e(trim($currency)) ?>) <strong id="vch-lines-total">0.00</strong></span>
+                <span>Total (<?= e(trim($currency)) ?>) <strong id="vch-lines-total">0.00</strong></span>
                 <span class="mbw-pill tone-gray" id="vch-match-pill">Enter lines</span>
             </div>
         </div>
         <template data-row-template>
             <tr>
-                <td data-sn>1</td>
+                <td class="vch-sn" data-sn>1</td>
                 <td>
                     <select name="line_ledger[]" data-field="ledger_id" class="vch-ledger vch-line-ledger">
                         <option value="">Select ledger</option>
@@ -97,7 +95,7 @@ $isMoneyIn = $bankSide === 'debit';
                 <td><input type="text" name="line_memo[]" data-field="memo" maxlength="255" placeholder="What this line is for"></td>
                 <td hidden><input type="hidden" name="line_reference[]" data-field="reference"></td>
                 <td class="is-numeric"><input type="number" name="line_amount[]" data-field="amount" class="frm-num vch-amount" step="0.01" min="0" placeholder="0.00"></td>
-                <td><button type="button" class="frm-del" data-remove-row aria-label="Remove this line">&#128465;</button></td>
+                <td class="vch-act"><button type="button" class="frm-del" data-remove-row aria-label="Remove this line"><?= icon('trash') ?></button></td>
             </tr>
         </template>
     </div>
@@ -121,17 +119,17 @@ document.addEventListener('DOMContentLoaded', function () {
     function recalc() {
         var tender = sum('input[name="tender_amount[]"]');
         var lines = sum('input[name="line_amount[]"]');
-        tenderTotalNode.textContent = window.vchMoney(tender);
-        linesTotalNode.textContent = window.vchMoney(lines);
+        tenderTotalNode.textContent = window.vchShow(tender);
+        linesTotalNode.textContent = window.vchShow(lines);
 
         if (tender === 0 && lines === 0) {
             pill.textContent = 'Enter lines';
             pill.className = 'mbw-pill tone-gray';
         } else if (Math.abs(tender - lines) < 0.005) {
-            pill.textContent = '✓ Both sides agree';
+            pill.textContent = 'Both sides agree';
             pill.className = 'mbw-pill tone-green';
         } else {
-            pill.textContent = 'Off by ' + window.vchMoney(Math.abs(tender - lines));
+            pill.textContent = 'Off by ' + window.vchShow(Math.abs(tender - lines));
             pill.className = 'mbw-pill tone-red';
         }
         form.setAttribute('data-balanced', (tender > 0 && Math.abs(tender - lines) < 0.005) ? '1' : '0');

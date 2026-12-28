@@ -133,8 +133,8 @@
   .mbw-chip .ui-icon, .stat-icon .ui-icon, .mbw-kpi-icon .ui-icon { color: #fff; stroke-width: 2.1; }
   .mbw-chip.tone-green { --tile-a: #36c48f; --tile-b: #08855a; }
   .mbw-chip.tone-purple { --tile-a: #9d7ff2; --tile-b: #6643cf; }
-  .mbw-chip.tone-teal { --tile-a: #2ec7c1; --tile-b: #0a8885; }
-  .mbw-chip.tone-amber { --tile-a: #fbbd3a; --tile-b: #d28104; }
+  :is(.mbw-chip.tone-teal,.mbw-chip.tone-cyan) { --tile-a: #2ec7c1; --tile-b: #0a8885; }
+  :is(.mbw-chip.tone-amber,.mbw-chip.tone-orange) { --tile-a: #fbbd3a; --tile-b: #d28104; }
   .mbw-chip.tone-red { --tile-a: #f37a6f; --tile-b: #bd352b; }
   .mbw-chip.tone-gray { --tile-a: #8a9bb0; --tile-b: #4c5f76; }
 

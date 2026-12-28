@@ -14,7 +14,11 @@
     var syncWidgets = new WeakMap();
     var STYLE = '.ss-wrap{position:relative;display:block;min-width:0}' +
         '.ss-input{width:100%;min-height:38px;padding:8px 12px;border:1px solid var(--mbw-line,rgba(0,0,0,.2));border-radius:8px;' +
-        'background:var(--mbw-card,#fff);color:var(--mbw-ink,#12261f);font:inherit}' +
+        'background:var(--mbw-card,#fff);color:var(--mbw-ink,#12261f);font:inherit;font-weight:400}' +
+        // The same arrow a plain list shows, so both read as lists.
+        '.ss-wrap::after{content:"";position:absolute;right:14px;top:50%;width:6px;height:6px;margin-top:-5px;border:solid currentColor;'+
+        'border-width:0 1.8px 1.8px 0;transform:rotate(45deg);pointer-events:none}' +
+        '.ss-wrap>.ss-input{padding-right:30px;text-overflow:ellipsis}' +
         '.ss-input:focus{outline:2px solid var(--mbw-accent,#2f7fb8);outline-offset:1px}' +
         // Fixed to the viewport, placed against the box it belongs to. An
         // absolutely positioned list is clipped by any scrolling ancestor, and

@@ -975,7 +975,7 @@ $renderGridToolbar = static function (string $docType) use ($lineTemplates): str
     ob_start(); ?>
     <input type="hidden" name="doc_type" value="<?= e($docType) ?>">
     <?php if ($lineTemplates !== []): ?>
-        <label class="sr-only" for="jw-tpl-<?= e($docType) ?>">Quick template</label>
+        <label for="jw-tpl-<?= e($docType) ?>">Template</label>
         <select id="jw-tpl-<?= e($docType) ?>" name="template_id">
             <option value="">Quick templates…</option>
             <?php foreach ($lineTemplates as $tpl): ?>
@@ -984,16 +984,18 @@ $renderGridToolbar = static function (string $docType) use ($lineTemplates): str
         </select>
         <button type="submit" class="button soft" name="grid_action" value="apply_template" formnovalidate>Load</button>
     <?php endif; ?>
-    <label class="sr-only" for="jw-tplname-<?= e($docType) ?>">Save these lines as</label>
+    <label for="jw-tplname-<?= e($docType) ?>">Save these lines as</label>
     <input id="jw-tplname-<?= e($docType) ?>" type="text" name="template_name" maxlength="120" placeholder="Save as template…">
     <button type="submit" class="button soft" name="grid_action" value="save_template" formnovalidate>Save set</button>
-    <details><summary class="button soft is-square" aria-label="Upload and download item template" title="Upload and download item template"><?= icon('upload') ?></summary>
-    <label class="sr-only" for="jw-imp-<?= e($docType) ?>">Spreadsheet of items</label>
-    <input id="jw-imp-<?= e($docType) ?>" type="file" name="lines_file" accept=".csv,.xlsx">
-    <button type="submit" class="button soft" name="grid_action" value="import_lines" formnovalidate><?= icon('upload') ?>Import</button>
-    <a class="button soft" href="<?= e(url('admin/jewellery-trade.php?template=items')) ?>">Download item template</a>
+    <details class="purchase-item-import jw-upload-menu">
+        <summary class="button soft"><?= icon('upload') ?>Import items</summary>
+        <div class="purchase-import-panel">
+            <a class="button secondary" href="<?= e(url('admin/jewellery-trade.php?template=items')) ?>"><?= icon('download') ?>Download template</a>
+            <label for="jw-imp-<?= e($docType) ?>">Item file<input id="jw-imp-<?= e($docType) ?>" type="file" name="lines_file" accept=".csv,.xlsx"></label>
+            <small>Fills the rows below for you to check before saving.</small>
+            <button type="submit" class="button secondary" name="grid_action" value="import_lines" formnovalidate>Upload and review</button>
+        </div>
     </details>
-    <small>Upload item rows for one document, then review and save. Supplier, dates, warehouse and settlement are entered on the voucher.</small>
     <?php
     return (string) ob_get_clean();
 };
@@ -1110,7 +1112,7 @@ $renderLineRows = static function (string $prefix, array $existing, int $slots, 
                     'actions' => (string) ob_get_clean(),
                     'shortcuts' => [
                         'Metal rates' => url('admin/jewellery.php?view=rates'),
-                        'Items &amp; purity' => url('admin/jewellery.php?view=items'),
+                        'Items & purity' => url('admin/jewellery.php?view=items'),
                         'Posting ledgers' => url('admin/jewellery.php?view=settings'),
                     ],
                 ]); ?>
@@ -1330,7 +1332,7 @@ $renderLineRows = static function (string $prefix, array $existing, int $slots, 
                       // whose ledger the money lands in; this one says whose name
                       // goes on the bill. They are usually the same, which is why
                       // leaving this blank uses the customer chosen above. ?>
-                <label>Customer name <span class="jw-field-hint">(printed on the bill)</span>
+                <label><span>Customer name <span class="jw-field-hint">(printed on the bill)</span></span>
                     <input type="text" name="customer_name" maxlength="190"
                            value="<?= e((string) ($editDoc['customer_name'] ?? '')) ?>"
                            placeholder="Blank uses the customer above"
@@ -1574,7 +1576,7 @@ $renderLineRows = static function (string $prefix, array $existing, int $slots, 
                     'shortcuts' => [
                         'Metal rates' => url('admin/jewellery.php?view=rates'),
                         'Orders to deliver' => url('admin/jewellery-workshop.php?view=delivery'),
-                        'Bills &amp; settlement' => url('admin/jewellery-trade.php?view=bills'),
+                        'Bills & settlement' => url('admin/jewellery-trade.php?view=bills'),
                     ],
                 ]); ?>
         </form>
