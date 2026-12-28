@@ -14,6 +14,7 @@ function rc_report_registry(): array
         'group-report' => ['Group Report', 'Summary by ledger groups', 'teams'],
         'consolidated' => ['Consolidated Report', 'Consolidated financials', 'companies'],
         'party-wise' => ['Receivables Aging Report', 'Customer dues by age bucket', 'users'],
+        'bills-outstanding' => ['Unpaid Bills', 'Every bill still to receive or to pay, with its due date', 'invoices'],
         'cash-book' => ['Cash & Bank Book', 'Cash and bank transactions with running balance', 'bank'],
         'daybook' => ['Daybook', 'All day transactions', 'compliance'],
         'sales-register' => ['Sales Register', 'Sales transaction details', 'invoices'],
@@ -1309,6 +1310,60 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             ];
         }
 
+
+        case 'bills-outstanding': {
+            require_once __DIR__ . '/voucher_types.php';
+            $accounts = voucher_bill_accounts($scopeCompanyId, voucher_ledger_directory($scopeCompanyId));
+            uasort($accounts, static fn (array $a, array $b): int => strnatcasecmp((string) $a['name'], (string) $b['name']));
+            $positions = voucher_bill_positions($scopeCompanyId, $accounts, 0, $to);
+            $rows = [];
+            foreach ([1 => 'To receive', -1 => 'To pay'] as $sign => $heading) {
+                $body = [];
+                $sum = 0.0;
+                foreach ($accounts as $id => $account) {
+                    if (voucher_bill_sign($account) !== $sign) {
+                        continue;
+                    }
+                    $lines = [];
+                    $owed = -(float) $positions[$id]['advance'];
+                    $node = 'b' . $id;
+                    foreach ($positions[$id]['bills'] as $bill) {
+                        if ($bill['left'] < 0.005) {
+                            continue;
+                        }
+                        $late = $bill['due_date'] !== '' ? (int) floor((strtotime(min($to, date('Y-m-d'))) - strtotime($bill['due_date'])) / 86400) : 0;
+                        $lines[] = rc_row([$bill['bill_no'], app_date_short($bill['date']), app_date_short($bill['due_date']), $late > 0 ? $late . ($late === 1 ? ' day' : ' days') : '–',
+                            rc_fmt($bill['amount']), rc_fmt($bill['paid'] + $bill['auto']), rc_fmt($bill['left'])],
+                            '', ['level' => 2, 'parent' => $node] + ($bill['voucher_id'] > 0 ? ['voucher_id' => $bill['voucher_id']] : []));
+                        $owed += $bill['left'];
+                    }
+                    if ($positions[$id]['advance'] > 0.004) {
+                        $lines[] = rc_row(['Advance, not matched to a bill', '', '', '', '', '', rc_fmt(-$positions[$id]['advance'])], '', ['level' => 2, 'parent' => $node]);
+                    }
+                    if ($lines === []) {
+                        continue;
+                    }
+                    $body[] = rc_row([(string) $account['name'], '', '', '', '', '', rc_fmt($owed)], 'bold', ['level' => 1, 'node' => $node, 'parent' => 's' . $sign]);
+                    array_push($body, ...$lines);
+                    $sum += $owed;
+                }
+                if ($body !== []) {
+                    $rows[] = rc_row([$heading, '', '', '', '', '', rc_fmt($sum)], 'bold', ['level' => 0, 'node' => 's' . $sign]);
+                    array_push($rows, ...$body);
+                }
+            }
+
+            return [
+                'title' => 'Unpaid Bills',
+                'as_at' => true,
+                'subtitle' => $rows === [] ? 'No unpaid bills as at ' . date('d M Y', strtotime($to)) . '.'
+                    : 'Bills still open as at ' . date('d M Y', strtotime($to)) . '. A payment that named no bill is taken off the oldest bills first.',
+                'columns' => [['Bill', 'left', ''], ['Bill date', 'left', ''], ['Due date', 'left', ''], ['Overdue', 'left', ''],
+                    ['Bill amount', 'right', ''], ['Settled', 'right', ''], ['Unpaid', 'right', '']],
+                'rows' => $rows,
+                'totals' => null,
+            ];
+        }
 
         case 'party-wise': {
             if (!table_exists('accounting_parties')) {

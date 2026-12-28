@@ -240,4 +240,8 @@
     if (mode !== 'bs') { return; }
     document.querySelectorAll('input[type="date"]').forEach(buildBsPicker);
   });
+  // For a date field added after the page has loaded.
+  window.mbwDateField = function (input) {
+    if (document.body.getAttribute('data-date-mode') === 'bs') { buildBsPicker(input); }
+  };
 })();

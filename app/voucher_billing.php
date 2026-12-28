@@ -236,6 +236,7 @@ function voucher_billing_approve(int $id,int $companyId,int $actor,bool $fromDra
             $balance += ($line['entry_type'] === 'debit' ? 1 : -1)*(int)round((float)$line['amount']*100); $count++;
         }
         if ($count<2 || $balance!==0) throw new RuntimeException('Journal must balance before posting.');
+        if (function_exists('voucher_bills_guard')) voucher_bills_guard($id,$companyId);
         $pdo->prepare("UPDATE vouchers SET status='posted',approval_state='approved',approved_by=?,approved_at=CURRENT_TIMESTAMP,posted_by=?,posted_at=CURRENT_TIMESTAMP,rejection_reason=NULL WHERE id=? AND company_id=?")->execute([$actor,$actor,$id,$companyId]);
         voucher_billing_finalize($id);
         if (function_exists('faj_finalize')) faj_finalize($id,$companyId);

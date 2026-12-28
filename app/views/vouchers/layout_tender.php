@@ -139,12 +139,8 @@ document.addEventListener('DOMContentLoaded', function () {
     form.addEventListener('input', recalc);
     recalc();
 
-    // The visible party selector was redundant: choosing a bill already tells
-    // us both the party and its posting ledger. Keep that relationship in the
-    // submitted metadata and fill the first free "Paid towards" line without
-    // asking for the same party twice.
+    // The party is whoever the lines belong to, so it is never asked for twice.
     var partyField = document.getElementById('vch-party');
-    var billSelect = document.getElementById('vch-bill');
     var partyLedgers = <?= json_encode($vchPartyLedgers ?? [], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     var partyByLedger = {};
     Object.keys(partyLedgers).forEach(function (partyId) {
@@ -153,29 +149,8 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
-    function fillPartyLedger(ledgerId) {
-        if (!ledgerId || ledgerId === '0') { return; }
-        var empty = null;
-        document.querySelectorAll('.vch-line-ledger').forEach(function (select) {
-            if (empty === null && select.value === '') { empty = select; }
-        });
-        if (empty && empty.querySelector('option[value="' + ledgerId + '"]')) {
-            empty.value = ledgerId;
-            empty.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-    }
-
-    function applyBill(fillLine) {
-        if (!billSelect || !partyField) { return; }
-        var option = billSelect.options[billSelect.selectedIndex];
-        var partyId = option ? (option.getAttribute('data-party') || '0') : '0';
-        var ledgerId = option ? (option.getAttribute('data-ledger') || '') : '';
-        partyField.value = partyId;
-        if (fillLine) { fillPartyLedger(ledgerId); }
-    }
-
     function derivePartyFromLines() {
-        if (!partyField || (billSelect && billSelect.value !== '')) { return; }
+        if (!partyField) { return; }
         var derived = '0';
         document.querySelectorAll('.vch-line-ledger').forEach(function (select) {
             if (derived === '0' && partyByLedger[String(select.value)]) {
@@ -185,10 +160,6 @@ document.addEventListener('DOMContentLoaded', function () {
         partyField.value = derived;
     }
 
-    if (billSelect) {
-        billSelect.addEventListener('change', function () { applyBill(true); });
-        applyBill(false);
-    }
     form.addEventListener('change', function (event) {
         if (event.target && event.target.classList.contains('vch-line-ledger')) {
             derivePartyFromLines();

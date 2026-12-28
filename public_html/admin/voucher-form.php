@@ -348,7 +348,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
-    $billResult = voucher_validate_bill_details($entries, $ledgerDirectory, $_POST['bill_details'] ?? []);
+    $billInput = $_POST['bill_details'] ?? [];
+    $billLedgers = array_intersect_key(voucher_bill_accounts($companyId, $ledgerDirectory), array_flip(array_map('intval', array_column($entries, 'ledger_id'))));
+    $billResult = voucher_validate_bill_details($entries, $ledgerDirectory, $billInput, [
+        'type' => $voucherType, 'reference_no' => $referenceNo, 'date' => $voucherDate, 'due_date' => (string) $dueDate, 'draft' => $isDraft,
+        'positions' => voucher_bill_positions($companyId, $billLedgers, $editVoucherId),
+    ]);
     $problems = array_merge($problems, $billResult['errors']);
     if ($billResult['details'] !== [] && !column_exists('vouchers', 'bill_details_json')) {
         $problems[] = 'Run the deployment database upgrade before saving bill-by-bill vouchers.';
@@ -613,6 +618,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($savedVoucher) {
                 $stockNotes = voucher_stock_sync($companyId, (int) $savedVoucher['fiscal_year_id'], $savedVoucher, $userId, true);
             }
+            // Under the company lock: nobody else can settle the same bill in between.
+            if ($newStatus === 'posted') {
+                voucher_bills_guard($voucherId, $companyId);
+            }
         }
 
         db()->commit();
@@ -660,7 +669,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             log_activity('voucher', $voucherId, $isDraft ? 'voucher_draft_saved' : 'voucher_form_submitted', $spec['label'] . ' ' . $voucherNo . $savedVerb, $userId ?: null);
             flash('success', $spec['label'] . ' ' . $voucherNo . $savedVerb);
         }
-        $advisories = array_merge($composed['warnings'], $stockNotes);
+        $advisories = array_merge($composed['warnings'], $billResult['warnings'], $stockNotes);
         if ($advisories !== []) {
             flash('info', implode(' ', $advisories));
         }
@@ -839,69 +848,10 @@ if (table_exists('accounting_parties')) {
     }
 }
 
-// The bills each party has on record, so a payment can say WHICH bill it
-// settles. Without it a payment lands against the party as a whole and the
-// only way to tell which invoice was paid is to read narrations and guess -
-// bill-wise tracing is impossible after the fact.
-//
-// A bill is any voucher that is against a party and carries a supplier's
-// reference: a fixed-asset acquisition quoting its purchase_ref, an inventory
-// purchase quoting the supplier's invoice number, a purchase voucher typed by
-// hand. Payments, receipts and contras are excluded - they settle bills, they
-// are not bills.
-$partyBills = [];
-if (table_exists('vouchers') && column_exists('vouchers', 'reference_no') && column_exists('vouchers', 'party_id')) {
-    $billStmt = db()->prepare(
-        "SELECT party_id, reference_no, voucher_no, voucher_date, total_amount, status, voucher_type
-         FROM vouchers
-         WHERE company_id = :cid
-           AND party_id IS NOT NULL
-           AND reference_no IS NOT NULL AND reference_no <> ''
-           AND voucher_type NOT IN ('payment', 'receipt', 'contra')
-           AND status <> 'cancelled'
-         ORDER BY voucher_date DESC, id DESC
-         LIMIT 400"
-    );
-    $billStmt->execute(['cid' => $companyId]);
-    $billRows = $billStmt->fetchAll(PDO::FETCH_ASSOC);
-
-    // How often each bill has already been named on a payment or receipt. Not a
-    // settled/outstanding figure - that needs allocation this form does not do -
-    // but enough to stop the same bill being paid twice by accident.
-    $settled = [];
-    if ($billRows !== []) {
-        $paidStmt = db()->prepare(
-            "SELECT party_id, reference_no, COUNT(*) AS times, COALESCE(SUM(total_amount), 0) AS paid
-             FROM vouchers
-             WHERE company_id = :cid AND party_id IS NOT NULL
-               AND reference_no IS NOT NULL AND reference_no <> ''
-               AND voucher_type IN ('payment', 'receipt')
-               AND status = 'posted'
-             GROUP BY party_id, reference_no"
-        );
-        $paidStmt->execute(['cid' => $companyId]);
-        foreach ($paidStmt->fetchAll(PDO::FETCH_ASSOC) as $paid) {
-            $settled[(int) $paid['party_id'] . '|' . (string) $paid['reference_no']] = $paid;
-        }
-    }
-    foreach ($billRows as $bill) {
-        $key = (int) $bill['party_id'] . '|' . (string) $bill['reference_no'];
-        $against = $settled[$key] ?? null;
-        // The type is on the label because a party marked "both" has bills on
-        // each side, and a sales invoice must not be mistaken for something to
-        // pay.
-        $label = (string) $bill['reference_no']
-            . ' — ' . (string) ($bill['voucher_date'] ?? '')
-            . ' — ' . number_format((float) $bill['total_amount'], 2)
-            . ' ' . str_replace('_', ' ', (string) $bill['voucher_type'])
-            . ((string) $bill['status'] !== 'posted' ? ' (' . (string) $bill['status'] . ')' : '')
-            . ($against ? ' — already paid against ' . (int) $against['times'] . 'x (' . number_format((float) $against['paid'], 2) . ')' : '');
-        $partyBills[(int) $bill['party_id']][] = [
-            'ref' => (string) $bill['reference_no'],
-            'label' => $label,
-        ];
-    }
-}
+// The bills each party still owes or is owed, so a payment can say WHICH bills it
+// settles - several at once, in full or in part. See app/voucher_bills.php.
+$billAccounts = (string) $spec['layout'] === 'transfer' ? [] : voucher_bill_accounts($companyId, $ledgerDirectory);
+$billPositions = voucher_bill_positions($companyId, $billAccounts, $editId);
 
 // ---------------------------------------------------------------------------
 // What the screen opens with: a rejected submission, an existing voucher, or
@@ -1078,43 +1028,18 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 </label>
                 <?php if ((string) $spec['layout'] === 'trade') { include __DIR__ . '/../../app/views/vouchers/trade_fields.php'; } ?>
                 <?php if ((string) $spec['layout'] === 'tender'): ?>
-                    <?php
-                    $selectedTenderBill = (string) ($prefill['reference_no'] ?? '');
-                    $selectedTenderParty = (int) ($prefill['party_id'] ?? 0);
-                    $selectedTenderBillFound = false;
-                    ?>
                     <input type="hidden" name="party_id" id="vch-party" value="<?= (int) ($prefill['party_id'] ?? 0) ?>">
                     <label>Cheque date
                         <input type="date" name="instrument_date" value="<?= e((string) ($prefill['instrument_date'] ?? '')) ?>">
                     </label>
-                    <label class="vch-wide">Against bill
-                        <select name="reference_no" id="vch-bill">
-                            <option value="">Not against a bill</option>
-                            <?php foreach ($partyOptions as $billParty): ?>
-                                <?php $billsForParty = $partyBills[(int) $billParty['id']] ?? []; ?>
-                                <?php if ($billsForParty !== []): ?>
-                                    <optgroup label="<?= e((string) $billParty['name']) ?>">
-                                        <?php foreach ($billsForParty as $billOption): ?>
-                                            <?php
-                                            $isSelectedTenderBill = $selectedTenderBill === (string) $billOption['ref']
-                                                && ($selectedTenderParty === 0 || $selectedTenderParty === (int) $billParty['id']);
-                                            if ($isSelectedTenderBill) {
-                                                $selectedTenderBillFound = true;
-                                            }
-                                            ?>
-                                            <option value="<?= e((string) $billOption['ref']) ?>"
-                                                    data-party="<?= (int) $billParty['id'] ?>"
-                                                    data-ledger="<?= (int) $billParty['side_ledger_id'] ?>"
-                                                    <?= $isSelectedTenderBill ? 'selected' : '' ?>><?= e((string) $billOption['label']) ?></option>
-                                        <?php endforeach; ?>
-                                    </optgroup>
-                                <?php endif; ?>
-                            <?php endforeach; ?>
-                            <?php if ($selectedTenderBill !== '' && !$selectedTenderBillFound): ?>
-                                <option value="<?= e($selectedTenderBill) ?>" data-party="<?= $selectedTenderParty ?>" selected><?= e($selectedTenderBill) ?> (on this voucher)</option>
-                            <?php endif; ?>
-                        </select>
-                    </label>
+                    <input type="hidden" name="reference_no" id="vch-bill-reference" value="<?= e((string) ($prefill['reference_no'] ?? '')) ?>">
+                    <?php if ($billAccounts !== []): ?>
+                    <div class="vch-wide vch-bill-field">
+                        <span class="vch-bill-label">Bills settled</span>
+                        <div><button type="button" class="button soft" data-bill-open><?= icon('layers') ?>Choose bills</button>
+                        <span data-bill-summary="<?= e((string) ($prefill['reference_no'] ?? '') !== '' ? 'Against ' . (string) $prefill['reference_no'] : 'No bill chosen') ?>"></span></div>
+                    </div>
+                    <?php endif; ?>
                 <?php endif; ?>
                 <?php if ((string) $spec['layout'] === 'transfer'): ?>
                     <label>Mode

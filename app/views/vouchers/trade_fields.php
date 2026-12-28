@@ -25,6 +25,11 @@ $asksReference = $spec['key'] !== 'sales';
     <input type="hidden" name="reference_no" value="<?= e((string) ($prefill['reference_no'] ?? '')) ?>">
     <input type="hidden" name="reference_date" value="<?= e((string) ($prefill['reference_date'] ?? '')) ?>">
 <?php endif; ?>
+<?php if (in_array($spec['key'], ['sales', 'purchase'], true)): ?>
+    <label>Due date
+        <input type="date" name="due_date" value="<?= e((string) ($prefill['due_date'] ?? '')) ?>">
+    </label>
+<?php endif; ?>
 <input type="hidden" name="settlement_mode" value="<?= e($settlementMode) ?>">
 <label>Category
     <select name="trade_mode" id="vch-trade-mode">

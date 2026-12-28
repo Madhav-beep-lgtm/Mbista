@@ -17,6 +17,7 @@ require_once __DIR__ . '/books_handoff.php';
 require_once __DIR__ . '/company_license.php';
 require_once __DIR__ . '/client_mirror_approval.php';
 require_once __DIR__ . '/voucher_billing.php';
+require_once __DIR__ . '/voucher_bills.php';
 require_once __DIR__ . '/business_notes.php';
 require_once __DIR__ . '/inventory_valuation.php';
 // Loaded here rather than from the voucher pages: deleting a voucher has to
