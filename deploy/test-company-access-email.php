@@ -31,7 +31,7 @@ $management = file_get_contents(dirname(__DIR__, 2) . '/mbca-admin/public_html/p
 check(substr_count($management,'name="expires"') === 1,'One expiry input only');
 check(str_contains($management,'form="license-'),'Expiry belongs to row management form');
 check(!str_contains($management,'<h2>Company Management</h2>'),'Duplicate management heading removed');
-check(str_contains($management,"['issued_at']"),'Activation column uses generation date');
+check(str_contains($management,"['activated_at']"),'Activated column uses the real activation date');
 $workspace = file_get_contents(dirname(__DIR__, 2) . '/mbca-work/public_html/admin/workspace.php');
 check(!str_contains($workspace,'<h3>New Client</h3>'),'Legacy creation form removed');
 check(str_contains($workspace,"deny_access('Create companies from Platform Companies.')"),'Legacy creation POST blocked');

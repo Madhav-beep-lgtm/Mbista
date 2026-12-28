@@ -939,6 +939,7 @@ function wa_post_thread_message(int $threadId, int $senderId, string $body): voi
     db()->prepare('UPDATE message_thread_participants SET last_read_at = NOW() WHERE thread_id = :t AND user_id = :u')
         ->execute(['t' => $threadId, 'u' => $senderId]);
     db()->prepare('UPDATE message_threads SET updated_at = NOW(), is_archived = 0 WHERE id = :t')->execute(['t' => $threadId]);
+    notify_message_by_email($threadId, $senderId);
 }
 
 /** Website enquiry: the answer goes to the enquirer by email. Returns an error, or null. */

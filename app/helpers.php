@@ -8632,14 +8632,147 @@ function create_message_thread(int $companyId, ?int $clientId, string $subject, 
         $readStmt->execute(['thread_id' => $threadId, 'user_id' => $createdBy]);
 
         db()->commit();
-
-        return $threadId;
     } catch (Throwable $exception) {
         if (db()->inTransaction()) {
             db()->rollBack();
         }
         throw $exception;
     }
+    notify_message_by_email($threadId, $createdBy);
+
+    return $threadId;
+}
+
+/**
+ * Tell everyone else in a chat, at their login email, that a message arrived.
+ * Call it right after the message is saved. The emails leave once the page has
+ * answered, so sending a message never waits for the mail server and a mail
+ * problem never loses a message.
+ */
+function notify_message_by_email(int $threadId, int $senderId): void
+{
+    static $queue = [];
+    static $registered = false;
+    try {
+        $stmt = db()->prepare('SELECT MAX(id) FROM messages WHERE thread_id = ? AND sender_id = ?');
+        $stmt->execute([$threadId, $senderId]);
+        $messageId = (int) $stmt->fetchColumn();
+    } catch (Throwable $exception) {
+        return;
+    }
+    if ($messageId <= 0) {
+        return;
+    }
+    $queue[$messageId] = true;
+    if ($registered) {
+        return;
+    }
+    $registered = true;
+    register_shutdown_function(static function () use (&$queue): void {
+        ignore_user_abort(true);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        if (function_exists('litespeed_finish_request')) {
+            litespeed_finish_request();
+        } elseif (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        }
+        @set_time_limit(180);
+        foreach (array_keys($queue) as $id) {
+            try {
+                message_send_emails((int) $id);
+            } catch (Throwable $exception) {
+                error_log('message email ' . $id . ': ' . $exception->getMessage());
+            }
+        }
+    });
+}
+
+/**
+ * Email one message to the other people in its chat. During a quick exchange a
+ * person is emailed once: again only after they read the chat, or when the
+ * unread messages before this one are more than 15 minutes old.
+ *
+ * @return int how many emails were handed to the mail transport
+ */
+function message_send_emails(int $messageId): int
+{
+    $stmt = db()->prepare('SELECT m.id, m.thread_id, m.sender_id, m.body, m.attachment_name, m.created_at,
+            t.company_id, t.client_id, t.subject, u.name AS sender_name, u.role AS sender_role,
+            cp.organization_name, c.name AS firm_name
+        FROM messages m
+        INNER JOIN message_threads t ON t.id = m.thread_id
+        INNER JOIN users u ON u.id = m.sender_id
+        LEFT JOIN client_profiles cp ON cp.id = t.client_id
+        LEFT JOIN companies c ON c.id = t.company_id
+        WHERE m.id = ?');
+    $stmt->execute([$messageId]);
+    $message = $stmt->fetch();
+    if (!$message) {
+        return 0;
+    }
+    $peopleStmt = db()->prepare("SELECT u.id, u.name, u.email, u.role, p.last_read_at
+        FROM message_thread_participants p INNER JOIN users u ON u.id = p.user_id
+        WHERE p.thread_id = :t AND u.id <> :s AND u.status = 'active'");
+    $peopleStmt->execute(['t' => (int) $message['thread_id'], 's' => (int) $message['sender_id']]);
+    $people = $peopleStmt->fetchAll();
+    if ($people === []) {
+        return 0;
+    }
+    if (!function_exists('send_app_email')) {
+        require_once __DIR__ . '/mailer.php';
+    }
+
+    $recentStmt = db()->prepare('SELECT COUNT(*) FROM messages
+        WHERE thread_id = :t AND id < :m AND sender_id <> :u
+          AND created_at > DATE_SUB(:at, INTERVAL 15 MINUTE)
+          AND (:r1 IS NULL OR created_at > :r2)');
+    $sender = trim((string) preg_replace('/\s+/', ' ', (string) $message['sender_name']));
+    if ($message['sender_role'] === 'customer' && !empty($message['organization_name'])) {
+        $sender .= ' (' . $message['organization_name'] . ')';
+    }
+    $topic = (string) $message['subject'] === 'Direct message' ? '' : (string) $message['subject'];
+    $text = trim((string) $message['body']);
+    $text = mb_strlen($text) > 500 ? mb_substr($text, 0, 500) . '…' : $text;
+
+    $previousScope = $GLOBALS['mail_settings_company_id'] ?? null;
+    // Always the firm's own mail account, whoever is signed in.
+    $GLOBALS['mail_settings_company_id'] = (int) $message['company_id'];
+    $sent = 0;
+    try {
+        foreach ($people as $person) {
+            $recentStmt->execute(['t' => (int) $message['thread_id'], 'm' => $messageId, 'u' => (int) $person['id'],
+                'at' => $message['created_at'], 'r1' => $person['last_read_at'], 'r2' => $person['last_read_at']]);
+            if ((int) $recentStmt->fetchColumn() > 0) {
+                continue;
+            }
+            $isClient = $person['role'] === 'customer';
+            $from = $isClient && !empty($message['firm_name']) ? $sender . ', ' . $message['firm_name'] : $sender;
+            $path = $isClient ? 'dashboard.php?view=messages&thread_id=' : 'admin/messages.php?thread_id=';
+            $path .= (int) $message['thread_id'];
+            $link = WORK_URL !== '' ? site_url('work', $path) : mail_public_url($path);
+            $html = '<p>Hello ' . e((string) $person['name']) . ',</p>'
+                . '<p><strong>' . e($from) . '</strong> sent you a message' . ($topic !== '' ? ' about <strong>' . e($topic) . '</strong>' : '') . ':</p>'
+                . '<div style="background:#f2f6f9;border-left:4px solid #1676A3;border-radius:6px;padding:12px 16px;margin:14px 0;">' . nl2br(e($text)) . '</div>'
+                . (!empty($message['attachment_name']) ? '<p>File attached: ' . e((string) $message['attachment_name']) . '</p>' : '')
+                . '<p style="margin:22px 0"><a href="' . e($link) . '" style="background:#1676A3;color:#ffffff;text-decoration:none;padding:11px 24px;border-radius:999px;font-weight:bold;display:inline-block">Open chat</a></p>'
+                . '<p style="font-size:12px;color:#66748c">Please reply in the portal. Replies to this email are not added to the chat.</p>';
+            $result = send_app_email((string) $person['email'], 'New message from ' . $sender, branded_email_html('New message', $html));
+            if (!empty($result['ok'])) {
+                $sent++;
+            } else {
+                error_log('message email ' . $messageId . ' to user ' . (int) $person['id'] . ': ' . (string) ($result['error'] ?? 'not sent'));
+            }
+        }
+    } finally {
+        if ($previousScope === null) {
+            unset($GLOBALS['mail_settings_company_id']);
+        } else {
+            $GLOBALS['mail_settings_company_id'] = $previousScope;
+        }
+    }
+    return $sent;
 }
 
 function unread_message_thread_count(int $userId): int
