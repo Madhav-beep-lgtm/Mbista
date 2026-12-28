@@ -40,12 +40,17 @@ $userId = (int) ($currentUser['id'] ?? 0);
 $tab = in_array((string) ($_GET['tab'] ?? ''), ['overview', 'vouchers', 'reports'], true) ? (string) $_GET['tab'] : 'overview';
 $booksUrl = static fn (string $t): string => url('admin/client-books.php?client=' . $clientId . '&tab=' . $t);
 
-// Voucher posting into the client's books (approval-gated for staff).
+// Voucher posting into the client's books (pending approval only for an 'approval' access level).
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $action = (string) ($_POST['action'] ?? '');
     if ($action === 'post_client_voucher' && $booksFyId > 0) {
-        require_permission('accounting', 'post');
+        // A staff member assigned to this client posts here on the strength of
+        // the assignment ('direct' access), like in the full workspace; anyone
+        // else needs the post permission.
+        if (!((string) ($currentUser['role'] ?? '') === 'staff' && $access === 'direct' && user_can_do('accounting', 'create'))) {
+            require_permission('accounting', 'post');
+        }
 
         $voucherType = in_array((string) ($_POST['voucher_type'] ?? ''), ['journal', 'payment', 'receipt', 'sales', 'purchase', 'contra'], true) ? (string) $_POST['voucher_type'] : 'journal';
         $narration = trim((string) ($_POST['narration'] ?? ''));
@@ -142,7 +147,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         require_permission('accounting', 'edit');
         // Cancelling flags a voucher; deleting removes it from the client's
         // books entirely — reserved for direct-access admins with the Delete
-        // capability, never for approval-gated staff.
+        // capability (staff get Delete only through their permission settings).
         if ($access !== 'direct' || !user_can('delete')) {
             flash('error', 'Only a firm admin with the Delete capability can delete vouchers from client books.');
             redirect($booksUrl('vouchers'));

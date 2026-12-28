@@ -2143,21 +2143,38 @@ function handle_company_switch(int $companyId, string $failureUrl): never
     }
 
     // Client books companies open PIN-free for admins with direct access, and
-    // for staff accountants the admin assigned/granted to that client
-    // ('approval' level) — every voucher a staff member enters there is forced
-    // to pending_approval and flagged for the client, so opening the workspace
-    // itself is safe.
-    if ((int) ($company['is_client_company'] ?? 0) === 1) {
+    // for staff accountants the Super Admin assigned/granted to that client.
+    //
+    // Staff ALWAYS take this branch. A client set up from the admin site's
+    // Companies page is an ordinary company (is_client_company = 0) with an
+    // owner client profile, and staff reach it only through that profile -
+    // the branch below is for the firm's own companies, which staff never
+    // open from here.
+    $switchIsStaff = (string) (current_user()['role'] ?? '') === 'staff';
+    if ((int) ($company['is_client_company'] ?? 0) === 1 || $switchIsStaff) {
         // Own books, or books connected by code to a work client. When both
         // rows exist (the company's owner profile and the firm's work client),
-        // the firm's row decides the firm's access, so it is preferred.
+        // the firm's row decides the firm's access, so it is preferred - but a
+        // staff member is let in by whichever row they were actually assigned.
         $bookProfileWhere = work_connection_ready()
             ? '(books_company_id = :cid OR linked_books_company_id = :cid2)'
             : '(books_company_id = :cid OR :cid2 = 0)';
-        $bookProfileStmt = db()->prepare('SELECT * FROM client_profiles WHERE ' . $bookProfileWhere . ' ORDER BY (company_id IS NULL) ASC, id ASC LIMIT 1');
+        $bookProfileStmt = db()->prepare('SELECT * FROM client_profiles WHERE ' . $bookProfileWhere . ' ORDER BY (company_id IS NULL) ASC, id ASC');
         $bookProfileStmt->execute(['cid' => $companyId, 'cid2' => work_connection_ready() ? $companyId : -1]);
-        $bookProfile = $bookProfileStmt->fetch();
-        $bookAccessLevel = $bookProfile ? client_books_access_level($bookProfile) : '';
+        $bookProfile = false;
+        $bookAccessLevel = '';
+        foreach ($bookProfileStmt->fetchAll() as $candidateProfile) {
+            $candidateLevel = client_books_access_level($candidateProfile);
+            if ($bookProfile === false) {
+                $bookProfile = $candidateProfile;
+                $bookAccessLevel = $candidateLevel;
+            }
+            if (!$switchIsStaff || $candidateLevel !== '') {
+                $bookProfile = $candidateProfile;
+                $bookAccessLevel = $candidateLevel;
+                break;
+            }
+        }
         if (!in_array($bookAccessLevel, ['direct', 'approval'], true)) {
             flash('error', 'You do not have access to the books of that client.');
             redirect($failureUrl);
@@ -2782,6 +2799,17 @@ function require_admin(): void
 {
     $user = current_user();
 
+    if ($user && (string) ($user['role'] ?? '') === 'staff') {
+        // A staff member who follows a link to an admin-only page (the company
+        // list, Settings, Users...) goes back to where they work - the books
+        // they have open, else their own list of client books - rather than
+        // through the sign-in page with nothing but "Admin access required".
+        flash('error', 'That page is for administrators only.');
+        $staffCompanyId = current_company_id();
+        redirect($staffCompanyId > 0 && user_can_access_company($staffCompanyId)
+            ? 'admin/accounting-dashboard.php'
+            : role_home_path($user));
+    }
     if (!$user || $user['role'] !== 'admin') {
         flash('error', 'Admin access required.');
         redirect('login.php');
@@ -6274,6 +6302,13 @@ function user_can(string $capability, ?string $level = null): bool
         return client_portal_capability($capability);
     }
 
+    // Staff approve and post their own entries in the books of the clients
+    // assigned to them (see staff_in_assigned_client_books()).
+    if ($level === null && in_array($capability, ['approve', 'post'], true)
+        && function_exists('staff_in_assigned_client_books') && staff_in_assigned_client_books()) {
+        return true;
+    }
+
     $level = $level ?? current_access_level();
     $matrix = access_level_capabilities();
     return (bool) ($matrix[$level][$capability] ?? false);
@@ -7805,8 +7840,8 @@ function provision_client_books(int $clientProfileId): int
  * client's approval), or '' (no access).
  * Rules: Super Admins in the M.Bista portal reach every client
  * directly; admins reach clients served by their current portal
- * company directly; staff reach only clients assigned to them, with
- * mandatory client approval.
+ * company directly; staff reach the clients assigned or granted to them,
+ * directly too (their entries post without client approval).
  */
 function client_books_access_level(array $clientProfile): string
 {
@@ -7837,11 +7872,13 @@ function client_books_access_level(array $clientProfile): string
     if ($role === 'staff') {
         $assigned = (int) ($clientProfile['assigned_staff_user_id'] ?? 0) === (int) ($user['id'] ?? 0);
         // Admin-granted per-client accounting access (migration 049) opens the
-        // same approval-gated door as a direct client assignment.
+        // same door as a direct client assignment.
         $granted = function_exists('staff_accounting_client_ids')
             && in_array((int) ($clientProfile['id'] ?? 0), staff_accounting_client_ids((int) ($user['id'] ?? 0)), true);
-        $reachable = $assigned || $granted;
-        return ($reachable && $servesFromPortal) ? 'approval' : ($reachable && $portalCode === 'MBAACA' ? 'approval' : '');
+        // The Super Admin's assignment is the whole test: it no longer matters
+        // which company the staff account was created under, and their entries
+        // there post without waiting for the client (decided 2026-12-28).
+        return ($assigned || $granted) ? 'direct' : '';
     }
     if ($role === 'customer') {
         // A client login works directly in its own books — owner or a portal

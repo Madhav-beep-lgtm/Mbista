@@ -489,31 +489,65 @@ function set_staff_accounting_clients(int $staffUserId, array $clientIds, ?int $
 }
 
 /**
- * True while a STAFF login is working inside a client's books company.
- * Their vouchers are then always forced to pending_approval and flagged
- * requires_client_approval — both the client (owner/approver) and the firm
- * admin are notified and either may approve. Staff never self-approve there.
+ * The client profile ids a staff member works for: assigned to them on the
+ * client record, or granted by the Super Admin under Users -> Client
+ * accounting access. Cached per request.
  */
-function staff_accountant_forces_approval(?array $user = null): bool
+function staff_reachable_client_ids(int $staffUserId): array
+{
+    static $cache = [];
+    if ($staffUserId <= 0 || !table_exists('client_profiles')) {
+        return [];
+    }
+    if (isset($cache[$staffUserId])) {
+        return $cache[$staffUserId];
+    }
+    $stmt = db()->prepare('SELECT id FROM client_profiles WHERE is_active = 1 AND assigned_staff_user_id = :uid');
+    $stmt->execute(['uid' => $staffUserId]);
+    $ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+
+    return $cache[$staffUserId] = array_values(array_unique(array_merge($ids, staff_accounting_client_ids($staffUserId))));
+}
+
+/**
+ * True while a STAFF login is working inside the books of a client the Super
+ * Admin assigned to them. There they keep the books in full: they enter,
+ * approve and post their own vouchers (decided by the firm 2026-12-28), on
+ * top of whatever their permission settings allow elsewhere.
+ */
+function staff_in_assigned_client_books(?array $user = null): bool
 {
     $user = $user ?? current_user();
     if (!$user || (string) ($user['role'] ?? '') !== 'staff') {
         return false;
     }
-
     $companyId = current_company_id();
-    if ($companyId <= 0 || !table_exists('client_profiles') || !column_exists('client_profiles', 'books_company_id')) {
+    $clientIds = staff_reachable_client_ids((int) $user['id']);
+    if ($companyId <= 0 || $clientIds === [] || !column_exists('client_profiles', 'books_company_id')) {
         return false;
     }
 
     static $cache = [];
-    if (!array_key_exists($companyId, $cache)) {
-        $stmt = db()->prepare('SELECT COUNT(*) FROM client_profiles WHERE books_company_id = :cid');
-        $stmt->execute(['cid' => $companyId]);
-        $cache[$companyId] = (int) $stmt->fetchColumn() > 0;
+    $key = (int) $user['id'] . ':' . $companyId;
+    if (!array_key_exists($key, $cache)) {
+        $booksSql = client_books_company_sql();
+        $stmt = db()->prepare('SELECT COUNT(*) FROM client_profiles WHERE ' . $booksSql . ' = ? AND id IN (' . implode(',', array_fill(0, count($clientIds), '?')) . ')');
+        $stmt->execute(array_merge([$companyId], $clientIds));
+        $cache[$key] = (int) $stmt->fetchColumn() > 0;
     }
 
-    return $cache[$companyId];
+    return $cache[$key];
+}
+
+/**
+ * Whether a STAFF login's vouchers in client books must wait for the client
+ * or an admin to approve them. Not any more: since 2026-12-28 staff approve
+ * and post their own entries in the books of the clients assigned to them.
+ * Kept, returning false, because every posting path still asks it.
+ */
+function staff_accountant_forces_approval(?array $user = null): bool
+{
+    return false;
 }
 
 /**
@@ -1156,6 +1190,17 @@ function user_can_do(string $module, string $action, ?array $user = null): bool
     }
 
     $userId = (int) $user['id'];
+
+    // In the books of a client assigned to them, a staff member approves and
+    // posts their own entries: wherever they may enter work, they may also
+    // release it. Everything else still follows their permission settings.
+    if (in_array($action, ['approve', 'post'], true) && staff_in_assigned_client_books($user)) {
+        foreach (['create', 'edit', 'adjust', 'generate'] as $entryAction) {
+            if (user_can_do($module, $entryAction, $user)) {
+                return true;
+            }
+        }
+    }
 
     // A custom per-user grant list is an explicit override. Otherwise a staff
     // account inherits the Super-Admin-maintained default for its access level.

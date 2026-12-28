@@ -42,7 +42,7 @@ include __DIR__ . '/../app/views/partials/header.php';
                     <span class="portal-section-label">Accounting</span>
                     <h2 id="staff-books-title">My client books</h2>
                 </div>
-                <p>Entries you post here wait for the client's approval.</p>
+                <p>You enter, approve and post entries in these books yourself.</p>
             </div>
 
             <?php if ($clients === []): ?>

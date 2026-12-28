@@ -726,7 +726,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                                     <a href="<?= e(site_url('website')) ?>" target="_blank" rel="noopener"><?= icon('home') ?><strong>Website</strong></a>
                                 <?php endif; ?>
                             <?php endif; ?>
-                            <?php if (empty($platformShell) && !$headerWorkShell): ?>
+                            <?php if (empty($platformShell) && !$headerWorkShell && (string) ($currentUser['role'] ?? '') === 'admin'): ?>
                                 <a href="<?= e(url('admin/users.php')) ?>"><?= icon('users') ?><strong>Users</strong></a>
                                 <a href="<?= e(url('admin/settings.php')) ?>"><?= icon('settings') ?><strong>Settings</strong></a>
                             <?php endif; ?>

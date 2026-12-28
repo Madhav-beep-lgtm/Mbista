@@ -2,7 +2,8 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../../bootstrap.php';
 
-require_admin();
+// Your own name, phone, email and password - staff keep theirs here too.
+require_staff_or_admin();
 $user = current_user();
 $userId = (int) ($user['id'] ?? 0);
 $profile = table_exists('staff_profiles') ? (staff_profile($userId) ?: []) : [];

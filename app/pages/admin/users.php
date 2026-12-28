@@ -1344,10 +1344,8 @@ include __DIR__ . '/../../views/partials/admin_header.php';
                         <h3>Client accounting access</h3>
                         <p class="muted">
                             Assign this staff member to one, several, or all clients shown below. Inside an assigned
-                            client's workspace, they can perform only the actions granted in the permission matrix.
-                            Every voucher they enter there is
-                            <strong>sent for approval to the client and the admin</strong> — it posts only after one of
-                            them approves it.
+                            client's books, they enter vouchers and <strong>approve and post them themselves</strong> —
+                            no client approval is needed. Everything else follows the permission matrix.
                             <?php if ($grantedClientIds !== []): ?>
                                 <span class="mbw-pill tone-amber"><?= e((string) count($grantedClientIds)) ?> client(s) granted</span>
                             <?php else: ?>
