@@ -370,6 +370,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             <a class="<?= in_array($headerScript, ['index.php', 'companies.php'], true) ? 'is-active' : '' ?>" href="<?= e(url('platform/index.php')) ?>"><?= icon('companies') ?>Companies</a>
             <a class="<?= in_array($headerScript,['clients.php','company-management.php'],true) ? 'is-active' : '' ?>" href="<?= e(url('platform/company-management.php')) ?>"><?= icon('companies') ?>Company Management</a>
             <a class="<?= $headerScript === 'staff.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/staff.php')) ?>"><?= icon('users') ?>Staff</a>
+            <a class="<?= $headerScript === 'all-users.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/all-users.php')) ?>"><?= icon('clients') ?>All Users</a>
             <a class="<?= $headerScript === 'work.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/work.php')) ?>"><?= icon('tasks') ?>Work Portal</a>
             <a class="<?= $headerScript === 'website-content.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/website-content.php')) ?>"><?= icon('documents') ?>Website Content</a>
             <a class="<?= $headerScript === 'insights.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/insights.php')) ?>"><?= icon('insights') ?>Website Insights</a>
@@ -704,12 +705,13 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                             </div>
                             <a href="<?= e(url(!empty($platformShell) ? 'platform/profile.php' : 'admin/profile.php')) ?>"><?= icon('profile') ?><strong>My profile</strong></a>
                             <?php if (user_is_super_admin()): ?>
-                                <?php // The Super Admin moves between the sites here. Each site has its own
-                                      // sign-in, so the others open in a new tab and may ask to sign in. ?>
+                                <?php // The Super Admin moves between the sites here. They open in a new
+                                      // tab, already signed in (site_switch.php, app/site_pass.php). ?>
                                 <?php $headerCurrentSite = current_site(); ?>
                                 <?php if ($headerCurrentSite !== 'admin'): ?>
                                     <a href="<?= e(url('platform/index.php')) ?>"<?= site_url('admin') !== site_url($headerCurrentSite) ? ' target="_blank" rel="noopener"' : '' ?>><?= icon('companies') ?><strong>Super Admin</strong></a>
                                 <?php endif; ?>
+                                <a href="<?= e(url('platform/all-users.php')) ?>"<?= site_url('admin') !== site_url($headerCurrentSite) ? ' target="_blank" rel="noopener"' : '' ?>><?= icon('users') ?><strong>All Users</strong></a>
                                 <?php if (WORK_URL !== ACCOUNT_URL): ?>
                                     <?php if ($headerCurrentSite !== 'account'): ?>
                                         <a href="<?= e(site_url('account', 'portal.php')) ?>" target="_blank" rel="noopener"><?= icon('accounting') ?><strong>Accounting</strong></a>

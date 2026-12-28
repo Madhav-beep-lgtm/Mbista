@@ -932,6 +932,8 @@ function site_for_path(string $path): string
     static $everySitePages = [
         'login.php' => true,
         'logout.php' => true,
+        'open-site.php' => true,
+        'site-pass.php' => true,
         'admin/logout.php' => true,
         'two-factor.php' => true,
         'forgot-password.php' => true,

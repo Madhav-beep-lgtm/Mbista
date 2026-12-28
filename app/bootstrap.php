@@ -14,6 +14,7 @@ require_once __DIR__ . '/company_modules.php';
 require_once __DIR__ . '/company_business.php';
 require_once __DIR__ . '/login_company.php';
 require_once __DIR__ . '/books_handoff.php';
+require_once __DIR__ . '/site_pass.php';
 require_once __DIR__ . '/company_license.php';
 require_once __DIR__ . '/client_mirror_approval.php';
 require_once __DIR__ . '/voucher_billing.php';

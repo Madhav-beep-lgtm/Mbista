@@ -24,18 +24,7 @@ if ($pass === null) {
 
 // Whoever was signed in here before, this is now the pass's user: a fresh
 // session id (no fixation) and no company context carried over.
-if (!empty($_SESSION['user_id']) && (int) $_SESSION['user_id'] !== $pass['user_id']) {
-    logout_user();
-    start_fresh_session();
-}
-if (session_status() === PHP_SESSION_ACTIVE) {
-    session_regenerate_id(true);
-}
-clear_company_pin_verification();
-clear_selected_company();
-unset($_SESSION['company_id'], $_SESSION['fiscal_year_id'], $_SESSION['license_company_id'], $_SESSION['login_company_id']);
-$_SESSION['user_id'] = $pass['user_id'];
-$_SESSION['auth_issued_at'] = time();
+pass_begin_session($pass['user_id']);
 
 // Checked again now, not trusted from when the pass was made.
 $user = current_user();
