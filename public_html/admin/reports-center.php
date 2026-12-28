@@ -326,6 +326,45 @@ $reportMeta = [
     'pdf_url' => rc_url(['view' => 'print']),
     'excel_url' => rc_url(['export' => 'xlsx']),
 ];
+// Email as PDF: the report on screen, attached to an email.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string) ($_POST['action'] ?? '') === 'email_report') {
+    verify_csrf();
+    require_permission('reports', 'export');
+    $emailQuery = http_build_query($_GET);
+    $emailBack = (string) ($_POST['return'] ?? '') === 'ledger' && $ledgerFilterId > 0
+        ? 'admin/ledgers.php?ledger_id=' . $ledgerFilterId . '&from=' . $fromDate . '&to=' . $toDate
+        : 'admin/reports-center.php' . ($emailQuery !== '' ? '?' . $emailQuery : '');
+    // Clients may send only to themselves: this goes out in the firm's name.
+    $emailTo = (string) ($currentUser['role'] ?? '') === 'customer'
+        ? (string) ($currentUser['email'] ?? '')
+        : trim((string) ($_POST['recipient'] ?? ''));
+    if (!filter_var($emailTo, FILTER_VALIDATE_EMAIL)) {
+        flash('error', 'Enter a valid email address.');
+        redirect($emailBack);
+    }
+    $emailPeriod = date('d M Y', strtotime($fromDate)) . ' to ' . date('d M Y', strtotime($toDate));
+    $emailSections = static function () use ($report, $reportLabel, $compareReport, $compareFrom, $compareTo): array {
+        $sections = [action_report_pdf_section($report, $reportLabel)];
+        if ($compareReport !== null) {
+            $sections[] = action_report_pdf_section($compareReport, $reportLabel . ', ' . date('d M Y', strtotime($compareFrom)) . ' to ' . date('d M Y', strtotime($compareTo)));
+        }
+
+        return $sections;
+    };
+    $emailPdf = action_pdf_attachment($scopeCompanyId, $reportId . '-' . $fromDate . '-to-' . $toDate, $emailSections, $emailPeriod);
+    if ($emailPdf === []) {
+        flash('error', 'The PDF could not be made, so nothing was sent.');
+        redirect($emailBack);
+    }
+    $emailName = trim((string) preg_replace('/^Account: /', '', (string) ($report['entity_line'] ?? ''))) ?: $reportLabel;
+    $emailResult = action_email_send($emailTo, $emailName . ' - ' . $reportMeta['company_name'] . ' - ' . $emailPeriod, $reportLabel,
+        '<p><strong>' . e($emailName) . '</strong> of <strong>' . e((string) $reportMeta['company_name']) . '</strong>, ' . e($emailPeriod) . ', is attached as PDF.</p>'
+        . '<p>Sent by ' . e((string) ($currentUser['name'] ?? '')) . '.</p>', $emailPdf);
+    security_event('report_emailed', !empty($emailResult['ok']) ? 'success' : 'failed', 'Report emailed: ' . $reportLabel . ' to ' . $emailTo . '.', $companyId, $userId);
+    flash(!empty($emailResult['ok']) ? 'success' : 'error', !empty($emailResult['ok']) ? 'The PDF was sent to ' . $emailTo . '.' : 'The email could not be sent. Please try again in a few minutes.');
+    redirect($emailBack);
+}
+
 // The section number ("5." on the Ledger Report) belongs to a BOUND SET of
 // financial statements, where the reader flips between numbered sections. A
 // report exported on its own is not section five of anything — the number
@@ -570,6 +609,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                       // guessing which one was the spreadsheet, and the one they
                       // guessed was the CSV. ?>
                 <a role="menuitem" target="_blank" href="<?= e(rc_url(['view' => 'print'])) ?>" title="Opens a print view your browser saves as PDF"><?= icon('documents') ?>Export PDF</a>
+                <a role="menuitem" href="#" data-email-pdf title="Sends this report as a PDF attachment"><?= icon('messages') ?>Email as PDF</a>
                 <a role="menuitem" href="<?= e(rc_url(['export' => 'xlsx'])) ?>" title="Formatted workbook with headings, borders and real figures"><?= icon('analytics') ?>Export Excel (.xlsx)</a>
                 <a role="menuitem" href="<?= e(rc_url(['export' => 'csv'])) ?>" title="Plain comma-separated data, for re-importing elsewhere"><?= icon('download') ?>Export CSV</a>
                 <a role="menuitem" target="_blank" href="<?= e(rc_url(['view' => 'print'])) ?>"><?= icon('receipt-voucher') ?>Print Report</a>
@@ -581,6 +621,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     </div>
 </form>
 
+<?php $emailPdfAction = rc_url([]); require __DIR__ . '/../../app/views/partials/email_pdf_dialog.php'; ?>
 <section class="rc2-preview mbw-card" id="rc2Preview" aria-label="Report preview">
 <div class="rpt-fullwidth">
     <main class="rc-report-view rpt-statement" id="rc2Statement">

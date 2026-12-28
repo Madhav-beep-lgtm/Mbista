@@ -921,6 +921,7 @@ function site_for_path(string $path): string
         'dashboard.php' => true,
         'attachment-download.php' => true,
         'message-reply.php' => true,
+        'approve-leave.php' => true,
     ];
     // Sign-in and the small pages around it. Each portal site has its own
     // session, so each serves these itself: a link to one stays on the site.
@@ -2145,7 +2146,7 @@ function company_pin_is_set(int $companyId): bool
     return company_pin_hash_by_id($companyId) !== null;
 }
 
-function handle_company_switch(int $companyId, string $failureUrl): never
+function handle_company_switch(int $companyId, string $failureUrl, string $successUrl = ''): never
 {
     $failureUrl = $failureUrl !== '' ? $failureUrl : 'portal.php';
 
@@ -2214,7 +2215,7 @@ function handle_company_switch(int $companyId, string $failureUrl): never
         flash('success', 'Opened full accounting for ' . ($bookProfile['organization_name'] ?? 'client') . '.'
             . ($bookAccessLevel === 'approval' ? ' Entries you make here are sent to the client and admin for approval.' : ''));
         $_SESSION['books_navigation_neutral'] = true;
-        redirect('admin/accounting-dashboard.php');
+        redirect($successUrl !== '' ? $successUrl : 'admin/accounting-dashboard.php');
     }
 
     if ((string) ($company['code'] ?? '') === 'MBAACA') {
@@ -2225,7 +2226,7 @@ function handle_company_switch(int $companyId, string $failureUrl): never
 
         flash('success', 'M.Bista superadmin portal opened.');
         $_SESSION['books_navigation_neutral'] = true;
-        redirect('admin/index.php');
+        redirect($successUrl !== '' ? $successUrl : 'admin/index.php');
     }
 
     if (!activate_company_context($companyId, true)) {
@@ -2235,7 +2236,7 @@ function handle_company_switch(int $companyId, string $failureUrl): never
 
     flash('success', 'Opened ' . (string) ($company['name'] ?? 'company') . '.');
     $_SESSION['books_navigation_neutral'] = true;
-    redirect('admin/index.php');
+    redirect($successUrl !== '' ? $successUrl : 'admin/index.php');
 }
 
 function verify_company_pin(int $companyId, string $pin): bool
@@ -4207,6 +4208,9 @@ function create_voucher_with_entries(array $voucher, array $entries): int
             db()->rollBack();
         }
         throw $postingException;
+    }
+    if ($params['status'] === 'draft' && ($params['approval_state'] ?? '') === 'pending_approval' && function_exists('approval_email_queue')) {
+        approval_email_queue($voucherId);
     }
 
     return $voucherId;

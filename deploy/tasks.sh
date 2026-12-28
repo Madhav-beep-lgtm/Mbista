@@ -254,6 +254,25 @@ else
     echo "deploy:   $CRON_LINE"
 fi
 
+# The daily summary email, 12:15 UTC = 6:00 PM in Nepal. It does nothing until
+# it is switched on in the admin site. Added after the backup line, once.
+SUMMARY_LINE="15 12 * * * php $(pwd)/deploy/daily-summary.php $APP_BASE >/dev/null 2>&1"
+if command -v crontab >/dev/null 2>&1; then
+    CURRENT_CRON="$(crontab -l 2>/dev/null || true)"
+    if printf '%s\n' "$CURRENT_CRON" | grep -qF 'deploy/daily-summary.php'; then
+        echo "deploy: daily summary timer already installed"
+    elif [ -z "$CURRENT_CRON" ]; then
+        # The backup timer is there by now. An empty list means it could not be
+        # read, and writing would wipe it.
+        echo "deploy: WARNING timer list could not be read - daily summary timer not added"
+    elif printf '%s\n%s\n' "$CURRENT_CRON" "$SUMMARY_LINE" | grep -v '^[[:space:]]*$' | crontab - 2>/dev/null; then
+        echo "deploy: daily summary timer installed (6:00 PM Nepal time)"
+    else
+        echo "deploy: WARNING could not write crontab - set the daily summary up by hand:"
+        echo "deploy:   $SUMMARY_LINE"
+    fi
+fi
+
 # Where the backup writes, kept out of the web root and readable only by the
 # account: a dump is every row in the business, and a world-readable one in a
 # guessable place is the whole database published.

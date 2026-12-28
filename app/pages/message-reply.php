@@ -38,36 +38,8 @@ if ($context) {
 } else {
     http_response_code(410);
 }
-$brand = (string) setting('brand_name', 'M.Bista & Associates');
-?>
-<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="robots" content="noindex, nofollow">
-    <title>Reply | <?= e($brand) ?></title>
-    <link rel="icon" type="image/svg+xml" href="/assets/img/favicon.svg">
-    <?php require __DIR__ . '/../views/partials/app_styles.php'; ?>
-    <style>
-        body.reply-page { margin: 0; min-height: 100vh; background: #eef2f7; display: block; }
-        .reply-wrap { max-width: 600px; margin: 0 auto; padding: 24px 14px; }
-        .reply-top { background: #0b1c36; border-bottom: 3px solid #d9a33a; border-radius: 16px 16px 0 0; padding: 18px 24px; color: #fff; font: bold 17px Georgia, serif; }
-        .reply-top span { display: inline-block; border: 2px solid #d9a33a; padding: 5px 9px; margin-right: 12px; }
-        .reply-card { background: #fff; border-radius: 0 0 16px 16px; padding: 24px; box-shadow: 0 12px 30px rgba(15, 30, 51, .08); }
-        .reply-card h1 { margin: 0 0 4px; font-size: 21px; color: #0f1e33; }
-        .reply-card p { margin: 0 0 14px; color: #4d5d76; font-size: 14px; line-height: 1.55; }
-        .reply-quote { background: #f2f6f9; border-left: 4px solid #1676a3; border-radius: 8px; padding: 12px 16px; margin: 16px 0; color: #26344c; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; }
-        .reply-quote small { display: block; color: #66748c; font-size: 12px; margin-bottom: 4px; }
-        .reply-card textarea { display: block; width: 100%; box-sizing: border-box; min-height: 130px; padding: 12px 14px; border: 1px solid #b9c7d6; border-radius: 14px; font: 16px/1.5 inherit; font-family: inherit; resize: vertical; }
-        .reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
-        .reply-error { background: #fdecec; color: #9b1c1c; border-radius: 10px; padding: 10px 14px; font-size: 14px; margin: 0 0 12px; }
-    </style>
-</head>
-<body class="reply-page">
-<main class="reply-wrap">
-    <div class="reply-top"><span>MB</span><?= e($brand) ?></div>
-    <div class="reply-card">
+$emailPageTitle = 'Reply';
+$emailPageBody = static function () use ($context, $sent, $error, $body, $token, $to, $chatLink): void { ?>
         <?php if (!$context): ?>
             <h1>This reply link no longer works</h1>
             <p>Reply links work for <?= MESSAGE_REPLY_DAYS ?> days and stop when you change your password. Please sign in and answer in Messages.</p>
@@ -90,7 +62,7 @@ $brand = (string) setting('brand_name', 'M.Bista & Associates');
             <?php if ($error !== null): ?><div class="reply-error" role="alert"><?= e($error) ?></div><?php endif; ?>
             <form method="post" action="<?= e(url('message-reply.php')) ?>" id="reply-form">
                 <input type="hidden" name="t" value="<?= e($token) ?>">
-                <textarea name="body" required maxlength="<?= MESSAGE_REPLY_MAX_LENGTH ?>" aria-label="Your reply" placeholder="Type your reply" autofocus><?= e($body) ?></textarea>
+                <textarea name="body" style="min-height:130px" required maxlength="<?= MESSAGE_REPLY_MAX_LENGTH ?>" aria-label="Your reply" placeholder="Type your reply" autofocus><?= e($body) ?></textarea>
                 <div class="reply-actions">
                     <button type="submit" class="button">Send reply</button>
                     <a class="button secondary" href="<?= e($chatLink) ?>">Open chat</a>
@@ -108,7 +80,5 @@ $brand = (string) setting('brand_name', 'M.Bista & Associates');
                 })();
             </script>
         <?php endif; ?>
-    </div>
-</main>
-</body>
-</html>
+<?php };
+require __DIR__ . '/../views/email_page.php';

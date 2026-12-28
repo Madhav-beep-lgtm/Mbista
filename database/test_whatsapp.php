@@ -272,7 +272,34 @@ try {
     check(str_contains(approval_decide($voucher2, $superAdmin, 'approve')['message'], 'no longer waiting'), 'a decided voucher cannot be decided again');
     $html = approval_email_html(approval_voucher($voucher2), str_repeat('b', 64));
     check(str_contains($html, 'approve.php?t=' . str_repeat('b', 64) . '&amp;do=approve') && str_contains($html, 'do=reject') && str_contains($html, 'ZZ-JV-2'), 'the email carries Approve and Reject links and the voucher');
+    $pdo->prepare("UPDATE vouchers SET approval_state = 'pending_approval', status = 'draft' WHERE id = ?")->execute([$voucher2]);
+    approval_email_resubmitted($voucher2);
+    check($pdo->query("SELECT used_action FROM approval_links WHERE voucher_id = $voucher2")->fetchColumn() === 'resubmitted', 'a changed voucher stops the buttons of the first email');
+    check(approval_email_voucher(approval_voucher($voucher2)) === 1 && approval_email_voucher(approval_voucher($voucher2)) === 0, 'and is emailed again, once');
+    $pdo->prepare("UPDATE vouchers SET approval_state = 'rejected', status = 'cancelled' WHERE id = ?")->execute([$voucher2]);
     wa_setting_put('approval_email_on', '0');
+
+    echo "11b. Leave by email\n";
+    leave_ensure_schema();
+    $pdo->prepare('INSERT INTO leave_types (company_id, name, default_days_per_year) VALUES (?, ?, 12)')->execute([$firm, 'ZZ WA Leave']);
+    $leaveType = (int) $pdo->lastInsertId();
+    $pdo->prepare('INSERT INTO leave_requests (company_id, staff_user_id, leave_type_id, start_date, end_date, total_days, reason) VALUES (?, ?, ?, ?, ?, 2, ?)')
+        ->execute([$firm, $staffUser, $leaveType, '2027-01-04', '2027-01-05', 'Family function']);
+    $leaveId = (int) $pdo->lastInsertId();
+    leave_email_request($leaveId);
+    check((int) $pdo->query("SELECT COUNT(*) FROM leave_approval_links WHERE leave_request_id = $leaveId")->fetchColumn() === 0, 'switched off: no leave email');
+    wa_setting_put('leave_email_on', '1');
+    leave_email_request($leaveId);
+    $leaveLink = $pdo->query("SELECT * FROM leave_approval_links WHERE leave_request_id = $leaveId")->fetch();
+    check($leaveLink && $leaveLink['send_error'] === null, 'a leave request is emailed to the approver');
+    check(leave_decide_by_email(['email' => 'someone@example.com'] + $leaveLink, 'approved', '') !== null, 'an address that is not on the list cannot decide');
+    check(leave_decide_by_email($leaveLink, 'approved', 'Enjoy') === null
+        && $pdo->query("SELECT status FROM leave_requests WHERE id = $leaveId")->fetchColumn() === 'approved', 'the approver approves it');
+    check(leave_decide_by_email($leaveLink, 'rejected', '') === 'This request has already been decided.', 'it cannot be decided twice');
+    $pdo->exec("DELETE FROM leave_approval_links WHERE leave_request_id = $leaveId");
+    $pdo->exec("DELETE FROM leave_requests WHERE id = $leaveId");
+    $pdo->exec("DELETE FROM leave_types WHERE id = $leaveType");
+    wa_setting_put('leave_email_on', '0');
 
     echo "12. Clients and their staff member; labels; auto reply\n";
     wa_setting_put('whatsapp_enabled', '1');

@@ -146,6 +146,8 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <a class="mbw-view-all" href="<?= e(url('admin/export-ledger.php?format=pdf')) ?>" target="_blank" aria-label="Export PDF" title="Export PDF"><?= icon('documents') ?><span>PDF</span></a>
                 <a class="mbw-view-all" href="<?= e(url('admin/export-ledger.php?format=excel')) ?>" aria-label="Export Excel" title="Export Excel"><?= icon('analytics') ?><span>Excel</span></a>
         </div>
+        <?php elseif (user_can_do('reports', 'export')): ?>
+        <button type="button" class="button secondary" data-email-pdf><?= icon('messages') ?>Email PDF</button>
         <?php endif; ?>
     </form>
 
@@ -222,5 +224,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     <?php endif; ?>
 </section>
 
+<?php if ($selectedLedger && user_can_do('reports', 'export')) {
+    $emailPdfAction = url('admin/reports-center.php?' . http_build_query(['report' => 'ledger-report', 'ledger_id' => $selectedLedgerId, 'from' => $fromDate, 'to' => $toDate]));
+    $emailPdfReturn = 'ledger';
+    include __DIR__ . '/../../app/views/partials/email_pdf_dialog.php';
+} ?>
 <?php include __DIR__ . '/../../app/views/vouchers/preview_dialog.php'; ?>
 <?php include __DIR__ . '/../../app/views/partials/admin_footer.php'; ?>

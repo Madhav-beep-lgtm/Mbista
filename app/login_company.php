@@ -77,8 +77,8 @@ function finish_login_company_context(array $user): void
         $restricted = function_exists('staff_restricted_company_ids') ? staff_restricted_company_ids((int)$user['id']) : [];
         $firmIds = $restricted !== [] ? $restricted : [(int)($user['company_id'] ?? 0)];
         if (in_array($companyId, $firmIds, true)) return;
-        handle_company_switch($companyId, role_home_path($user));
+        handle_company_switch($companyId, role_home_path($user), login_next_path(''));
     }
     // Company admins still pass the existing company-opening authorization checks.
-    handle_company_switch($companyId, 'portal.php');
+    handle_company_switch($companyId, 'portal.php', login_next_path(''));
 }

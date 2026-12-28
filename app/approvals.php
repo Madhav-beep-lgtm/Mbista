@@ -73,6 +73,7 @@ function approval_decide(int $voucherId, int $actorId, string $decision, string 
             log_field_changes('voucher', $voucherId, ['approval_state' => 'pending_approval'], ['approval_state' => 'approved'], $companyId, $actorId);
         }
         approval_log('voucher', $voucherId, 'approved', 'Voucher ' . $voucher['voucher_no'] . ' approved and posted (' . $via . ').', $actorId, $companyId);
+        approval_email_result($voucherId, $actorId);
 
         return ['ok' => true, 'message' => 'Approved and posted: ' . $voucher['voucher_no'] . '.'];
     }
@@ -86,6 +87,7 @@ function approval_decide(int $voucherId, int $actorId, string $decision, string 
             log_field_changes('voucher', $voucherId, ['approval_state' => 'pending_approval'], ['approval_state' => 'rejected'], $companyId, $actorId);
         }
         approval_log('voucher', $voucherId, 'rejected', 'Voucher ' . $voucher['voucher_no'] . ' rejected (' . $via . '): ' . $reason, $actorId, $companyId);
+        approval_email_result($voucherId, $actorId);
 
         return ['ok' => true, 'message' => 'Rejected: ' . $voucher['voucher_no'] . '.'];
     }
@@ -164,7 +166,7 @@ function approval_user_for_email(string $email): int
 function approval_pending_for_firm(string $notYetSentVia): array
 {
     $notSent = $notYetSentVia === 'email'
-        ? 'NOT EXISTS (SELECT 1 FROM approval_links a WHERE a.voucher_id = v.id)'
+        ? "NOT EXISTS (SELECT 1 FROM approval_links a WHERE a.voucher_id = v.id AND COALESCE(a.used_action, '') <> 'resubmitted')"
         : "NOT EXISTS (SELECT 1 FROM whatsapp_messages w WHERE w.related_type = 'voucher' AND w.related_id = v.id AND w.direction = 'out')";
     $stmt = db()->prepare("SELECT v.*, c.name AS company_name FROM vouchers v
         INNER JOIN companies c ON c.id = v.company_id
@@ -194,28 +196,110 @@ function approval_dispatch_email(): int
     }
     $count = 0;
     foreach (approval_pending_for_firm('email') as $voucher) {
+        $count += approval_email_voucher($voucher);
+    }
+
+    return $count;
+}
+
+/** One link per address for a voucher; $action marks links that cannot be used to decide. */
+function approval_link_create(int $voucherId, string $email, ?string $action = null): array
+{
+    $token = bin2hex(random_bytes(32));
+    db()->prepare('INSERT INTO approval_links (voucher_id, token_hash, email, user_id, expires_at, used_action)
+        VALUES (:v, :h, :e, :u, DATE_ADD(NOW(), INTERVAL ' . APPROVAL_LINK_DAYS . ' DAY), :a)')->execute([
+        'v' => $voucherId,
+        'h' => hash('sha256', $token),
+        'e' => $email,
+        'u' => approval_user_for_email($email) ?: null,
+        'a' => $action,
+    ]);
+
+    return [$token, (int) db()->lastInsertId()];
+}
+
+/** Email one waiting voucher to every approval address, unless that is already done. */
+function approval_email_voucher(array $voucher): int
+{
+    $voucherId = (int) $voucher['id'];
+    $companyId = (int) $voucher['company_id'];
+    // The page that saved the voucher and the timer job may both get here.
+    $lock = db()->prepare('SELECT GET_LOCK(:n, 5)');
+    $lock->execute(['n' => 'mbca_approval_' . $voucherId]);
+    if ((int) $lock->fetchColumn() !== 1) {
+        return 0;
+    }
+    $count = 0;
+    try {
+        $already = db()->prepare("SELECT COUNT(*) FROM approval_links WHERE voucher_id = :v AND COALESCE(used_action, '') <> 'resubmitted'");
+        $already->execute(['v' => $voucherId]);
+        if ((int) $already->fetchColumn() > 0) {
+            return 0;
+        }
+        $ledgers = db()->prepare('SELECT DISTINCT ledger_id FROM voucher_entries WHERE voucher_id = :v ORDER BY ledger_id');
+        $ledgers->execute(['v' => $voucherId]);
+        $ledgerIds = $ledgers->fetchAll(PDO::FETCH_COLUMN);
+        $attachments = $ledgerIds === [] ? [] : action_pdf_attachment($companyId, 'Ledgers-' . $voucher['voucher_no'],
+            static fn (): array => action_ledger_sections($companyId, $ledgerIds));
         foreach (approval_email_addresses() as $email) {
-            $token = bin2hex(random_bytes(32));
-            db()->prepare('INSERT INTO approval_links (voucher_id, token_hash, email, user_id, expires_at)
-                VALUES (:v, :h, :e, :u, DATE_ADD(NOW(), INTERVAL ' . APPROVAL_LINK_DAYS . ' DAY))')->execute([
-                'v' => (int) $voucher['id'],
-                'h' => hash('sha256', $token),
-                'e' => $email,
-                'u' => approval_user_for_email($email) ?: null,
-            ]);
-            $linkId = (int) db()->lastInsertId();
+            [$token, $linkId] = approval_link_create($voucherId, $email);
             $subject = 'Approval needed: ' . $voucher['voucher_no'] . ' - ' . $voucher['company_name'];
-            $html = approval_email_html($voucher, $token);
-            $result = send_app_email($email, $subject, function_exists('branded_email_html') ? branded_email_html($subject, $html) : $html);
+            $result = action_email_send($email, $subject, 'Approval needed', approval_email_html($voucher, $token, $attachments !== []), $attachments);
             if (empty($result['ok'])) {
                 db()->prepare('UPDATE approval_links SET send_error = :e WHERE id = :id')
                     ->execute(['e' => mb_substr((string) ($result['error'] ?? 'not sent'), 0, 500), 'id' => $linkId]);
             }
             $count++;
         }
+    } finally {
+        db()->prepare('SELECT RELEASE_LOCK(:n)')->execute(['n' => 'mbca_approval_' . $voucherId]);
     }
 
     return $count;
+}
+
+/** Vouchers just sent for approval: an email each, or one list when many came at once (an import). */
+function approval_email_new(array $voucherIds): void
+{
+    approval_ensure_schema();
+    $vouchers = [];
+    foreach ($voucherIds as $voucherId) {
+        $voucher = approval_voucher((int) $voucherId);
+        if ($voucher && $voucher['approval_state'] === 'pending_approval' && $voucher['status'] === 'draft'
+            && client_mirror_admin_approval_blocker($voucher) === null) {
+            $vouchers[] = $voucher;
+        }
+    }
+    if (count($vouchers) <= 3) {
+        foreach ($vouchers as $voucher) {
+            approval_email_voucher($voucher);
+        }
+
+        return;
+    }
+    $companyId = (int) $vouchers[0]['company_id'];
+    $html = '<p><strong>' . count($vouchers) . '</strong> vouchers of <strong>' . e((string) $vouchers[0]['company_name']) . '</strong> are waiting for approval.</p>'
+        . action_email_table(['Date', 'Voucher', 'Amount'], array_map(static fn (array $v): array => [
+            date('d M Y', strtotime((string) $v['voucher_date'])), action_email_voucher_type((string) $v['voucher_type']) . ' ' . $v['voucher_no'], 'Rs ' . number_format((float) $v['total_amount'], 2),
+        ], array_slice($vouchers, 0, 30)), [2])
+        . (count($vouchers) > 30 ? '<p>and ' . (count($vouchers) - 30) . ' more.</p>' : '')
+        . '<p style="margin:0">' . action_email_button('Open approvals', action_email_books_link($companyId, 'approvals'), '#1676A3') . '</p>'
+        . '<p style="margin:0;color:#667;font-size:12px">Many vouchers came at once, so they are listed here and approved in the app after signing in.</p>';
+    foreach (approval_email_addresses() as $email) {
+        action_email_send($email, count($vouchers) . ' vouchers need approval - ' . $vouchers[0]['company_name'], 'Approval needed', $html);
+    }
+    foreach ($vouchers as $voucher) {
+        // Remembered as emailed, so the timer job does not send each one again.
+        approval_link_create((int) $voucher['id'], approval_email_addresses()[0], 'listed');
+    }
+}
+
+/** An edited voucher waits again: the old email's buttons stop, and a new email goes out. */
+function approval_email_resubmitted(int $voucherId): void
+{
+    approval_ensure_schema();
+    db()->prepare("UPDATE approval_links SET used_action = 'resubmitted' WHERE voucher_id = :v")->execute(['v' => $voucherId]);
+    approval_email_queue($voucherId);
 }
 
 function approval_link(string $token, string $action): string
@@ -223,7 +307,7 @@ function approval_link(string $token, string $action): string
     return site_url('account', 'approve.php?t=' . $token . '&do=' . $action);
 }
 
-function approval_email_html(array $voucher, string $token): string
+function approval_email_html(array $voucher, string $token, bool $ledgersAttached = false): string
 {
     $rows = '';
     foreach (approval_voucher_lines((int) $voucher['id']) as $line) {
@@ -234,7 +318,6 @@ function approval_email_html(array $voucher, string $token): string
             . '<td style="padding:6px 8px;border-bottom:1px solid #eef2f7;text-align:right">' . (!$isDebit ? number_format((float) $line['amount'], 2) : '') . '</td></tr>';
     }
     $type = ucfirst(str_replace('_', ' ', (string) $voucher['voucher_type']));
-    $button = 'display:inline-block;padding:11px 26px;border-radius:8px;color:#ffffff;text-decoration:none;font-weight:bold;margin-right:10px';
 
     return '<p style="margin:0 0 10px"><strong>' . e((string) $voucher['company_name']) . '</strong><br>'
         . e($type) . ' <strong>' . e((string) $voucher['voucher_no']) . '</strong>, ' . e((string) $voucher['voucher_date'])
@@ -243,11 +326,13 @@ function approval_email_html(array $voucher, string $token): string
         . ($rows !== '' ? '<table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:18px"><thead><tr>'
             . '<th style="text-align:left;padding:6px 8px;background:#f4f7fb">Ledger</th><th style="text-align:right;padding:6px 8px;background:#f4f7fb">Debit</th>'
             . '<th style="text-align:right;padding:6px 8px;background:#f4f7fb">Credit</th></tr></thead><tbody>' . $rows . '</tbody></table>' : '')
-        . '<p style="margin:0 0 16px">'
-        . '<a href="' . e(approval_link($token, 'approve')) . '" style="' . $button . ';background:#15803d">Approve</a>'
-        . '<a href="' . e(approval_link($token, 'reject')) . '" style="' . $button . ';background:#b91c1c">Reject</a></p>'
-        . '<p style="margin:0;color:#667;font-size:12px">Each button opens a page that asks you to confirm. '
-        . 'The buttons work for ' . APPROVAL_LINK_DAYS . ' days and only for this voucher. Do not forward this email.</p>';
+        . '<p style="margin:0 0 4px">' . action_email_button('Approve', approval_link($token, 'approve'), '#15803d')
+        . action_email_button('Reject', approval_link($token, 'reject'), '#b91c1c') . '</p>'
+        . '<p style="margin:0 0 6px">' . action_email_button('View voucher', action_email_books_link((int) $voucher['company_id'], 'voucher', (int) $voucher['id']))
+        . action_email_button('New journal entry', action_email_books_link((int) $voucher['company_id'], 'journal')) . '</p>'
+        . ($ledgersAttached ? '<p style="margin:0 0 6px">The ledgers in this voucher are attached as PDF.</p>' : '')
+        . '<p style="margin:0;color:#667;font-size:12px">Approve and Reject open a page that asks you to confirm. '
+        . 'They work for ' . APPROVAL_LINK_DAYS . ' days and only for this voucher. View voucher and New journal entry ask you to sign in. Do not forward this email.</p>';
 }
 
 /** The emailed link a token belongs to, if it is still good. */

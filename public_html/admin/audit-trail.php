@@ -59,6 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         security_event('voucher_approved', 'success', 'Voucher #' . $voucherId . ' approved.', $companyId, $userId);
         log_field_changes('voucher', $voucherId, ['approval_state' => 'pending_approval'], ['approval_state' => 'approved'], $companyId, $userId);
         log_activity('voucher', $voucherId, 'approved', 'Voucher ' . $voucher['voucher_no'] . ' approved and posted.', $userId);
+        approval_email_result($voucherId, $userId);
         flash('success', 'Voucher ' . $voucher['voucher_no'] . ' approved and posted.');
         redirect('admin/audit-trail.php');
     }
@@ -70,6 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         security_event('voucher_rejected', 'success', 'Voucher #' . $voucherId . ' rejected.', $companyId, $userId);
         log_field_changes('voucher', $voucherId, ['approval_state' => 'pending_approval'], ['approval_state' => 'rejected'], $companyId, $userId);
         log_activity('voucher', $voucherId, 'rejected', 'Voucher ' . $voucher['voucher_no'] . ' rejected: ' . $reason, $userId);
+        approval_email_result($voucherId, $userId);
         flash('success', 'Voucher ' . $voucher['voucher_no'] . ' rejected.');
         redirect('admin/audit-trail.php');
     }

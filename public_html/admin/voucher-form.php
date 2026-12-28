@@ -605,6 +605,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         db()->commit();
+        if ($editVoucherId > 0 && $newApprovalState === 'pending_approval') {
+            // Saved again and waiting again: the first email showed the old figures.
+            action_email_load();
+            approval_email_resubmitted($voucherId);
+        }
         voucher_billing_notify($voucherId);
 
         // Attachments (PDF, Excel, JPG, PNG — max 10 MB each).

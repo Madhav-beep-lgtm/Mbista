@@ -23,6 +23,7 @@ require_once __DIR__ . '/inventory_valuation.php';
 // release the stock it moved, and that happens deep inside helpers.php.
 require_once __DIR__ . '/voucher_stock.php';
 require_once __DIR__ . '/fixed_asset_journal.php';
+require_once __DIR__ . '/action_emails.php';
 
 send_content_security_policy();
 // A page opened on the wrong site moves to the site that serves it.

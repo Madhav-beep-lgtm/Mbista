@@ -31,6 +31,10 @@ $result = null;
 
 if (!$link || !$voucher) {
     $problem = 'This link is not valid.';
+} elseif (!in_array(strtolower((string) $link['email']), approval_email_addresses(), true)) {
+    $problem = 'This email address no longer receives approvals.';
+} elseif ($link['used_action'] === 'resubmitted') {
+    $problem = 'This voucher was changed after this email. Please use the newer email, or the Audit Trail in the app.';
 } elseif (strtotime((string) $link['expires_at']) < time()) {
     $problem = 'This link has expired. Please approve or reject the voucher from the Audit Trail in the app.';
 } elseif ($voucher['approval_state'] !== 'pending_approval' || $voucher['status'] !== 'draft') {

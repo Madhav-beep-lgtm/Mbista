@@ -73,7 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('success', 'Welcome back, ' . ($user['name'] ?? 'user') . '.');
     }
     finish_login_company_context($user);
-    redirect(role_home_path($user));
+    redirect(($user['role'] ?? '') === 'customer' ? role_home_path($user) : login_next_path(role_home_path($user)));
 }
 
 include __DIR__ . '/../views/partials/header.php';
