@@ -2144,9 +2144,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 ?>
 <nav class="mbw-tabbar inventory-module-tabs" aria-label="Inventory and asset modules">
     <?php if (company_module_enabled('inventory')): ?>
-    <a class="mbw-tab" href="<?= e(url('admin/accounting-inventory.php')) ?>"><?= icon('layers') ?> Inventory</a>
+    <a class="mbw-tab" href="<?= e(url('admin/items.php')) ?>"><?= icon('layers') ?> Inventory</a>
     <?php if (($inventoryProfile['show_manufacturing'] ?? false)): ?>
-        <a class="mbw-tab" href="<?= e(url('admin/accounting-inventory.php?view=manufacturing')) ?>"><?= icon('services') ?> Manufacturing</a>
+        <a class="mbw-tab" href="<?= e(url('admin/manufacturing-orders.php')) ?>"><?= icon('services') ?> Manufacturing</a>
     <?php endif; ?>
     <?php endif; ?>
     <?php if (company_module_enabled('fixed_assets')): ?><a class="mbw-tab is-active" href="<?= e(url('admin/fixed-assets.php')) ?>"><?= icon('companies') ?> Fixed Assets</a><?php endif; ?>

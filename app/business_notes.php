@@ -96,7 +96,7 @@ function business_note_create(int $companyId,int $originalId,string $type,string
             'requires_client_approval'=>$pending && function_exists('staff_accountant_forces_approval') && staff_accountant_forces_approval() ? 1 : 0],$entries);
         $q=$pdo->prepare('SELECT id FROM voucher_entries WHERE voucher_id=? ORDER BY id');$q->execute([$id]);
         $entryIds=$q->fetchAll(PDO::FETCH_COLUMN);
-        foreach(['cost_centre','tax_code','line_reference','item_id','quantity','bill_amount','bill_due_date'] as $column) {
+        foreach(['cost_centre','tax_code','line_reference','item_id','quantity','unit_name','unit_qty','bill_amount','bill_due_date'] as $column) {
             if (!column_exists('voucher_entries',$column)) continue;
             $copy=$pdo->prepare('UPDATE voucher_entries SET '.$column.'=? WHERE id=? AND voucher_id=?');
             foreach($entryIds as $index=>$entryId) $copy->execute([$sourceEntries[$index][$column] ?? null,$entryId,$id]);

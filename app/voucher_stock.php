@@ -95,7 +95,7 @@ function voucher_stock_unit_cost(int $companyId, array $item): float
     $qty = (float) ($balance['qty'] ?? 0);
     $value = (float) ($balance['value'] ?? 0);
     if ($qty > 0.0001 && $value > 0) {
-        return round($value / $qty, 2);
+        return round($value / $qty, INV_COST_SCALE);
     }
     $purchaseRate = (float) ($item['purchase_rate'] ?? 0);
     if ($purchaseRate > 0) {
@@ -318,7 +318,10 @@ function voucher_stock_sync(int $companyId, ?int $fiscalYearId, array $voucher, 
         // a sales return comes back at cost, never at the price it was sold at.
         $unitCost = $movementType === 'sales_return'
             ? voucher_stock_unit_cost($companyId, $item)
-            : ($quantity > 0 ? round($lineValue / $quantity, 2) : 0.0);
+            : round($lineValue / $quantity, INV_COST_SCALE);
+        // The movement is worth exactly what the voucher line says. Rounding the
+        // unit cost first and multiplying back lost a few rupees a bill.
+        $movementValue = $movementType === 'sales_return' ? round($unitCost * $quantity, 2) : $lineValue;
 
         try {
             $warehouseId = $warehouseOverride > 0 ? $warehouseOverride : ((int) ($item['default_warehouse_id'] ?? 0) ?: null);
@@ -332,7 +335,7 @@ function voucher_stock_sync(int $companyId, ?int $fiscalYearId, array $voucher, 
                 'qty_in' => $direction === 'in' ? $quantity : 0,
                 'qty_out' => $direction === 'out' ? $quantity : 0,
                 'rate' => $unitCost,
-                'amount' => round($unitCost * $quantity, 2),
+                'amount' => $movementValue,
                 'notes' => voucher_type_label((string) $voucher['voucher_type']) . ' ' . $voucherNo,
                 'source_voucher_id' => $voucherId,
             ];

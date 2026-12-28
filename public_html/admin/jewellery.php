@@ -1901,7 +1901,7 @@ $fmt = static fn (?float $n, int $p = 2): string => $n === null ? 'N/A' : number
     <?php if (!$openingIsCarried): ?>
     <div class="notice" style="margin-bottom:14px">
         Opening stock is dated <strong><?= e(app_date($fyStart)) ?></strong>. It is the same figure the core
-        <a href="<?= e(url('admin/accounting-inventory.php')) ?>">Inventory</a> item shows.
+        <a href="<?= e(url('admin/items.php')) ?>">Inventory</a> item shows.
     </div>
     <?php else: ?>
     <div class="notice" style="margin-bottom:14px">

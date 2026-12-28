@@ -27,6 +27,18 @@ if (($itemFilter && !in_array($itemFilter, array_map('intval', array_column($fil
 $report = item_profit_report($companyId, $from, $to, ['item_id'=>$itemFilter, 'stock_type_id'=>$typeFilter]);
 $periodic = inv_accounting_method($companyId) === 'periodic';
 $trading = $periodic && !$itemFilter && !$typeFilter ? inv_periodic_trading_figures($companyId, $from, $to) : null;
+if (in_array((string)($_GET['export'] ?? ''), ['csv', 'xlsx', 'print'], true)) {
+    require_permission('inventory', 'export');
+    require_once __DIR__ . '/../../app/export_engine.php';
+    $sheet = [['Code', 'Item', 'Unit', 'Net quantity sold', 'Net sales', 'Cost of items sold', 'Gross profit', 'Margin %']];
+    foreach ($report['rows'] as $row) {
+        $sheet[] = [$row['code'], $row['name'], $row['unit'], round($row['quantity'], 3), round($row['revenue'], 2),
+            $row['missing'] ? 'Not available' : round($row['cost'], 2), $row['profit'] ?? 'Not available', $row['margin'] ?? ''];
+    }
+    $sheet[] = ['Total', '', '', '', round($report['totals']['revenue'], 2), $report['totals']['missing'] ? 'Not available' : round($report['totals']['cost'], 2), $report['totals']['profit'] ?? 'Not available', $report['totals']['margin'] ?? ''];
+    export_dispatch((string)$_GET['export'], 'item-profitability-' . $from . '-' . $to, $sheet, 'Item Profitability', ['Company'=>(string)$company['name'], 'Period'=>$from . ' to ' . $to]);
+}
+$exportLink = static fn(string $format): string => url('admin/item-profit.php?' . http_build_query(['from'=>$from, 'to'=>$to, 'item_id'=>$itemFilter, 'stock_type_id'=>$typeFilter, 'export'=>$format]));
 $pageTitle = 'Item Profitability'; $pageHero = false;
 $bodyClass = 'admin-layout accounting-module-page reports-center-page';
 include __DIR__ . '/../../app/views/partials/admin_header.php';
@@ -43,17 +55,17 @@ $money = static fn($value) => $value === null ? 'Not available' : number_format(
     </div>
     <div class="rc2-filter-actions">
     <button class="button secondary" type="submit"><?= icon('filter') ?>Apply</button><a class="button secondary" href="<?= e(url('admin/item-profit.php')) ?>">Clear</a>
+    <?php if (user_can_do('inventory', 'export')): ?><a class="button secondary" href="<?= e($exportLink('xlsx')) ?>">Excel</a><a class="button secondary" target="_blank" rel="noopener" href="<?= e($exportLink('print')) ?>">Print</a><?php endif; ?>
     </div>
     </div>
 </form>
-<?php if (!$periodic): ?><div class="notice error">These existing books still use perpetual accounting. Historical conversion must be reviewed before switching to periodic; this read-only report does not change the books.</div><?php endif; ?>
-<div style="overflow-x:auto"><table class="mbw-grid-table">
-<thead><tr><th>Code</th><th>Item</th><th>Unit</th><th>Net quantity sold</th><th>Net sales</th><th>Cost of items sold</th><th>Gross profit</th><th>Margin %</th></tr></thead><tbody>
+<div class="rc-table-scroll"><table class="rc-table">
+<thead><tr><th>Code</th><th>Item</th><th>Unit</th><th class="is-numeric">Net quantity sold</th><th class="is-numeric">Net sales</th><th class="is-numeric">Cost of items sold</th><th class="is-numeric">Gross profit</th><th class="is-numeric">Margin %</th></tr></thead><tbody>
 <?php foreach ($report['rows'] as $row): ?><tr>
-<td><?= e($row['code']) ?></td><td><a href="<?= e(url('admin/stock-ledger.php?item_id=' . $row['id'])) ?>"><?= e($row['name']) ?></a><?= $row['missing'] ? ' — stock cost incomplete' : '' ?></td><td><?= e($row['unit']) ?></td><td><?= number_format($row['quantity'], 3) ?></td>
-<td><?= $money($row['revenue']) ?></td><td><?= $row['missing'] ? 'Not available' : $money($row['cost']) ?></td><td><?= $money($row['profit']) ?></td><td><?= $money($row['margin']) ?></td></tr><?php endforeach; ?>
+<td><?= e($row['code']) ?></td><td><a href="<?= e(url('admin/stock-ledger.php?item=' . $row['id'])) ?>"><?= e($row['name']) ?></a><?= $row['missing'] ? ' — stock cost incomplete' : '' ?></td><td><?= e($row['unit']) ?></td><td class="is-numeric"><?= number_format($row['quantity'], 3) ?></td>
+<td class="is-numeric"><?= $money($row['revenue']) ?></td><td class="is-numeric"><?= $row['missing'] ? 'Not available' : $money($row['cost']) ?></td><td class="is-numeric"><?= $money($row['profit']) ?></td><td class="is-numeric"><?= $money($row['margin']) ?></td></tr><?php endforeach; ?>
 <?php if (!$report['rows']): ?><tr><td colspan="8">No posted item sales in this period.</td></tr><?php endif; ?>
-</tbody><tfoot><tr><th colspan="4">Total</th><th><?= $money($report['totals']['revenue']) ?></th><th><?= $report['totals']['missing'] ? 'Not available' : $money($report['totals']['cost']) ?></th><th><?= $money($report['totals']['profit']) ?></th><th><?= $money($report['totals']['margin']) ?></th></tr></tfoot></table></div>
+</tbody><tfoot><tr><th colspan="4">Total</th><th class="is-numeric"><?= $money($report['totals']['revenue']) ?></th><th class="is-numeric"><?= $report['totals']['missing'] ? 'Not available' : $money($report['totals']['cost']) ?></th><th class="is-numeric"><?= $money($report['totals']['profit']) ?></th><th class="is-numeric"><?= $money($report['totals']['margin']) ?></th></tr></tfoot></table></div>
 <?php if ($trading && $trading['available']): ?>
 <h3>Reconciliation to periodic trading account</h3>
 <p>Periodic cost of sales: <?= $money($trading['cogs']) ?>. Item-report cost: <?= $report['totals']['missing'] ? 'Not available' : $money($report['totals']['cost']) ?>.

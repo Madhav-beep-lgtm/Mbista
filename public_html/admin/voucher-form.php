@@ -183,9 +183,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 || !in_array($extension, ['csv', 'xlsx'], true)) {
                 throw new RuntimeException('Choose a CSV or XLSX item file no larger than 10 MB.');
             }
-            $stmt = db()->prepare("SELECT id, sku, name FROM inventory_items WHERE company_id = ? AND status = 'active'");
+            $stmt = db()->prepare("SELECT id, sku, name, unit, unit_id FROM inventory_items WHERE company_id = ? AND status = 'active'");
             $stmt->execute([$companyId]);
-            $lines = purchase_line_parse(voucher_import_read_rows($upload['tmp_name'], $extension), $stmt->fetchAll(PDO::FETCH_ASSOC), $costCentres);
+            $lines = purchase_line_parse(voucher_import_read_rows($upload['tmp_name'], $extension), $stmt->fetchAll(PDO::FETCH_ASSOC), $costCentres, inv_units_list($companyId));
             $_SESSION['voucher_retry']['input'] = array_replace($_POST, $lines);
             flash('success', 'Item rows loaded for review. Complete supplier, dates, warehouse, tax ledger and settlement, then save the voucher. Nothing has been posted.');
         } catch (Throwable $error) {
@@ -306,6 +306,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (($spec['layout'] ?? '') === 'trade'
         && (($composeInput['trade_mode'] ?? '') === 'goods' || (($composeInput['trade_mode'] ?? '') !== 'services' && in_array($voucherType, ['purchase', 'debit_note'], true)))) {
         $itemLookup = db()->prepare("SELECT * FROM inventory_items WHERE id = ? AND company_id = ? AND status = 'active'");
+        $lineItems = [];
         foreach ((array) ($composeInput['value_item'] ?? []) as $index => $itemId) {
             $itemLookup->execute([(int) $itemId, $companyId]);
             $selectedItem = $itemLookup->fetch(PDO::FETCH_ASSOC);
@@ -314,6 +315,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 continue;
             }
             $composeInput['value_description'][$index] = (string) $selectedItem['name'];
+            $lineItems[(int) $selectedItem['id']] = $selectedItem;
             if (in_array($voucherType, ['sales', 'credit_note'], true)) {
                 $salesLedger = inv_resolve_mapping($companyId, 'sales_revenue', (int) $selectedItem['id'], (string) ($selectedItem['category'] ?? ''));
                 $salesLedgerId = (int) ($salesLedger['id'] ?? 0);
@@ -333,6 +335,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     }
+    // 8 KG of an item kept in grams becomes 8,000 G here, from the company's
+    // own unit list — never from a figure the browser worked out.
+    $problems = array_merge($problems, voucher_apply_line_units($composeInput, $lineItems ?? [], isset($lineItems) ? inv_units_list($companyId) : []));
     $composed = voucher_compose($voucherType, $composeInput, $ledgerDirectory, $isDraft);
     $problems = array_merge($problems, $composed['errors']);
     $entries = $composed['entries'];
@@ -551,10 +556,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // posting engine shares; the per-line dimensions this form adds
                 // are matched back on by position, in the order they were sent.
                 $hasStockColumns = column_exists('voucher_entries', 'item_id');
+                $hasUnitColumns = $hasStockColumns && column_exists('voucher_entries', 'unit_qty');
                 $lineStmt = db()->prepare('SELECT id FROM voucher_entries WHERE voucher_id = :voucher_id ORDER BY id ASC');
                 $lineStmt->execute(['voucher_id' => $voucherId]);
                 $lineSql = 'UPDATE voucher_entries SET cost_centre = :cost_centre, tax_code = :tax_code, line_reference = :line_reference'
                     . ($hasStockColumns ? ', item_id = :item_id, quantity = :quantity' : '')
+                    . ($hasUnitColumns ? ', unit_name = :unit_name, unit_qty = :unit_qty' : '')
                     . ' WHERE id = :id';
                 $lineUpdate = db()->prepare($lineSql);
                 foreach ($lineStmt->fetchAll() as $lineIndex => $lineRow) {
@@ -571,6 +578,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($hasStockColumns) {
                         $lineParams['item_id'] = ((int) ($sourceEntry['item_id'] ?? 0)) ?: null;
                         $lineParams['quantity'] = (float) ($sourceEntry['quantity'] ?? 0);
+                    }
+                    if ($hasUnitColumns) {
+                        $lineParams['unit_name'] = $sourceEntry['unit_name'] ?? null;
+                        $lineParams['unit_qty'] = $sourceEntry['unit_qty'] ?? null;
                     }
                     $lineUpdate->execute($lineParams);
                 }
@@ -776,10 +787,20 @@ $warehouseOptions = [];
 $stockMovementType = voucher_stock_movement_type($spec['key']);
 $stockDirection = $stockMovementType !== null ? voucher_stock_direction($stockMovementType) : '';
 if ($stockMovementType !== null && voucher_stock_ready()) {
-    $itemStmt = db()->prepare("SELECT id, sku, name, unit, sales_rate, purchase_rate, item_type, category, ledger_id
+    $itemStmt = db()->prepare("SELECT id, sku, name, unit, unit_id, sales_rate, purchase_rate, item_type, category, ledger_id
         FROM inventory_items WHERE company_id = :company_id AND status = 'active' ORDER BY name ASC");
     $itemStmt->execute(['company_id' => $companyId]);
-    foreach ($itemStmt->fetchAll() as $item) {
+    $itemRows = $itemStmt->fetchAll();
+    $companyUnits = inv_units_list($companyId);
+    $itemBalances = in_array($spec['key'], ['purchase', 'debit_note'], true) ? inv_layer_balances($companyId, array_column($itemRows, 'id')) : [];
+    foreach ($itemRows as $item) {
+        $item['line_units'] = inv_line_units($item, $companyUnits);
+        // What one unit normally goes for, so a kilo price against a gram
+        // quantity can be questioned while it is still on screen.
+        $balance = $itemBalances[(int) $item['id']] ?? ['qty' => 0, 'value' => 0];
+        $item['usual_rate'] = in_array($spec['key'], ['purchase', 'debit_note'], true)
+            ? ((float) $item['purchase_rate'] > 0 ? (float) $item['purchase_rate'] : ($balance['qty'] > 0 ? round($balance['value'] / $balance['qty'], 6) : 0))
+            : (float) $item['sales_rate'];
         $item['stock_ledger_id'] = inv_item_stock_ledger_id($companyId, $item);
         $item['sales_ledger_id'] = (int) (inv_resolve_mapping($companyId, 'sales_revenue', (int) $item['id'], (string) ($item['category'] ?? ''))['id'] ?? 0);
         if (in_array($spec['key'], ['purchase', 'debit_note'], true) && inv_accounting_method($companyId) === 'periodic') {

@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../../inventory_pages.php';
 // Shared company-books navigation for admin, staff and client users.
-$inventoryNavActive = in_array($headerScript, ['item-profit.php', 'items.php', 'accounting-inventory.php', 'stock-summary-report.php', 'stock-ledger.php'], true);
+$inventoryNavActive = in_array($headerScript, ['item-profit.php', 'items.php', 'accounting-inventory.php', 'stock-summary-report.php', 'stock-ledger.php', 'stock-check.php', 'stock-transfer-view.php'], true);
 $inventoryNavView = (string)($_GET['view'] ?? 'inventory');
 $inventoryNavTask = (string)($_GET['task'] ?? ($inventoryNavView === 'manufacturing' ? 'manufacturing' : 'item'));
 $manufacturingNavActive = $headerScript === 'accounting-inventory.php' && $inventoryNavView === 'manufacturing';
@@ -20,13 +20,23 @@ $showFixedAssetManagement = company_module_enabled('fixed_assets');
         <span class="mbw-nav-caret"><?= icon('chevron') ?></span>
     </a>
     <div class="mbw-subnav">
-        <a class="<?= $headerScript === 'items.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/items.php')) ?>"><?= icon('box') ?>Items</a>
-        <a class="<?= in_array($headerScript, ['stock-summary-report.php', 'stock-ledger.php'], true) ? 'is-active' : '' ?>" href="<?= e(url('admin/stock-summary-report.php')) ?>"><?= icon('reports') ?>Inventory Summary</a>
-        <a class="<?= $headerScript === 'item-profit.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/item-profit.php')) ?>"><?= icon('reports') ?>Item Profitability</a>
-        <?php foreach (['warehouses'=>'Warehouses / Locations', 'opening'=>'Opening Stock', 'purchase'=>'Purchase History', 'sale'=>'Sales & Returns', 'adjust'=>'Stock Adjustments', 'transfer'=>'Stock Transfers'] as $task => $label): ?>
-        <a class="<?= $headerScript === 'accounting-inventory.php' && $inventoryNavView === 'inventory' && $inventoryNavTask === $task ? 'is-active' : '' ?>" href="<?= e(url('admin/' . inventory_pages()[$task]['file'])) ?>"><?= icon('box') ?><?= e($label) ?></a>
+        <?php
+        // Warehouses and opening stock are set up once, so they are tabs on Items.
+        $inventoryNavOnTask = static fn (string ...$tasks): bool => $headerScript === 'accounting-inventory.php' && $inventoryNavView === 'inventory' && in_array($inventoryNavTask, $tasks, true);
+        foreach ([
+            ['Items', 'items.php', 'box', $headerScript === 'items.php' || $inventoryNavOnTask('warehouses', 'opening')],
+            ['Purchases', inventory_pages()['purchase']['file'], 'cart', $inventoryNavOnTask('purchase')],
+            ['Sales', inventory_pages()['sale']['file'], 'receipt-voucher', $inventoryNavOnTask('sale')],
+            ['Stock Adjustments', inventory_pages()['adjust']['file'], 'edit', $inventoryNavOnTask('adjust')],
+            ['Stock Transfers', inventory_pages()['transfer']['file'], 'reconcile', $inventoryNavOnTask('transfer') || $headerScript === 'stock-transfer-view.php'],
+            ['Stock Summary', 'stock-summary-report.php', 'layers', $headerScript === 'stock-summary-report.php'],
+            ['Stock Ledger', 'stock-ledger.php', 'journal', $headerScript === 'stock-ledger.php'],
+            ['Valuation & NRV', inventory_pages()['valuation']['file'], 'coins', $headerScript === 'accounting-inventory.php' && $inventoryNavView === 'valuation'],
+            ['Item Profitability', 'item-profit.php', 'analytics', $headerScript === 'item-profit.php'],
+            ['Stock Check', 'stock-check.php', 'tasks', $headerScript === 'stock-check.php'],
+        ] as [$navLabel, $navFile, $navIcon, $navOn]): ?>
+        <a class="<?= $navOn ? 'is-active' : '' ?>" href="<?= e(url('admin/' . $navFile)) ?>"><?= icon($navIcon) ?><?= e($navLabel) ?></a>
         <?php endforeach; ?>
-        <a class="<?= $headerScript === 'accounting-inventory.php' && $inventoryNavView === 'valuation' ? 'is-active' : '' ?>" href="<?= e(url('admin/inventory-valuation.php')) ?>"><?= icon('reports') ?>Valuation &amp; NRV</a>
     </div>
 </div>
 <?php if ($inventoryNavProfile['show_manufacturing'] ?? false): ?>

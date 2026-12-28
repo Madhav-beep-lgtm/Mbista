@@ -22,6 +22,8 @@ require_once __DIR__ . '/../../app/jewellery_stock.php';
 // show the SAME table rather than each keeping a copy of the list.
 require_once __DIR__ . '/../../app/inventory_mapping.php';
 require_once __DIR__ . '/../../app/inventory_coding.php';
+require_once __DIR__ . '/../../app/inventory_units.php';
+require_once __DIR__ . '/../../app/inventory_item_list.php';
 require_once __DIR__ . '/../../app/inventory_stock_types.php';
 require_once __DIR__ . '/../../app/opening_stock_import.php';
 // An inventory item can also BE a recipe ingredient. Pure definitions — the
@@ -35,15 +37,14 @@ require_staff_admin_or_client_books();
 require_company_context();
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && !defined('INVENTORY_PAGE') && !defined('ITEMS_WORKSPACE') && !defined('PRODUCTION_VOUCHER') && !defined('STOCK_TRANSFER_VOUCHER')) {
     $legacyDestination = inventory_legacy_page($_GET);
-    if ($legacyDestination !== null) redirect($legacyDestination);
+    // The old combined screen is gone: whatever is not a known task is the item list.
+    redirect($legacyDestination ?? (isset($_GET['opening_template'])
+        ? 'admin/inventory-opening.php?opening_template=' . urlencode((string) $_GET['opening_template'])
+        : 'admin/items.php' . (array_filter(inv_item_list_filters($_GET)) !== [] ? '?' . http_build_query(array_filter(inv_item_list_filters($_GET))) : '')));
 }
 if (in_array((string) ($_GET['task'] ?? ''), ['purchase', 'sale'], true)) {
     require_permission('accounting', 'view');
 }
-if (!defined('ITEMS_WORKSPACE') && $_SERVER['REQUEST_METHOD'] === 'GET' && $_GET === []) {
-    redirect('admin/items.php');
-}
-
 $repairErrors = accounting_module_repair_database();
 $pageTitle = 'Inventory Management';
 $company = current_company();
@@ -88,6 +89,10 @@ function inv_back_url(string $extra = ''): string
             . ($extra === '' ? '' : (str_starts_with($extra, '#') ? $extra : '?' . ltrim($extra, '&?')));
     }
     if (defined('ITEMS_WORKSPACE')) {
+        // Somebody whose item was refused goes back to the form, not the list.
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_item' && !empty($_SESSION['flash']['error']) && empty($_SESSION['flash']['success'])) {
+            return (int) ($_POST['item_id'] ?? 0) > 0 ? 'admin/items.php?edit_id=' . (int) $_POST['item_id'] : 'admin/items.php?section=item';
+        }
         return 'admin/items.php';
     }
     $tasks = ['item', 'opening', 'warehouses', 'purchase', 'sale', 'adjust', 'transfer', 'manufacturing', 'bom'];
@@ -253,7 +258,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         http_response_code(400);
         exit('Unsupported production action.');
     }
-    if (defined('ITEMS_WORKSPACE') && !in_array($action, ['save_item', 'save_item_unit', 'save_stock_type'], true)) {
+    if (defined('ITEMS_WORKSPACE') && !in_array($action, ['save_item', 'save_item_unit', 'toggle_item_unit', 'save_item_category', 'toggle_item_category', 'save_stock_type', 'purge_sample_inventory'], true)) {
         http_response_code(400);
         exit('Unsupported Items action.');
     }
@@ -279,6 +284,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('error', (string) $error->getCode() === '23000' ? 'That unit already exists.' : $error->getMessage());
         }
         redirect('admin/items.php?section=units');
+    }
+    if (defined('ITEMS_WORKSPACE') && in_array($action, ['toggle_item_unit', 'toggle_item_category'], true)) {
+        require_permission('inventory', 'create');
+        // Off the list for new items only; items already using it keep it.
+        $isUnit = $action === 'toggle_item_unit';
+        db()->prepare('UPDATE ' . ($isUnit ? 'inventory_units' : 'inventory_categories') . ' SET active = 1 - active WHERE id = ? AND company_id = ?')
+            ->execute([(int) ($_POST[$isUnit ? 'unit_id' : 'category_id'] ?? 0), $companyId]);
+        redirect('admin/items.php?section=' . ($isUnit ? 'units' : 'categories'));
+    }
+    if (defined('ITEMS_WORKSPACE') && $action === 'save_item_category') {
+        require_permission('inventory', 'create');
+        $newCategory = trim((string) ($_POST['category_name'] ?? ''));
+        try {
+            if ($newCategory === '' || mb_strlen($newCategory) > 120) {
+                throw new RuntimeException('Enter a category name of 1–120 characters.');
+            }
+            db()->prepare('INSERT INTO inventory_categories (company_id, name) VALUES (?, ?)')->execute([$companyId, $newCategory]);
+            flash('success', 'Category added.');
+        } catch (Throwable $error) {
+            flash('error', (string) $error->getCode() === '23000' ? 'That category already exists.' : $error->getMessage());
+        }
+        redirect('admin/items.php?section=categories');
     }
 
     if ($action === 'save_inventory_method') {
@@ -374,6 +401,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $unitName = (string) (inv_units_list($companyId)[$unitId]['name'] ?? '');
         $categoryName = (string) (inv_categories_list($companyId)[$categoryId]['name'] ?? '');
+        // Renaming the unit of stock already on the shelf turns 8 kg into 8 g.
+        $unitChangeError = $existing ? inv_unit_change_error($existing, $unitName) : null;
+        if ($unitChangeError !== null) {
+            flash('error', $unitChangeError);
+            redirect(inv_back_url());
+        }
 
         foreach ([inv_item_code_error($sku), inv_item_name_error($name),
                   inv_hs_code_error((string) ($_POST['hs_code'] ?? ''))] as $codingError) {
@@ -774,7 +807,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('admin/voucher-form.php?type=' . $voucherType);
         }
         $qty = round(abs((float) ($_POST['quantity'] ?? 0)), 3);
-        $rate = round((float) ($_POST['rate'] ?? 0), 2);
+        $rate = round((float) ($_POST['rate'] ?? 0), 6);
         $date = inventory_valid_date((string) ($_POST['transaction_date'] ?? '')) ?? date('Y-m-d');
         $warehouseId = inventory_company_warehouse_id((int) ($_POST['warehouse_id'] ?? 0), $companyId);
         $toWarehouseId = inventory_company_warehouse_id((int) ($_POST['to_warehouse_id'] ?? 0), $companyId);
@@ -797,6 +830,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$item) {
             flash('error', 'Item not found for this company.');
             redirect(inv_back_url());
+        }
+        // Typed in kilos against an item kept in grams: worked out here, from
+        // the company's own unit list.
+        $moveUnit = inv_line_unit_pick($item, inv_units_list($companyId), (string) ($_POST['unit'] ?? ''));
+        if (!$moveUnit) {
+            flash('error', $item['name'] . ' is kept in ' . $item['unit'] . ' and cannot be entered in that unit.');
+            redirect(inv_back_url());
+        }
+        if ($moveUnit['factor'] !== 1.0) {
+            $qty = round($qty * $moveUnit['factor'], 3);
+            $rate = round($rate / $moveUnit['factor'], 6);
+            if ($qty <= 0) {
+                flash('error', 'That quantity is too small for the unit this item is kept in.');
+                redirect(inv_back_url());
+            }
         }
         $method = (string) ($item['valuation_method'] ?? 'weighted_average');
 
@@ -958,7 +1006,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         if ($rate <= 0) {
-            $rate = $type === 'sale' ? (float) $item['sales_rate'] : (float) $item['purchase_rate'];
+            // What the shelf is carried at, before what the item card says.
+            $carried = inv_layer_balance($companyId, $itemId);
+            $rate = $carried['qty'] > INV_EPSILON && $carried['value'] > 0
+                ? round($carried['value'] / $carried['qty'], 6)
+                : (float) $item['purchase_rate'];
         }
         $qtyIn = $direction === 'in' ? $qty : 0.0;
         $qtyOut = $direction === 'out' ? $qty : 0.0;
@@ -1225,6 +1277,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('error', 'This is one leg of a transfer. Deleting a single leg would leave stock stranded at the other location — record a transfer in the opposite direction instead.');
             redirect(inv_back_url());
         }
+        // Stock that came with a purchase or sale voucher belongs to it.
+        if ((int) ($movement['source_voucher_id'] ?? 0) > 0) {
+            flash('error', 'This stock movement belongs to a voucher. Edit or delete the voucher and the stock follows it.');
+            redirect(inv_back_url());
+        }
         // A movement that posted a GL voucher must not be silently deleted —
         // that would orphan a posted voucher. Reverse it instead (spec E).
         if ((int) ($movement['voucher_id'] ?? 0) > 0) {
@@ -1402,7 +1459,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // return to the item being edited so the panel re-renders in place.
         $backTo = $mapScope === 'item'
             ? 'admin/items.php?edit_id=' . $mapItemId . '#create-item'
-            : 'admin/accounting-inventory.php';
+            : 'admin/items.php';
 
         $purposes = array_keys(inventory_mapping_purposes());
         $saved = 0;
@@ -1987,8 +2044,48 @@ if (defined('INVENTORY_PAGE') && in_array(INVENTORY_PAGE, ['purchase', 'sale', '
     $pageTitle = $inventoryPage['title'];
     $pageHero = false;
     $bodyClass = 'admin-layout accounting-module-page';
+    $registerButtons = [
+        'purchase' => [['+ New purchase', 'admin/voucher-form.php?type=purchase'], ['Purchase return', 'admin/voucher-form.php?type=debit_note']],
+        'sale' => [['+ New sale', 'admin/voucher-form.php?type=sales'], ['Sales return', 'admin/voucher-form.php?type=credit_note']],
+        'transfer' => [['+ New transfer', 'admin/voucher-form.php?type=stock_transfer']],
+    ][$invTask];
+    $registerFilters = [];
+    if ($invTask !== 'transfer') {
+        require_once __DIR__ . '/../../app/inventory_registers.php';
+        $registerFilters = array_filter(inv_register_filters($_GET), static fn (string $value): bool => $value !== '');
+        if (in_array((string) ($_GET['export'] ?? ''), ['csv', 'xlsx', 'print'], true)) {
+            require_permission('inventory', 'export');
+            require_once __DIR__ . '/../../app/export_engine.php';
+            $isPurchaseRegister = $invTask === 'purchase';
+            $register = inv_voucher_register($companyId, $fiscalYearId, $isPurchaseRegister ? ['purchase', 'debit_note'] : ['sales', 'credit_note'], inv_register_filters($_GET), 1, 0);
+            $sheet = [['Date', 'Voucher', 'Type', $isPurchaseRegister ? 'Supplier' : 'Customer', 'Items', 'Bill no.', 'Goods value', 'Total with tax', 'Status']];
+            foreach ($register['rows'] as $row) {
+                $sign = $row['is_return'] ? -1 : 1;
+                $sheet[] = [(string) $row['voucher_date'], (string) ($row['voucher_no'] ?: 'Draft #' . $row['id']), $row['is_return'] ? 'Return' : ($isPurchaseRegister ? 'Purchase' : 'Sale'),
+                    (string) $row['party_name'], implode('; ', $row['items']), (string) $row['reference_no'], $sign * round($row['goods_value'], 2), $sign * (float) $row['total_amount'], ucfirst((string) $row['status'])];
+            }
+            $sheet[] = ['Total', 'posted, less returns', '', '', '', '', '', $register['totals']['net'], ''];
+            export_dispatch((string) $_GET['export'], ($isPurchaseRegister ? 'purchase' : 'sales') . '-register-' . date('Y-m-d'), $sheet, $isPurchaseRegister ? 'Purchase Register' : 'Sales Register', [
+                'Company' => (string) ($company['name'] ?? ''), 'Financial year' => (string) ($fiscalYear['label'] ?? ''),
+            ] + ($registerFilters === [] ? [] : ['Filter' => implode(', ', $registerFilters)]));
+        }
+    }
     include __DIR__ . '/../../app/views/partials/admin_header.php';
     echo '<section class="mbw-card inventory-history-card">';
+    ?>
+    <div class="mbw-card-head">
+        <h2><?= e($inventoryPage['title']) ?></h2>
+        <div class="mbw-card-tools">
+            <?php if ($invTask !== 'transfer' && user_can_do('inventory', 'export')): ?>
+                <a class="button secondary" href="<?= e(url(inv_back_url(http_build_query($registerFilters + ['export' => 'xlsx'])))) ?>">Excel</a>
+                <a class="button secondary" target="_blank" rel="noopener" href="<?= e(url(inv_back_url(http_build_query($registerFilters + ['export' => 'print'])))) ?>">Print</a>
+            <?php endif; ?>
+            <?php if (user_can_do($invTask === 'transfer' ? 'inventory' : 'accounting', 'create')): foreach (array_reverse($registerButtons) as [$buttonLabel, $buttonUrl]): ?>
+                <a class="button<?= str_starts_with($buttonLabel, '+') ? '' : ' secondary' ?>" href="<?= e(url($buttonUrl)) ?>"><?= e($buttonLabel) ?></a>
+            <?php endforeach; endif; ?>
+        </div>
+    </div>
+    <?php
     if ($invTask === 'transfer') require __DIR__ . '/../../app/views/partials/stock_transfer_history.php';
     else require __DIR__ . '/../../app/views/partials/inventory_voucher_history.php';
     echo '</section>';
@@ -2122,28 +2219,25 @@ $inventoryValuation = !defined('INVENTORY_PAGE') || INVENTORY_PAGE === 'valuatio
 $stockValueAtCost = $inventoryValuation['cost'];
 $stockLowerOfCostNrv = $inventoryValuation['lower'];
 $stockNrvWriteDown = $inventoryValuation['write_down'];
-$stockOnHandUnits = array_sum(array_map(static fn (array $item): float => (float) $item['on_hand'], $items));
 $stockValue = $stockValueAtCost; // legacy alias retained for any downstream use
 
 // Stock-by-warehouse aggregate (one query, company-wide — page-specific
 // reporting, not reusable valuation logic, so it stays inline here rather
 // than in the engine). Cost stays company+item level; this is quantity-only.
 $warehouseStockStmt = db()->prepare('
-    SELECT t.warehouse_id, w.name AS warehouse_name, SUM(t.qty_in - t.qty_out) AS on_hand
+    SELECT t.warehouse_id, t.item_id, SUM(t.qty_in - t.qty_out) AS on_hand
     FROM inventory_transactions t
-    LEFT JOIN warehouses w ON w.id = t.warehouse_id
     WHERE t.company_id = :company_id
-    GROUP BY t.warehouse_id, w.name
+    GROUP BY t.warehouse_id, t.item_id
 ');
 $warehouseStockStmt->execute(['company_id' => $companyId]);
-$warehouseOnHand = [];
-$unassignedOnHand = 0.0;
+$warehouseOnHand = []; // [warehouse or 0][item] => quantity
 $anyWarehouseTaggedTxn = false;
 foreach ($warehouseStockStmt->fetchAll() as $whRow) {
     if ($whRow['warehouse_id'] === null) {
-        $unassignedOnHand = (float) $whRow['on_hand'];
+        $warehouseOnHand[0][(int) $whRow['item_id']] = (float) $whRow['on_hand'];
     } else {
-        $warehouseOnHand[(int) $whRow['warehouse_id']] = (float) $whRow['on_hand'];
+        $warehouseOnHand[(int) $whRow['warehouse_id']][(int) $whRow['item_id']] = (float) $whRow['on_hand'];
         $anyWarehouseTaggedTxn = true;
     }
 }
@@ -2158,15 +2252,10 @@ foreach ($items as $stockItem) {
         continue;
     }
     $defaultWarehouseId = (int) ($stockItem['default_warehouse_id'] ?? 0);
-    if ($defaultWarehouseId > 0) {
-        $warehouseOnHand[$defaultWarehouseId] = ($warehouseOnHand[$defaultWarehouseId] ?? 0.0) + $openingQty;
-        $anyWarehouseTaggedTxn = true;
-    } else {
-        $unassignedOnHand += $openingQty;
-    }
+    $warehouseOnHand[$defaultWarehouseId][(int) $stockItem['id']] = ($warehouseOnHand[$defaultWarehouseId][(int) $stockItem['id']] ?? 0.0) + $openingQty;
+    $anyWarehouseTaggedTxn = $anyWarehouseTaggedTxn || $defaultWarehouseId > 0;
 }
 $showWarehouseStockCard = $allWarehouses !== [] || $anyWarehouseTaggedTxn;
-$lowStockCount = count(array_filter($items, static fn (array $item): bool => (float) $item['reorder_level'] > 0 && (float) $item['on_hand'] <= (float) $item['reorder_level']));
 $invView = (string) ($_GET['view'] ?? 'inventory');
 
 // 'mapping' is gone on purpose: ledgers are chosen per item on the item form
@@ -2192,7 +2281,6 @@ if (!in_array($invView, $allowedViews, true)) {
 // built, both its markup and the reads behind it.
 $invTaskSections = $invView === 'inventory'
     ? [
-        'item' => ['opening-import', 'create-item', 'item-ledgers', 'item-stock-summary'],
         'opening' => ['opening-import'],
         'warehouses' => ['warehouses'],
         'purchase' => ['movement-purchase-entries'],
@@ -2223,123 +2311,6 @@ $invShows = static function (string $sectionId) use ($invShownSections): bool {
 // made on rather than to whichever task happens to be first.
 $invTaskField = '<input type="hidden" name="task" value="' . e($invTask) . '">'
     . '<input type="hidden" name="view" value="' . e($invView) . '">';
-$lowOnly = (string) ($_GET['low'] ?? '') === '1';
-$isLowStock = static fn (array $item): bool => (float) $item['reorder_level'] > 0 && (float) $item['on_hand'] <= (float) $item['reorder_level'];
-
-// Finding one item among a hundred and sixty three meant reading every page.
-// Filtered in PHP rather than SQL because $items is already loaded and shared
-// with the movement forms and the BOM pickers on this page; querying again to
-// narrow a list already in memory would be a second trip for no gain.
-// SKU, name and category are picked from what the company actually has, not
-// typed. One box searching all three could not tell the reader WHICH field
-// matched, and offered no way to see what values exist -- and a category is a
-// short closed list somebody either knows or does not.
-$itemQuery = trim((string) ($_GET['q'] ?? ''));
-$itemSkuFilter = trim((string) ($_GET['sku'] ?? ''));
-$itemNameFilter = trim((string) ($_GET['item_name'] ?? ''));
-$itemCategoryFilter = trim((string) ($_GET['category'] ?? ''));
-$itemTypeFilter = (string) ($_GET['item_type'] ?? '');
-$itemStatusFilter = (string) ($_GET['item_status'] ?? '');
-$itemStockFilter = (string) ($_GET['stock'] ?? '');
-
-// The choices, from this company's own items, each listed once and in order.
-$itemSkuOptions = [];
-$itemNameOptions = [];
-$itemCategoryOptions = [];
-foreach ($items as $optionRow) {
-    $itemSkuOptions[(string) $optionRow['sku']] = true;
-    $itemNameOptions[(string) $optionRow['name']] = true;
-    if (trim((string) ($optionRow['category'] ?? '')) !== '') {
-        $itemCategoryOptions[trim((string) $optionRow['category'])] = true;
-    }
-}
-$itemSkuOptions = array_keys($itemSkuOptions);
-$itemNameOptions = array_keys($itemNameOptions);
-$itemCategoryOptions = array_keys($itemCategoryOptions);
-sort($itemSkuOptions, SORT_NATURAL | SORT_FLAG_CASE);
-sort($itemNameOptions, SORT_NATURAL | SORT_FLAG_CASE);
-sort($itemCategoryOptions, SORT_NATURAL | SORT_FLAG_CASE);
-
-$visibleItems = array_values(array_filter($items, static function (array $item) use (
-    $lowOnly, $isLowStock, $itemQuery, $itemSkuFilter, $itemNameFilter, $itemCategoryFilter,
-    $itemTypeFilter, $itemStatusFilter, $itemStockFilter
-): bool {
-    if ($lowOnly && !$isLowStock($item)) {
-        return false;
-    }
-    // Chosen from a list, so these match exactly. A dropdown that then matched
-    // loosely would return rows the reader did not pick.
-    if ($itemSkuFilter !== '' && (string) $item['sku'] !== $itemSkuFilter) {
-        return false;
-    }
-    if ($itemNameFilter !== '' && (string) $item['name'] !== $itemNameFilter) {
-        return false;
-    }
-    if ($itemCategoryFilter !== '' && trim((string) ($item['category'] ?? '')) !== $itemCategoryFilter) {
-        return false;
-    }
-    // The free-text box stays as well, for the half-remembered word that is not
-    // worth scrolling a list of a hundred to find.
-    if ($itemQuery !== '') {
-        $haystack = mb_strtolower((string) $item['sku'] . ' ' . (string) $item['name']
-            . ' ' . (string) ($item['category'] ?? ''));
-        if (!str_contains($haystack, mb_strtolower($itemQuery))) {
-            return false;
-        }
-    }
-    if ($itemTypeFilter !== '' && (string) $item['item_type'] !== $itemTypeFilter) {
-        return false;
-    }
-    if ($itemStatusFilter !== '' && (string) $item['status'] !== $itemStatusFilter) {
-        return false;
-    }
-    if ($itemStockFilter === 'in' && (float) $item['on_hand'] <= 0) {
-        return false;
-    }
-    if ($itemStockFilter === 'out' && (float) $item['on_hand'] > 0) {
-        return false;
-    }
-
-    return true;
-}));
-$itemFilterOn = $lowOnly || $itemQuery !== '' || $itemSkuFilter !== '' || $itemNameFilter !== ''
-    || $itemCategoryFilter !== '' || $itemTypeFilter !== '' || $itemStatusFilter !== ''
-    || $itemStockFilter !== '';
-// A page at a time, for two reasons rather than one. The obvious one is the
-// markup: a few thousand items is megabytes of table. The costly one is that
-// each row asks inv_item_valuation() what it is worth, and that reads the cost
-// layers and the latest NRV assessment for the item — several queries apiece,
-// thousands of times, to draw a screen showing fifty.
-$invPerPage = (int) ($_GET['per_page'] ?? 50);
-if (!in_array($invPerPage, [25, 50, 100, 200], true)) {
-    $invPerPage = 50;
-}
-$invTotalItems = count($visibleItems);
-$invPageCount = max(1, (int) ceil($invTotalItems / $invPerPage));
-$invPage = max(1, min($invPageCount, (int) ($_GET['page'] ?? 1)));
-$pagedItems = array_slice($visibleItems, ($invPage - 1) * $invPerPage, $invPerPage);
-// Whatever else is in the URL travels with the pager, so paging a low-stock
-// list does not quietly show everything again.
-$invPageUrl = static function (array $overrides) use ($lowOnly, $invPerPage, $itemQuery,
-    $itemSkuFilter, $itemNameFilter, $itemCategoryFilter,
-    $itemTypeFilter, $itemStatusFilter, $itemStockFilter): string {
-    // Every filter travels with the pager. Page two of a search that quietly
-    // showed everything again would be worse than no pager at all.
-    $query = array_filter([
-        'low' => $lowOnly ? '1' : '',
-        'per_page' => (string) $invPerPage,
-        'q' => $itemQuery,
-        'sku' => $itemSkuFilter,
-        'item_name' => $itemNameFilter,
-        'category' => $itemCategoryFilter,
-        'item_type' => $itemTypeFilter,
-        'item_status' => $itemStatusFilter,
-        'stock' => $itemStockFilter,
-    ], static fn ($v): bool => (string) $v !== '');
-
-    return url('admin/accounting-inventory.php?' . http_build_query(array_merge($query, $overrides)))
-        . '#item-stock-summary';
-};
 $moveItemId = (int) ($_GET['move_item'] ?? 0);
 $pageTitle = $invView === 'manufacturing' ? 'Manufacturing' : 'Inventory';
 $pageSubtitle = $inventoryProfile['show_manufacturing']
@@ -2365,130 +2336,11 @@ if (($_GET['opening_template'] ?? '') !== '') {
     export_xlsx('opening-stock-template.xlsx', $tplRows, 'Opening Stock');
 }
 
-// The stock summary, as a file. WHAT IS ON SCREEN GOES IN THE FILE: the same
-// filters, the same order, priced the same way. An export that quietly ignored
-// the search box would be a different report wearing the same name, and the
-// person who filtered to twelve items and got a hundred and sixty three would
-// have no way of telling which one was wrong.
-if (($_GET['export'] ?? '') !== '' && $invShows('item-stock-summary')) {
-    require_permission('inventory', 'export');
-    require_once __DIR__ . '/../../app/export_engine.php';
-    $exportFormat = in_array((string) $_GET['export'], ['csv', 'xlsx', 'print'], true)
-        ? (string) $_GET['export'] : 'csv';
-    // Priced in sweeps over the whole filtered set, the same way the table
-    // prices its page — not four statements an item.
-    $exportPriced = inv_item_valuations($companyId, $visibleItems);
-    $exportRows = [['SKU', 'Name', 'Type', 'Category', 'Method', 'Unit', 'On hand', 'Unit cost',
-        'Value at cost', 'Reorder level', 'Status']];
-    foreach ($visibleItems as $exportItem) {
-        $valuation = $exportPriced[(int) $exportItem['id']] ?? ['unit_cost' => 0.0, 'cost_value' => 0.0];
-        $exportRows[] = [
-            (string) $exportItem['sku'],
-            (string) $exportItem['name'],
-            str_replace('_', ' ', (string) $exportItem['item_type']),
-            (string) ($exportItem['category'] ?? ''),
-            str_replace('_', ' ', (string) ($exportItem['valuation_method'] ?? 'weighted_average')),
-            (string) $exportItem['unit'],
-            (float) $exportItem['on_hand'],
-            (float) $valuation['unit_cost'],
-            (float) $valuation['cost_value'],
-            (float) $exportItem['reorder_level'],
-            ucfirst((string) $exportItem['status']),
-        ];
-    }
-    // Footed before it goes out: a stock list without its total value is a list
-    // somebody adds up by hand and then disagrees with the person beside them.
-    $exportRows = export_totals_row($exportRows);
-    $exportFilters = array_filter([
-        'Search' => $itemQuery,
-        'SKU' => $itemSkuFilter,
-        'Name' => $itemNameFilter,
-        'Category' => $itemCategoryFilter,
-        'Type' => $itemTypeFilter !== '' ? str_replace('_', ' ', $itemTypeFilter) : '',
-        'Status' => $itemStatusFilter !== '' ? ucfirst($itemStatusFilter) : '',
-        'Stock' => $itemStockFilter === 'in' ? 'In stock only' : ($itemStockFilter === 'out' ? 'Nil stock only' : ''),
-        'Low stock' => $lowOnly ? 'At or below reorder level' : '',
-    ], static fn (string $v): bool => $v !== '');
-    export_dispatch($exportFormat, 'item-stock-summary-' . date('Y-m-d'), $exportRows,
-        'Item Stock Summary', [
-            'Company' => (string) ($company['name'] ?? ''),
-            'Items' => (string) count($visibleItems),
-        ] + ($exportFilters === [] ? ['Filter' => 'All items'] : $exportFilters));
-}
-
 if (defined('INVENTORY_PAGE')) $pageTitle = $inventoryPage['title'];
+// These two are tabs of Items, which carries no page heading either.
+if (in_array($invTask, ['warehouses', 'opening'], true) && $invView === 'inventory') $pageHero = false;
 include __DIR__ . '/../../app/views/partials/admin_header.php';
 ?>
-
-<?php if (!defined('INVENTORY_PAGE')): ?>
-<section class="mbw-kpi-grid" aria-label="Inventory overview">
-    <a class="mbw-kpi" href="<?= e(url('admin/accounting-inventory.php#item-stock-summary')) ?>" title="Jump to the item stock summary">
-        <div>
-            <span class="mbw-kpi-label">Stock on Hand</span>
-            <div class="mbw-kpi-value"><?= e(number_format($stockOnHandUnits, 0)) ?></div>
-            <span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= e((string) count($items)) ?> items</span></span>
-        </div>
-        <span class="mbw-chip tone-blue"><?= icon('cart') ?></span>
-    </a>
-    <a class="mbw-kpi" href="<?= e(url('admin/reports-center.php?report=stock-valuation')) ?>" title="Inventory value at cost from the perpetual cost layers">
-        <div>
-            <span class="mbw-kpi-label">Inventory Value at Cost</span>
-            <div class="mbw-kpi-value"><?= e(site_currency_symbol()) ?><?= e(number_format($stockValueAtCost, 2)) ?></div>
-            <span class="mbw-kpi-delta"><span class="mbw-kpi-vs">FIFO / weighted avg / specific</span></span>
-        </div>
-        <span class="mbw-chip tone-green"><?= icon('wallet') ?></span>
-    </a>
-    <a class="mbw-kpi" href="<?= e(url('admin/inventory-valuation.php')) ?>" title="Lower of cost and net realisable value (IAS 2)">
-        <div>
-            <span class="mbw-kpi-label">Lower of Cost &amp; NRV</span>
-            <div class="mbw-kpi-value"><?= e(site_currency_symbol()) ?><?= e(number_format($stockLowerOfCostNrv, 2)) ?></div>
-            <span class="mbw-kpi-delta"><span class="mbw-kpi-vs">IAS 2 measurement</span></span>
-        </div>
-        <span class="mbw-chip tone-teal"><?= icon('reports') ?></span>
-    </a>
-    <a class="mbw-kpi" href="<?= e(url('admin/inventory-valuation.php')) ?>" title="Cumulative NRV write-down (cost above NRV)">
-        <div>
-            <span class="mbw-kpi-label">NRV Write-down</span>
-            <div class="mbw-kpi-value" style="<?= $stockNrvWriteDown > 0 ? 'color:var(--mbw-amber)' : '' ?>"><?= e(site_currency_symbol()) ?><?= e(number_format($stockNrvWriteDown, 2)) ?></div>
-            <span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= $stockNrvWriteDown > 0 ? 'Cost exceeds NRV' : 'None' ?></span></span>
-        </div>
-        <span class="mbw-chip tone-amber"><?= icon('download') ?></span>
-    </a>
-    <a class="mbw-kpi" href="<?= e(url('admin/accounting-inventory.php?low=1#item-stock-summary')) ?>" title="Show only items at or below their reorder level">
-        <div>
-            <span class="mbw-kpi-label">Low Stock</span>
-            <div class="mbw-kpi-value"><?= e((string) $lowStockCount) ?></div>
-            <span class="mbw-kpi-delta"><span class="mbw-kpi-vs">At or below reorder level</span></span>
-        </div>
-        <span class="mbw-chip tone-amber"><?= icon('tag') ?></span>
-    </a>
-    <?php if ($inventoryProfile['show_manufacturing']): ?>
-        <a class="mbw-kpi" href="<?= e(url('admin/manufacturing-orders.php')) ?>" title="Open the manufacturing workspace">
-            <div>
-                <span class="mbw-kpi-label">Open Production Orders</span>
-                <div class="mbw-kpi-value"><?= e((string) $openOrderCount) ?></div>
-                <span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= $openOrderCount > 0 ? 'In progress (WIP)' : 'None open' ?></span></span>
-            </div>
-            <span class="mbw-chip tone-purple"><?= icon('layers') ?></span>
-        </a>
-    <?php endif; ?>
-</section>
-
-<?php
-endif;
-$sampleCountStmt = db()->prepare("SELECT COUNT(*) FROM inventory_items WHERE company_id = :cid AND sku LIKE 'SMP-%'");
-$sampleCountStmt->execute(['cid' => $companyId]);
-$sampleCount = (int) $sampleCountStmt->fetchColumn();
-if (!defined('INVENTORY_PAGE') && $sampleCount > 0 && (string) (current_user()['role'] ?? '') === 'admin' && user_can_do('accounting', 'post')): ?>
-<div class="notice" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px">
-    <span><strong><?= $sampleCount ?> sample item(s)</strong> (SMP-…) from the demo seed are mixed into your inventory and its reports.</span>
-    <form method="post" style="margin:0" data-confirm="Remove ALL sample inventory data (SMP-… items, their movements, cost layers, stock vouchers, and sample manufacturing orders)? Real data is not touched. This cannot be undone.">
-        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><?= $invTaskField ?? '' ?>
-        <input type="hidden" name="action" value="purge_sample_inventory">
-        <button type="submit" class="button secondary" style="color:var(--mbw-red, #a33)">Remove sample data</button>
-    </form>
-</div>
-<?php endif; ?>
 
 <?php if ($invView === 'valuation'): ?>
     <?php
@@ -2535,44 +2387,13 @@ if (!defined('INVENTORY_PAGE') && $sampleCount > 0 && (string) (current_user()['
         }
     }
     ?>
-    <section class="mbw-card" id="inventory-method" data-collapsible aria-label="Inventory accounting system">
-        <div class="mbw-card-head">
-            <h2>Inventory accounting system</h2>
-            <div class="mbw-card-tools"><span class="mbw-pill <?= $invMethod === 'periodic' ? 'tone-amber' : 'tone-green' ?>"><?= $invMethod === 'periodic' ? 'Periodic' : 'Perpetual' ?></span></div>
-        </div>
-        <form method="post" class="workspace-form-grid" style="grid-template-columns:1fr;gap:14px">
-            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-            <input type="hidden" name="action" value="save_inventory_method">
-            <label style="display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--mbw-border);border-radius:10px;cursor:pointer">
-                <input type="radio" name="inventory_accounting" value="perpetual" <?= $invMethod === 'perpetual' ? 'checked' : '' ?> style="margin-top:4px">
-                <span>
-                    <strong>Perpetual</strong><br>
-                    <small style="color:var(--mbw-muted)">Purchases debit Inventory. Each sale posts its own cost of sales.</small>
-                </span>
-            </label>
-            <label style="display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--mbw-border);border-radius:10px;cursor:pointer">
-                <input type="radio" name="inventory_accounting" value="periodic" <?= $invMethod === 'periodic' ? 'checked' : '' ?> style="margin-top:4px">
-                <span>
-                    <strong>Periodic</strong><br>
-                    <small style="color:var(--mbw-muted)">Purchases debit Purchases. Cost of sales is derived at period end.</small>
-                </span>
-            </label>
-            <?php if ($methodMapped !== []): ?>
-                <div class="notice">Unmapped for periodic: <?= e(implode(', ', $methodMapped)) ?>.</div>
-            <?php endif; ?>
-            <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
-                <small style="color:var(--mbw-muted)">Applies to future postings only.</small>
-                <button type="submit" class="button" data-confirm="Change the inventory accounting system for this company?">Save</button>
-            </div>
-        </form>
-    </section>
-    <section class="mbw-card" id="valuation-nrv" data-collapsible aria-label="Valuation and NRV">
+    <section class="mbw-card" id="valuation-nrv" aria-label="Valuation and NRV">
         <div class="mbw-card-head">
             <h2>Valuation &amp; NRV (IAS 2)</h2>
             <div class="mbw-card-tools"><span style="color:var(--mbw-muted);font-size:12.5px">Cost from perpetual layers. NRV uses the item assessment, or its sales rate.</span></div>
         </div>
         <div class="rc-table-scroll">
-            <table class="rc-table">
+            <table class="rc-table" data-columns="all">
                 <thead><tr>
                     <th>SKU</th><th>Item</th><th>Method</th><th class="align-right">On hand</th>
                     <th class="align-right">Unit cost</th><th class="align-right">Cost value</th>
@@ -2629,7 +2450,7 @@ if (!defined('INVENTORY_PAGE') && $sampleCount > 0 && (string) (current_user()['
         <?php endif; ?>
     </section>
 
-    <section class="mbw-card" data-collapsible aria-label="Post NRV assessment">
+    <section class="mbw-card" aria-label="Post NRV assessment">
         <div class="mbw-card-head">
             <h2>Post NRV Assessment</h2>
             <div class="mbw-card-tools"><span style="color:var(--mbw-muted);font-size:12.5px">Lower of cost and net realisable value (IAS 2). Posts a write-down or capped reversal.</span></div>
@@ -2661,6 +2482,38 @@ if (!defined('INVENTORY_PAGE') && $sampleCount > 0 && (string) (current_user()['
         })();
         </script>
     </section>
+
+    <section class="mbw-card" id="inventory-method" aria-label="Inventory accounting system">
+        <div class="mbw-card-head">
+            <h2>Inventory accounting system</h2>
+            <div class="mbw-card-tools"><span class="mbw-pill <?= $invMethod === 'periodic' ? 'tone-amber' : 'tone-green' ?>"><?= $invMethod === 'periodic' ? 'Periodic' : 'Perpetual' ?></span></div>
+        </div>
+        <form method="post" class="workspace-form-grid" style="grid-template-columns:1fr;gap:14px">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="action" value="save_inventory_method">
+            <label style="display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--mbw-border);border-radius:10px;cursor:pointer">
+                <input type="radio" name="inventory_accounting" value="perpetual" <?= $invMethod === 'perpetual' ? 'checked' : '' ?> style="margin-top:4px">
+                <span>
+                    <strong>Perpetual</strong><br>
+                    <small style="color:var(--mbw-muted)">Purchases debit Inventory. Each sale posts its own cost of sales.</small>
+                </span>
+            </label>
+            <label style="display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--mbw-border);border-radius:10px;cursor:pointer">
+                <input type="radio" name="inventory_accounting" value="periodic" <?= $invMethod === 'periodic' ? 'checked' : '' ?> style="margin-top:4px">
+                <span>
+                    <strong>Periodic</strong><br>
+                    <small style="color:var(--mbw-muted)">Purchases debit Purchases. Cost of sales is derived at period end.</small>
+                </span>
+            </label>
+            <?php if ($methodMapped !== []): ?>
+                <div class="notice">Unmapped for periodic: <?= e(implode(', ', $methodMapped)) ?>.</div>
+            <?php endif; ?>
+            <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
+                <small style="color:var(--mbw-muted)">Applies to future postings only.</small>
+                <button type="submit" class="button" data-confirm="Change the inventory accounting system for this company?">Save</button>
+            </div>
+        </form>
+    </section>
 <?php endif; ?>
 
 <?php if ($invView === 'inventory'): ?>
@@ -2669,13 +2522,9 @@ if (!defined('INVENTORY_PAGE') && $sampleCount > 0 && (string) (current_user()['
 <?php endif; ?>
 
 <?php if (in_array($invView, ['inventory', 'manufacturing'], true) && !($invView === 'manufacturing' && $invTask === 'manufacturing')): ?>
-<section class="mbw-card" <?= $invShows('warehouses') ? '' : 'data-collapsible' ?> aria-label="Inventory workbench">
-    <?php if (!$invShows('warehouses')): ?>
-    <div class="mbw-card-head inventory-workbench-head">
-    <div>
-        <h2><?= e(defined('INVENTORY_PAGE') ? $inventoryPage['title'] : ($invView === 'manufacturing' ? 'Manufacturing Workspace' : 'Inventory Workspace')) ?></h2>
-    </div>
-</div>
+<section class="mbw-card" aria-label="<?= e(defined('INVENTORY_PAGE') ? $inventoryPage['title'] : 'Inventory') ?>">
+    <?php if ($invView === 'inventory' && in_array($invTask, ['warehouses', 'opening'], true)): ?>
+        <?php $setupTab = $invTask; include __DIR__ . '/../../app/views/partials/inventory_setup_tabs.php'; ?>
     <?php endif; ?>
 
 <?php // The input-item list, shared by Production Order and Bill of
@@ -2699,10 +2548,10 @@ if (!defined('INVENTORY_PAGE') && $sampleCount > 0 && (string) (current_user()['
 <div class="workspace-feature-stack">
     <?php if ($invView === 'inventory'): ?>
     <?php if ($invShows('opening-import')): ?>
-    <details class="feature-disclosure" id="opening-import">
-        <summary><span><strong><?= icon('documents') ?>Opening stock from a spreadsheet</strong></span><span class="feature-disclosure-action"><?= icon('login') ?>Open</span></summary>
+    <div id="opening-import">
+        <h2>Opening stock from a spreadsheet</h2>
         <p class="frm-optional" style="margin:0 0 12px">
-            <strong>Uploading posts nothing.</strong> Check the preview, fix or remove rows, then Commit.
+            For one item, type the opening quantity on the item itself. <strong>Uploading posts nothing.</strong> Check the preview, fix or remove rows, then Commit.
             <a href="<?= e(url('admin/inventory-opening.php?opening_template=xlsx')) ?>">Download template</a>
         </p>
         <form method="post" enctype="multipart/form-data" class="workspace-form-grid">
@@ -2799,83 +2648,7 @@ if (!defined('INVENTORY_PAGE') && $sampleCount > 0 && (string) (current_user()['
             </tbody>
         </table></div>
         <?php endif; ?>
-    </details>
-    <?php endif; ?>
-
-    <?php if ($invShows('create-item')): ?>
-    <dialog class="mbw-item-dialog" id="create-item" aria-label="Item">
-        <div class="mbw-item-dialog-head">
-            <h2><?= icon('services') ?><?= $editItem ? 'Edit item' : 'Create item' ?></h2>
-            <button type="button" class="button secondary" data-close-item-dialog>Close</button>
-        </div>
-        <?php include __DIR__ . '/../../app/views/partials/item_creation_form.php'; ?>
-    </dialog>
-    <script>
-    document.addEventListener("DOMContentLoaded", function () {
-        var dialog = document.getElementById("create-item");
-        if (!dialog || typeof dialog.showModal !== "function") { return; }
-        function openItemDialog() { if (!dialog.open) { dialog.showModal(); } }
-        document.querySelectorAll("[data-open-item-dialog]").forEach(function (button) {
-            button.addEventListener("click", openItemDialog);
-        });
-        dialog.querySelectorAll("[data-close-item-dialog]").forEach(function (button) {
-            button.addEventListener("click", function () { dialog.close(); });
-        });
-        // Editing arrives as ?edit_id=... from the table, so the form has to
-        // be open already or Edit would appear to do nothing at all.
-        <?php if ($editItem): ?>openItemDialog();<?php endif; ?>
-        // Closing drops edit_id, so a refresh does not reopen a form the
-        // reader has finished with.
-        dialog.addEventListener("close", function () {
-            if (window.history && window.history.replaceState && window.location.search.indexOf("edit_id=") !== -1) {
-                window.history.replaceState({}, "", <?= json_encode(url('admin/accounting-inventory.php'), JSON_UNESCAPED_SLASHES) ?>);
-            }
-        });
-    });
-    </script>
-    <?php endif; ?>
-
-    <?php if ($editItem): ?>
-    <?php
-    // "This item posts to" — every posting purpose this item's movements use
-    // (purchases, sales, adjustments, NRV, manufacturing), filtered by item
-    // type. Same arrangement as the fixed-asset panel: rows set here apply to
-    // THIS item only; blank rows inherit the category/global default, which
-    // is shown so the effective ledger is never a mystery.
-    $panelPurposeMeta = inventory_mapping_purposes();
-    ?>
-    <?php if ($invShows('item-ledgers')): ?>
-    <details class="feature-disclosure" id="item-ledgers" open>
-        <summary><span><strong><?= icon('accounting') ?>This item posts to (ledgers)</strong><small><?= e($editItem['sku']) ?> — <?= e($editItem['name']) ?>: acquisition, sales, adjustment, NRV and production ledgers. Applies to this item only.</small></span><span class="feature-disclosure-action"><?= icon('login') ?>Open</span></summary>
-        <form method="post">
-            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><?= $invTaskField ?? '' ?>
-            <input type="hidden" name="action" value="save_inventory_mappings">
-            <input type="hidden" name="map_scope" value="item">
-            <input type="hidden" name="map_item_id" value="<?= (int) $editItem['id'] ?>">
-            <div class="rc-table-scroll"><table class="rc-table">
-                <thead><tr><th>Used for</th><th>Expected type</th><th>Ledger (this item only)</th><th>Currently posting to</th></tr></thead>
-                <tbody>
-                    <?php foreach (inventory_purposes_for_item($editItem) as $panelPurpose): ?>
-                        <?php
-                        $panelOwnId = $itemMapCurrent[$panelPurpose] ?? 0;
-                        $panelEffective = inv_resolve_mapping($companyId, $panelPurpose, (int) $editItem['id'], trim((string) ($editItem['category'] ?? '')) ?: null);
-                        ?>
-                        <tr>
-                            <td><strong><?= e($panelPurposeMeta[$panelPurpose]['label'] ?? $panelPurpose) ?></strong></td>
-                            <td><span class="mbw-pill tone-gray"><?= e(ucfirst($panelPurposeMeta[$panelPurpose]['expect'] ?? '')) ?></span></td>
-                            <td><select name="map[<?= e($panelPurpose) ?>]" style="min-width:230px" data-fill-from="inv-ledger-options">
-                                <option value="0">— use inherited default —</option>
-                                <?= $invLedgerChosen((int) $panelOwnId) ?>
-                            </select></td>
-                            <td><?php if ($panelEffective): ?><span class="mbw-pill <?= $panelOwnId > 0 ? 'tone-green' : 'tone-gray' ?>"><?= e($panelEffective['name']) ?><?= $panelOwnId > 0 ? '' : ' (inherited)' ?></span><?php else: ?><span class="mbw-pill tone-red">Not set — postings needing it will be blocked</span><?php endif; ?></td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table></div>
-            <div style="margin-top:12px"><button type="submit"><?= icon('accounting') ?>Save this item's ledgers</button></div>
-        </form>
-    </details>
-    <?php endif; ?>
+    </div>
     <?php endif; ?>
 
     <?php if ($invShows('warehouses')): ?>
@@ -2917,12 +2690,15 @@ if (!defined('INVENTORY_PAGE') && $sampleCount > 0 && (string) (current_user()['
 <?php
 // The item list the sale / issue / transfer forms further down share. It lived
 // inside the purchase form until that became a grid with a list of its own.
-$invMoveItemOptions = static function () use ($items): string {
+$invMoveItemOptions = static function () use ($items, $companyId): string {
     $html = '<option value="">Select item</option>';
+    $companyUnits = inv_units_list($companyId);
+    $balances = inv_layer_balances($companyId, array_column($items, 'id'));
     foreach ($items as $item) {
         $html .= '<option value="' . (int) $item['id'] . '"'
-            . ' data-purchase-rate="' . e(number_format((float) $item['purchase_rate'], 2, '.', '')) . '"'
-            . ' data-sales-rate="' . e(number_format((float) $item['sales_rate'], 2, '.', '')) . '">'
+            . ' data-unit="' . e($item['unit']) . '" data-on-hand="' . e(inv_qty_text((float) $item['on_hand'])) . '"'
+            . ' data-cost="' . (($balances[(int) $item['id']]['qty'] ?? 0) > 0 ? round($balances[(int) $item['id']]['value'] / $balances[(int) $item['id']]['qty'], 6) : (float) $item['purchase_rate']) . '"'
+            . ' data-units="' . e((string) json_encode(inv_line_units($item, $companyUnits), JSON_UNESCAPED_UNICODE)) . '">'
             . e($item['sku'] . ' - ' . $item['name']) . '</option>';
     }
 
@@ -2936,48 +2712,62 @@ $invMoveItemOptions = static function () use ($items): string {
     endif; ?>
 
     <?php if ($invShows('movement-adjust')): ?>
-    <details class="feature-disclosure" id="movement-adjust">
-        <summary><span><strong><?= icon('tasks') ?>Adjustments &amp; Write-offs</strong></span><span class="feature-disclosure-action"><?= icon('login') ?>Open / New</span></summary>
+    <div id="movement-adjust">
         <form method="post" class="workspace-form-grid" id="adjustForm">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><?= $invTaskField ?? '' ?>
             <input type="hidden" name="action" value="record_movement">
             <?php $moveOpts = shared_options('inv-move-items', $invMoveItemOptions, (string) ($moveItemId ?: '')); ?>
             <label>Item<select name="item_id" id="adjItem" required<?= $moveOpts['fill'] ? ' data-fill-from="inv-move-items"' : '' ?>><?= $moveOpts['html'] ?></select></label>
-            <label>Movement<select name="transaction_type" id="adjType">
-                <option value="adjustment">Adjustment</option>
+            <label>Reason<select name="transaction_type" id="adjType">
+                <option value="adjustment">Count correction</option>
                 <option value="write_off">Write-off</option>
                 <option value="damage">Damage</option>
                 <option value="expiry">Expiry</option>
             </select></label>
-            <label id="adjDirectionWrap" hidden>Direction<select name="direction"><option value="in">Stock in (+)</option><option value="out">Stock out (&#8722;)</option></select></label>
-            <label>Warehouse<select name="warehouse_id"><option value="0">— unassigned —</option><?php foreach ($warehouses as $warehouse): ?><option value="<?= e((int) $warehouse['id']) ?>"><?= e($warehouse['name']) ?></option><?php endforeach; ?></select></label>
+            <label id="adjDirectionWrap" hidden>Direction<select name="direction" id="adjDirection"><option value="in">Stock in (+)</option><option value="out">Stock out (&#8722;)</option></select></label>
             <label>Date<input type="date" name="transaction_date" value="<?= e(date('Y-m-d')) ?>" required></label>
+            <label>Quantity<input type="number" step="0.001" min="0.001" name="quantity" id="adjQty" required></label>
+            <label>Unit<select name="unit" id="adjUnit"><option value="">—</option></select></label>
+            <label id="adjRateWrap"><span>Cost per <span id="adjRateUnit">unit</span></span><input type="number" step="any" min="0" name="rate" id="adjRate" placeholder="Current average cost"></label>
+            <label>Warehouse<select name="warehouse_id"><option value="0">— unassigned —</option><?php foreach ($warehouses as $warehouse): ?><option value="<?= e((int) $warehouse['id']) ?>"><?= e($warehouse['name']) ?></option><?php endforeach; ?></select></label>
             <label>Reference<input type="text" name="ref_no" maxlength="120"></label>
-            <label>Quantity<input type="number" step="0.001" min="0.001" name="quantity" required></label>
-            <label>Rate<input type="number" step="0.01" min="0" name="rate" id="adjRate" placeholder="Auto: purchase rate"></label>
-            <label class="workspace-span-2">Notes<textarea name="notes"></textarea></label>
-            <button type="submit"><?= icon('tasks') ?>Record</button>
+            <label class="workspace-span-2">Notes<input type="text" name="notes" maxlength="500"></label>
+            <div class="workspace-span-2 actions"><button type="submit" class="button">Record adjustment</button> <span class="muted" id="adjNote"></span></div>
         </form>
         <script>
-        (function () {
-            var item = document.getElementById('adjItem');
-            var type = document.getElementById('adjType');
-            var rate = document.getElementById('adjRate');
-            var directionWrap = document.getElementById('adjDirectionWrap');
-            function sync() {
-                directionWrap.hidden = type.value !== 'adjustment';
-                var opt = item.options[item.selectedIndex];
-                if (!opt || !opt.value) { return; }
-                if (!rate.value || parseFloat(rate.value) === 0) {
-                    rate.value = opt.getAttribute('data-purchase-rate');
-                }
+        document.addEventListener('DOMContentLoaded', function () {
+            var item = document.getElementById('adjItem'), type = document.getElementById('adjType'), direction = document.getElementById('adjDirection');
+            var unit = document.getElementById('adjUnit'), qty = document.getElementById('adjQty'), rate = document.getElementById('adjRate');
+            function option() { return item.value ? item.options[item.selectedIndex] : null; }
+            function factor() { var o = unit.options[unit.selectedIndex]; return Number(o && o.dataset.factor) || 1; }
+            function chooseItem() {
+                var units = [];
+                try { units = JSON.parse((option() && option().dataset.units) || '[]'); } catch (error) { units = []; }
+                unit.replaceChildren();
+                units.forEach(function (row, index) { var o = new Option(row.name, index ? row.name : ''); o.dataset.factor = row.factor; unit.add(o); });
+                if (!units.length) { unit.add(new Option('—', '')); }
+                rate.value = '';
+                sync();
             }
-            item.addEventListener('change', function () { rate.value = ''; sync(); });
-            type.addEventListener('change', sync);
-            sync();
-        })();
+            function sync() {
+                document.getElementById('adjDirectionWrap').hidden = type.value !== 'adjustment';
+                // Stock going out leaves at what it cost; only stock coming in needs a cost.
+                var out = type.value !== 'adjustment' || direction.value === 'out';
+                document.getElementById('adjRateWrap').hidden = out;
+                rate.disabled = out;
+                var chosen = option(), name = chosen && unit.options[unit.selectedIndex] ? unit.options[unit.selectedIndex].text : 'unit';
+                document.getElementById('adjRateUnit').textContent = name;
+                if (chosen) { rate.placeholder = 'Average ' + (Math.round((Number(chosen.dataset.cost) || 0) * factor() * 10000) / 10000); }
+                document.getElementById('adjNote').textContent = !chosen ? '' : 'On hand: ' + chosen.dataset.onHand + ' ' + chosen.dataset.unit
+                    + (factor() !== 1 && Number(qty.value) > 0 ? ' · this records ' + (Math.round(Number(qty.value) * factor() * 1000) / 1000).toLocaleString('en-US') + ' ' + chosen.dataset.unit : '');
+            }
+            item.addEventListener('change', chooseItem);
+            [type, direction, unit].forEach(function (field) { field.addEventListener('change', sync); });
+            qty.addEventListener('input', sync);
+            chooseItem();
+        });
         </script>
-    </details>
+    </div>
     <?php endif; ?>
 
     <?php if ($invShows('movement-transfer')): ?>
@@ -2988,8 +2778,7 @@ $invMoveItemOptions = static function () use ($items): string {
     <?php if ($inventoryProfile['show_manufacturing'] && $invView === 'manufacturing'): ?>
 
         <?php if ($invShows('bom')): ?>
-        <details class="feature-disclosure" id="bom">
-            <summary><span><strong><?= icon('documents') ?>Bill of Materials</strong></span><span class="feature-disclosure-action"><?= icon('login') ?>Open / New</span></summary>
+        <div id="bom">
             <form method="post" class="workspace-form-grid">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><?= $invTaskField ?? '' ?>
                 <input type="hidden" name="action" value="save_bom">
@@ -2998,9 +2787,8 @@ $invMoveItemOptions = static function () use ($items): string {
                 <label>Output qty per batch<input type="number" step="0.001" min="0.001" name="output_qty" value="1.000" required></label>
                 <label>Std labour cost / batch<input type="number" step="0.01" min="0" name="std_labour_cost" value="0.00"></label>
                 <label>Std overhead / batch<input type="number" step="0.01" min="0" name="std_overhead_cost" value="0.00"></label>
-                <div class="workspace-span-2">
+                <div class="workspace-span-all">
                     <strong style="font-size:13px;color:var(--mbw-heading)">Components</strong>
-                    
                     <div style="overflow-x:auto">
                     <table id="bom-component-lines">
                         <thead><tr><th>Component</th><th class="is-numeric" style="width:150px">Std qty / batch</th><th class="is-numeric" style="width:150px">Expected waste %</th><th class="is-numeric" style="width:170px">Std rate</th><th style="width:44px"></th></tr></thead>
@@ -3020,9 +2808,42 @@ $invMoveItemOptions = static function () use ($items): string {
                     </div>
                     <button type="button" class="button secondary" style="margin-top:6px" onclick="var t=document.querySelector('#bom-component-lines tbody');var r=t.rows[0].cloneNode(true);r.querySelectorAll('input').forEach(function(i){i.value=i.name==='bom_waste[]'?'0':'';});r.querySelector('select').selectedIndex=0;t.appendChild(r);">+ Add component row</button>
                 </div>
-                <button type="submit"><?= icon('documents') ?>Save BOM</button>
+                <div class="workspace-span-all actions"><button type="submit" class="button"><?= icon('documents') ?>Save BOM</button></div>
             </form>
-        </details>
+        </div>
+        <?php
+        $bomList = db()->prepare('SELECT b.id, b.bom_no, b.output_qty, b.status, b.std_labour_cost + b.std_overhead_cost AS conversion, i.sku, i.name, i.unit
+            FROM bom_headers b INNER JOIN inventory_items i ON i.id = b.finished_item_id WHERE b.company_id = ? ORDER BY b.id DESC LIMIT 200');
+        $bomList->execute([$companyId]);
+        $bomList = $bomList->fetchAll(PDO::FETCH_ASSOC);
+        $bomParts = [];
+        if ($bomList !== []) {
+            $partStmt = db()->query('SELECT l.bom_id, l.std_qty, l.waste_pct, l.std_rate, i.name, i.unit FROM bom_lines l INNER JOIN inventory_items i ON i.id = l.item_id
+                WHERE l.bom_id IN (' . implode(',', array_map('intval', array_column($bomList, 'id'))) . ') ORDER BY l.id');
+            foreach ($partStmt->fetchAll(PDO::FETCH_ASSOC) as $part) { $bomParts[(int) $part['bom_id']][] = $part; }
+        }
+        ?>
+        <?php if ($bomList !== []): ?>
+        <div>
+            <h3 style="margin:20px 0 10px">Saved bills of materials</h3>
+            <div class="rc-table-scroll"><table class="rc-table">
+                <thead><tr><th>BOM no</th><th>Finished product</th><th class="is-numeric">Makes</th><th>Components</th><th class="is-numeric">Standard cost / batch</th><th>Status</th></tr></thead>
+                <tbody>
+                <?php foreach ($bomList as $bom): $parts = $bomParts[(int) $bom['id']] ?? [];
+                    $bomCost = (float) $bom['conversion'] + array_sum(array_map(static fn (array $part): float => (float) $part['std_qty'] * (1 + (float) $part['waste_pct'] / 100) * (float) $part['std_rate'], $parts)); ?>
+                    <tr>
+                        <td><?= e($bom['bom_no']) ?></td>
+                        <td><?= e($bom['sku'] . ' - ' . $bom['name']) ?></td>
+                        <td class="is-numeric"><?= e(inv_qty_text((float) $bom['output_qty']) . ' ' . $bom['unit']) ?></td>
+                        <td><?= e(implode(', ', array_map(static fn (array $part): string => $part['name'] . ' ' . inv_qty_text((float) $part['std_qty']) . ' ' . $part['unit'], $parts))) ?></td>
+                        <td class="is-numeric"><?= e(number_format($bomCost, 2)) ?></td>
+                        <td><span class="mbw-pill <?= $bom['status'] === 'active' ? 'tone-green' : 'tone-gray' ?>"><?= e(ucfirst((string) $bom['status'])) ?></span></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table></div>
+        </div>
+        <?php endif; ?>
         <?php endif; ?>
     <?php endif; ?>
 </div>
@@ -3031,174 +2852,41 @@ $invMoveItemOptions = static function () use ($items): string {
 
 
 <?php if ($invView === 'inventory'): ?>
-<?php if ($invShows('item-stock-summary')): ?>
-<section class="mbw-card" data-collapsible id="item-stock-summary">
-    <div class="mbw-card-head">
-        <h2>Item Stock Summary<?= $lowOnly ? ' — low stock only' : '' ?>
-            <small style="font-weight:400;color:var(--mbw-muted,#64748b)">(<?= (int) $invTotalItems ?> item<?= $invTotalItems === 1 ? '' : 's' ?>)</small></h2>
-        <div class="mbw-card-tools">
-            <?php if ($itemFilterOn): ?><a class="mbw-view-all" href="<?= e(url('admin/accounting-inventory.php#item-stock-summary')) ?>">Clear filters</a><?php endif; ?>
-            <?php if (user_can_do('inventory', 'export')): ?>
-                <?php // The file carries whatever the filters left on screen. ?>
-                <a class="mbw-view-all" href="<?= e($invPageUrl(['export' => 'csv'])) ?>" aria-label="Export CSV" title="Export CSV — the filtered list"><?= icon('download') ?></a>
-                <a class="mbw-view-all" href="<?= e($invPageUrl(['export' => 'xlsx'])) ?>" aria-label="Export Excel" title="Export Excel — the filtered list"><?= icon('analytics') ?></a>
-                <a class="mbw-view-all" target="_blank" rel="noopener" href="<?= e($invPageUrl(['export' => 'print'])) ?>" aria-label="Export PDF" title="Print / PDF — the filtered list"><?= icon('documents') ?></a>
-            <?php endif; ?>
-            <a class="mbw-view-all" href="<?= e(url('admin/reports-center.php?report=stock-valuation')) ?>">Valuation report &#8594;</a>
-        </div>
-    </div>
-    <?php // Finding one item among a hundred and sixty three used to mean reading
-          // every page. The filters narrow the list, the count above follows them,
-          // and the export takes whatever they left. ?>
-    <form method="get" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding:2px 0 14px">
-        <input type="hidden" name="view" value="<?= e($invView) ?>">
-        <?php if ($invPerPage !== 50): ?><input type="hidden" name="per_page" value="<?= (int) $invPerPage ?>"><?php endif; ?>
-        <label style="display:grid;gap:4px;flex:1 1 180px;margin:0">
-            <span style="font-size:12.5px">SKU</span>
-            <select name="sku" class="js-searchable">
-                <option value="">All SKUs</option>
-                <?php foreach ($itemSkuOptions as $skuOption): ?>
-                    <option value="<?= e($skuOption) ?>" <?= $itemSkuFilter === $skuOption ? 'selected' : '' ?>><?= e($skuOption) ?></option>
-                <?php endforeach; ?>
-            </select>
-        </label>
-        <label style="display:grid;gap:4px;flex:1 1 200px;margin:0">
-            <span style="font-size:12.5px">Name</span>
-            <select name="item_name" class="js-searchable">
-                <option value="">All names</option>
-                <?php foreach ($itemNameOptions as $nameOption): ?>
-                    <option value="<?= e($nameOption) ?>" <?= $itemNameFilter === $nameOption ? 'selected' : '' ?>><?= e($nameOption) ?></option>
-                <?php endforeach; ?>
-            </select>
-        </label>
-        <label style="display:grid;gap:4px;flex:1 1 170px;margin:0">
-            <span style="font-size:12.5px">Category</span>
-            <select name="category" class="js-searchable">
-                <option value="">All categories</option>
-                <?php foreach ($itemCategoryOptions as $categoryOption): ?>
-                    <option value="<?= e($categoryOption) ?>" <?= $itemCategoryFilter === $categoryOption ? 'selected' : '' ?>><?= e($categoryOption) ?></option>
-                <?php endforeach; ?>
-            </select>
-        </label>
-        <label style="display:grid;gap:4px;flex:1 1 150px;margin:0">
-            <span style="font-size:12.5px">Contains</span>
-            <input type="search" name="q" value="<?= e($itemQuery) ?>" placeholder="any word">
-        </label>
-        <label style="display:grid;gap:4px;flex:0 1 170px;margin:0">
-            <span style="font-size:12.5px">Type</span>
-            <select name="item_type">
-                <option value="">All types</option>
-                <?php foreach ($itemTypes as $typeOption): ?>
-                    <option value="<?= e($typeOption) ?>" <?= $itemTypeFilter === $typeOption ? 'selected' : '' ?>><?= e(ucwords(str_replace('_', ' ', $typeOption))) ?></option>
-                <?php endforeach; ?>
-            </select>
-        </label>
-        <label style="display:grid;gap:4px;flex:0 1 140px;margin:0">
-            <span style="font-size:12.5px">Status</span>
-            <select name="item_status">
-                <option value="">All</option>
-                <option value="active" <?= $itemStatusFilter === 'active' ? 'selected' : '' ?>>Active</option>
-                <option value="inactive" <?= $itemStatusFilter === 'inactive' ? 'selected' : '' ?>>Inactive</option>
-            </select>
-        </label>
-        <label style="display:grid;gap:4px;flex:0 1 160px;margin:0">
-            <span style="font-size:12.5px">Stock</span>
-            <select name="stock">
-                <option value="">Any quantity</option>
-                <option value="in" <?= $itemStockFilter === 'in' ? 'selected' : '' ?>>In stock</option>
-                <option value="out" <?= $itemStockFilter === 'out' ? 'selected' : '' ?>>Nil stock</option>
-            </select>
-        </label>
-        <label style="display:flex;gap:6px;align-items:center;margin:0 0 6px">
-            <input type="checkbox" name="low" value="1" <?= $lowOnly ? 'checked' : '' ?>>
-            <span style="font-size:12.5px">At or below reorder</span>
-        </label>
-        <button type="submit" class="button secondary">Filter</button>
-        <a class="button secondary" href="<?= e(url('admin/accounting-inventory.php#item-stock-summary')) ?>">Clear</a>
-    </form>
-    <div style="overflow-x:auto">
-    <table>
-        <thead><tr><th>SKU</th><th>Name</th><th>Type</th><th>Method</th><th>Unit</th><th class="is-numeric">On hand</th><th class="is-numeric">Unit cost</th><th class="is-numeric">Value at cost</th><th class="is-numeric">Reorder</th><th>Status</th><th>Actions</th></tr></thead>
-        <tbody>
-            <?php if ($visibleItems === []): ?><tr><td colspan="11"><?= $itemFilterOn
-                ? 'No item matches these filters. Clear them to see the rest.'
-                : 'No items yet.' ?></td></tr><?php endif; ?>
-            <?php // Priced for the whole page in three sweeps, not four statements
-                  // a row — same arithmetic, see inv_item_valuations().
-                  $pagedPriced = inv_item_valuations($companyId, $pagedItems); ?>
-            <?php foreach ($pagedItems as $item): ?>
-                <?php $low = $isLowStock($item); $iv = $pagedPriced[(int) $item['id']] ?? []; ?>
-                <tr>
-                    <td><?= e($item['sku']) ?></td><td><?= e($item['name']) ?></td><td><?= e(str_replace('_', ' ', $item['item_type'])) ?></td>
-                    <td><span class="mbw-pill tone-gray"><?= e(strtoupper(str_replace('_', ' ', (string) ($item['valuation_method'] ?? 'weighted_average')))) ?></span></td>
-                    <td><?= e($item['unit']) ?></td>
-                    <td class="is-numeric"><?= e(number_format((float) $item['on_hand'], 3)) ?><?php if ($low): ?> <span class="mbw-pill tone-amber">Low</span><?php endif; ?></td>
-                    <td class="is-numeric"><?= e(number_format($iv['unit_cost'], 2)) ?></td>
-                    <td class="is-numeric"><?= e(site_currency_symbol()) ?><?= e(number_format($iv['cost_value'], 2)) ?></td>
-                    <td class="is-numeric"><?= (float) $item['reorder_level'] > 0 ? e(number_format((float) $item['reorder_level'], 3)) : '–' ?></td>
-                    <td><span class="mbw-pill <?= $item['status'] === 'active' ? 'tone-green' : 'tone-red' ?>"><?= e(ucfirst($item['status'])) ?></span></td>
-                    <td style="white-space:nowrap">
-                        <a class="button secondary" href="<?= e(url('admin/items.php?edit_id=' . (int) $item['id'] . '#create-item')) ?>">Edit</a>
-                        <a class="button secondary" href="<?= e(url('admin/inventory-adjustments.php?move_item=' . (int) $item['id'] . '#movement-adjust')) ?>" title="Record a stock adjustment for this item">Move</a>
-                        <a class="button secondary" href="<?= e(url('admin/reports-center.php?report=stock-ledger&item_id=' . (int) $item['id'])) ?>" title="Open this item's stock ledger (running balance)">Ledger</a>
-                    </td>
-                </tr>
-            <?php endforeach; ?>
-        </tbody>
-    </table>
-    </div>
-    <?php if ($invPageCount > 1): ?>
-        <nav class="actions" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap" aria-label="Stock summary pages">
-            <?php if ($invPage > 1): ?><a class="button secondary" href="<?= e($invPageUrl(['page' => $invPage - 1])) ?>">Previous</a><?php endif; ?>
-            <span>Page <?= (int) $invPage ?> of <?= (int) $invPageCount ?> · <?= (int) $invTotalItems ?> items</span>
-            <?php if ($invPage < $invPageCount): ?><a class="button secondary" href="<?= e($invPageUrl(['page' => $invPage + 1])) ?>">Next</a><?php endif; ?>
-            <span style="margin-left:auto;display:flex;gap:6px;align-items:center">Rows
-                <?php foreach ([25, 50, 100, 200] as $size): ?>
-                    <a class="button soft" style="<?= $size === $invPerPage ? 'font-weight:700' : '' ?>"
-                       href="<?= e($invPageUrl(['per_page' => (string) $size, 'page' => 1])) ?>"><?= $size ?></a>
-                <?php endforeach; ?>
-            </span>
-        </nav>
-    <?php endif; ?>
-</section>
-<?php endif; ?>
-
 <?php // Stock by warehouse answers "what is where", which is the warehouse
       // task's question. It is built only on that page. ?>
 <?php if ($showWarehouseStockCard && $invShows('warehouses')): ?>
-<section class="mbw-card" data-collapsible aria-label="Stock by warehouse">
-    <div class="mbw-card-head"><h2>Stock by Warehouse</h2></div>
+<section class="mbw-card" aria-label="Stock by warehouse">
+    <div class="mbw-card-head"><h2>Stock by warehouse</h2></div>
+    <?php $inStock = static fn (int $id): int => count(array_filter($warehouseOnHand[$id] ?? [], static fn (float $quantity): bool => $quantity > 0.0005)); ?>
     <div class="rc-table-scroll">
         <table class="rc-table">
-            <thead><tr><th>Warehouse</th><th class="align-right">On hand</th></tr></thead>
+            <thead><tr><th>Warehouse</th><th class="align-right">Items in stock</th><th></th></tr></thead>
             <tbody>
                 <?php foreach ($warehouses as $warehouse): ?>
                     <tr>
                         <td><?= e($warehouse['name']) ?></td>
-                        <td class="align-right"><?= e(number_format($warehouseOnHand[(int) $warehouse['id']] ?? 0.0, 3)) ?></td>
+                        <td class="align-right"><?= $inStock((int) $warehouse['id']) ?></td>
+                        <td><a href="<?= e(url('admin/stock-summary-report.php?' . http_build_query(['warehouses' => [(int) $warehouse['id']]]))) ?>">See stock</a></td>
                     </tr>
                 <?php endforeach; ?>
-                <tr>
-                    <td>Unassigned</td>
-                    <td class="align-right"><?= e(number_format($unassignedOnHand, 3)) ?></td>
-                </tr>
+                <?php if ($inStock(0) > 0): ?><tr><td>No warehouse given</td><td class="align-right"><?= $inStock(0) ?></td><td></td></tr><?php endif; ?>
             </tbody>
         </table>
     </div>
 </section>
 <?php endif; ?>
 
-<?php if (!in_array($invTask, ['purchase', 'sale', 'transfer'], true) && ($pageMovementTypes === null || $pageMovementTypes !== [])): ?>
-<section class="mbw-card" data-collapsible>
+<?php if (!in_array($invTask, ['purchase', 'sale', 'transfer'], true) && ($pageMovementTypes === null || $pageMovementTypes !== []) && ($invTask !== 'opening' || $movements !== [])): ?>
+<section class="mbw-card">
     <div class="mbw-card-head">
-        <h2>Recent Stock Movements</h2>
+        <h2><?= $invTask === 'adjust' ? 'Recent adjustments' : ($invTask === 'opening' ? 'Opening entries' : 'Recent stock movements') ?></h2>
         <div class="mbw-card-tools"><a class="mbw-view-all" href="<?= e(url('admin/reports-center.php?report=stock-movement')) ?>">Movement report &#8594;</a></div>
     </div>
-    <div style="overflow-x:auto">
-    <table>
+    <div class="rc-table-scroll">
+    <table class="rc-table" data-columns="all">
         <thead><tr><th>Date</th><th>Item</th><th>Type</th><th class="is-numeric">In</th><th class="is-numeric">Out</th><th class="is-numeric">Rate</th><th class="is-numeric">Amount</th><th>Ref</th><?php if (($currentUser['role'] ?? '') === 'admin'): ?><th></th><?php endif; ?></tr></thead>
         <tbody>
-            <?php if ($movements === []): ?><tr><td colspan="9">No stock movements yet.</td></tr><?php endif; ?>
+            <?php if ($movements === []): ?><tr><td colspan="9">None yet.</td></tr><?php endif; ?>
             <?php foreach ($movements as $movement): ?>
                 <?php $movementIn = (float) $movement['qty_in'] > 0; ?>
                 <tr>
@@ -3219,7 +2907,7 @@ $invMoveItemOptions = static function () use ($items): string {
                             <span class="mbw-pill tone-amber" title="Stock was recorded but no accounting entry was raised, because this item has no ledgers mapped. Map them in Ledger mapping, then reconcile from Stock Summary.">stock only</span>
                         <?php endif; ?>
                     </td>
-                    <td class="is-numeric"><?= e(number_format((float) $movement['qty_in'], 3)) ?></td><td class="is-numeric"><?= e(number_format((float) $movement['qty_out'], 3)) ?></td><td class="is-numeric"><?= e(number_format((float) $movement['rate'], 2)) ?></td><td class="is-numeric"><?= e(number_format((float) $movement['amount'], 2)) ?></td><td><?= e($movement['ref_no'] ?? '-') ?></td>
+                    <td class="is-numeric"><?= (float) $movement['qty_in'] > 0 ? e(inv_qty_text((float) $movement['qty_in']) . ' ' . $movement['unit']) : '–' ?></td><td class="is-numeric"><?= (float) $movement['qty_out'] > 0 ? e(inv_qty_text((float) $movement['qty_out']) . ' ' . $movement['unit']) : '–' ?></td><td class="is-numeric"><?= e(inv_rate_text((float) $movement['rate'], 4)) ?></td><td class="is-numeric"><?= e(number_format((float) $movement['amount'], 2)) ?></td><td><?= e($movement['ref_no'] ?? '-') ?></td>
                     <?php if (($currentUser['role'] ?? '') === 'admin'): ?>
                         <td style="white-space:nowrap">
                             <?php if (empty($movement['jewellery_stock_txn_id'])

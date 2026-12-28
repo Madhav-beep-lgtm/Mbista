@@ -1467,15 +1467,19 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             require_once __DIR__ . '/stock_report_engine.php';
             $summary = sr_stock_summary($scopeCompanyId, ['from' => $from, 'to' => $to]);
             $rows = [];
+            // Kilos added to pieces is not a quantity. The foot adds quantities
+            // up only when every line is in the same unit; the value always.
+            $oneUnit = count(array_unique(array_map('strtolower', array_column($summary['rows'], 'unit')))) <= 1;
+            $qtyText = static fn (float $quantity): string => number_format($quantity, 3);
             $totals = ['opening' => 0.0, 'in' => 0.0, 'out' => 0.0, 'damage' => 0.0, 'closing' => 0.0, 'value' => 0.0];
             foreach ($summary['rows'] as $item) {
                 $rows[] = [
                     $item['sku'], $item['name'],
                     $item['item_type_label'], $item['unit'],
-                    number_format($item['opening_qty'], 0), number_format($item['in_qty'], 0),
-                    number_format($item['out_qty'], 0),
-                    $item['damage_qty'] == 0.0 ? '–' : '(' . number_format($item['damage_qty'], 0) . ')',
-                    number_format($item['closing_qty'], 0), rc_fmt($item['closing_rate']), rc_fmt($item['closing_amount']),
+                    $qtyText($item['opening_qty']), $qtyText($item['in_qty']),
+                    $qtyText($item['out_qty']),
+                    $item['damage_qty'] == 0.0 ? '–' : '(' . $qtyText($item['damage_qty']) . ')',
+                    $qtyText($item['closing_qty']), rc_fmt($item['closing_rate']), rc_fmt($item['closing_amount']),
                 ];
                 $totals['opening'] += $item['opening_qty'];
                 $totals['in'] += $item['in_qty'];
@@ -1495,7 +1499,9 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                     ['Closing Qty', 'right', ''], ['Rate (' . $sym . ')', 'right', ''], ['Value (' . $sym . ')', 'right', ''],
                 ],
                 'rows' => $rows,
-                'totals' => ['', 'Total', '', '', number_format($totals['opening'], 0), number_format($totals['in'], 0), number_format($totals['out'], 0), $totals['damage'] == 0.0 ? '–' : '(' . number_format(abs($totals['damage']), 0) . ')', number_format($totals['closing'], 0), '', rc_fmt($totals['value'])],
+                'totals' => $oneUnit
+                    ? ['', 'Total', '', '', $qtyText($totals['opening']), $qtyText($totals['in']), $qtyText($totals['out']), $totals['damage'] == 0.0 ? '–' : '(' . $qtyText(abs($totals['damage'])) . ')', $qtyText($totals['closing']), '', rc_fmt($totals['value'])]
+                    : ['', 'Total', '', '', '', '', '', '', '', '', rc_fmt($totals['value'])],
             ];
         }
 
@@ -1509,27 +1515,42 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                 $first->execute([$scopeCompanyId]);
                 $itemId = (int) $first->fetchColumn();
             }
-            $stmt = db()->prepare('
-                SELECT t.transaction_date, t.transaction_type, t.ref_no, t.qty_in, t.qty_out, t.rate, t.amount, i.sku, i.name, i.unit, i.opening_qty
-                FROM inventory_transactions t
-                INNER JOIN inventory_items i ON i.id = t.item_id
-                WHERE t.company_id = :company_id AND t.item_id = :item_id AND t.transaction_date BETWEEN :f AND :t
-                ORDER BY t.transaction_date ASC, t.id ASC LIMIT 500
-            ');
-            $stmt->execute(['company_id' => $scopeCompanyId, 'item_id' => $itemId, 'f' => $from, 't' => $to]);
-            $lines = $stmt->fetchAll();
-            $running = (float) ($lines[0]['opening_qty'] ?? 0);
-            $rows = [];
-            foreach ($lines as $line) {
-                $running += (float) $line['qty_in'] - (float) $line['qty_out'];
-                $rows[] = [date('d M Y', strtotime((string) $line['transaction_date'])), ucfirst(str_replace('_', ' ', (string) $line['transaction_type'])), $line['ref_no'] ?? '-', number_format((float) $line['qty_in'], 2), number_format((float) $line['qty_out'], 2), rc_fmt((float) $line['rate']), rc_fmt((float) $line['amount']), number_format($running, 2)];
+            // The same replay as the Stock Ledger page: what happened before the
+            // from date is the opening line, not left out of the balance.
+            require_once __DIR__ . '/stock_report_engine.php';
+            $ledger = sr_stock_ledger($scopeCompanyId, $itemId, $from, $to);
+            if (!$ledger['item']) {
+                return ['title' => 'Stock Ledger', 'subtitle' => 'Pick an item in the filter bar.', 'columns' => [['Info', 'left', '']], 'rows' => [], 'totals' => null];
             }
-            $itemLabel = $lines[0]['sku'] ?? '';
+            $opening = $ledger['opening'];
+            $rows = [rc_row([date('d M Y', strtotime($from)), 'Opening balance', '', '', '', '', '', number_format((float) $opening['qty'], 3), rc_fmt((float) $opening['value'])], 'section')];
+            $totals = ['in' => 0.0, 'in_value' => 0.0, 'out' => 0.0, 'out_value' => 0.0];
+            $closing = ['qty' => (float) $opening['qty'], 'value' => (float) $opening['value']];
+            foreach ($ledger['rows'] as $line) {
+                $rows[] = [
+                    date('d M Y', strtotime($line['date'])),
+                    ucfirst(str_replace('_', ' ', $line['type'])) . ($line['party'] !== '' ? ' — ' . $line['party'] : ''),
+                    $line['document_no'] !== '' ? $line['document_no'] : ($line['ref_no'] !== '' ? $line['ref_no'] : '-'),
+                    $line['in_qty'] > 0 ? number_format($line['in_qty'], 3) : '–',
+                    $line['in_qty'] > 0 ? rc_fmt($line['in_amount']) : '–',
+                    $line['out_qty'] > 0 ? number_format($line['out_qty'], 3) : '–',
+                    $line['out_qty'] > 0 ? rc_fmt($line['out_amount']) : '–',
+                    number_format($line['running_qty'], 3), rc_fmt($line['running_value']),
+                ];
+                if (!$line['is_location_only']) {
+                    $totals['in'] += $line['in_qty'];
+                    $totals['in_value'] += $line['in_amount'];
+                    $totals['out'] += $line['out_qty'];
+                    $totals['out_value'] += $line['out_amount'];
+                }
+                $closing = ['qty' => $line['running_qty'], 'value' => $line['running_value']];
+            }
             return [
-                'subtitle' => 'Item-wise stock movement' . ($itemLabel !== '' ? ' (' . $itemLabel . ' - ' . $lines[0]['name'] . ')' : '') . '. Pick an item in the filter bar.',
-                'columns' => [['Date', 'left', ''], ['Type', 'left', ''], ['Ref.', 'left', ''], ['Qty In', 'right', ''], ['Qty Out', 'right', ''], ['Rate', 'right', ''], ['Amount', 'right', ''], ['Balance Qty', 'right', '']],
+                'title' => 'Stock Ledger',
+                'subtitle' => $ledger['item']['sku'] . ' - ' . $ledger['item']['name'] . ', in ' . $ledger['item']['unit'] . ', at cost.',
+                'columns' => [['Date', 'left', ''], ['Particulars', 'left', ''], ['Voucher / Ref.', 'left', ''], ['Qty In', 'right', ''], ['Value In (' . $sym . ')', 'right', ''], ['Qty Out', 'right', ''], ['Cost Out (' . $sym . ')', 'right', ''], ['Balance Qty', 'right', ''], ['Balance Value (' . $sym . ')', 'right', '']],
                 'rows' => $rows,
-                'totals' => null,
+                'totals' => ['Closing', '', '', number_format($totals['in'], 3), rc_fmt($totals['in_value']), number_format($totals['out'], 3), rc_fmt($totals['out_value']), number_format($closing['qty'], 3), rc_fmt($closing['value'])],
             ];
         }
 
@@ -1619,47 +1640,41 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             if (!table_exists('inventory_items')) {
                 return ['subtitle' => 'Inventory module not available.', 'columns' => [['Info', 'left', '']], 'rows' => [], 'totals' => null];
             }
-            $stmt = db()->prepare('
-                SELECT i.sku, i.name, i.unit, i.item_type, i.purchase_rate, i.sales_rate, i.opening_qty,
-                       COALESCE(SUM(CASE WHEN t.transaction_date <= :t1 THEN t.qty_in - t.qty_out ELSE 0 END), 0) AS net_to_date,
-                       COALESCE(SUM(CASE WHEN t.transaction_date <= :t2 AND t.qty_in > 0 AND t.rate > 0 THEN t.qty_in * t.rate ELSE 0 END), 0) AS in_value,
-                       COALESCE(SUM(CASE WHEN t.transaction_date <= :t3 AND t.qty_in > 0 AND t.rate > 0 THEN t.qty_in ELSE 0 END), 0) AS in_qty
-                FROM inventory_items i
-                LEFT JOIN inventory_transactions t ON t.item_id = i.id
-                WHERE i.company_id = :company_id
-                GROUP BY i.id
-                ORDER BY i.sku ASC
-            ');
-            $stmt->execute(['t1' => $to, 't2' => $to, 't3' => $to, 'company_id' => $scopeCompanyId]);
+            // Valued by the same replay as the Stock Summary, so the two reports
+            // cannot give two values for one shelf.
+            require_once __DIR__ . '/stock_report_engine.php';
+            $summary = sr_stock_summary($scopeCompanyId, ['from' => $from, 'to' => $to, 'zero_closing' => false]);
+            $salesRates = [];
+            $rateStmt = db()->prepare('SELECT sku, sales_rate FROM inventory_items WHERE company_id = ?');
+            $rateStmt->execute([$scopeCompanyId]);
+            foreach ($rateStmt->fetchAll() as $rateRow) {
+                $salesRates[(string) $rateRow['sku']] = (float) $rateRow['sales_rate'];
+            }
             $rows = [];
             $totals = ['value' => 0.0, 'potential' => 0.0];
-            foreach ($stmt->fetchAll() as $item) {
-                $closing = (float) $item['opening_qty'] + (float) $item['net_to_date'];
-                // Weighted average of priced inbound movements; falls back to
-                // the item master purchase rate when nothing priced exists.
-                $avgCost = (float) $item['in_qty'] > 0 ? (float) $item['in_value'] / (float) $item['in_qty'] : (float) $item['purchase_rate'];
-                $value = $closing * $avgCost;
-                $salesRate = (float) $item['sales_rate'];
-                $potential = $closing * $salesRate;
-                $marginPct = $value > 0.004 ? (($potential - $value) / $value) * 100 : null;
+            foreach ($summary['rows'] as $item) {
+                $closing = (float) $item['closing_qty'];
+                $value = (float) $item['closing_amount'];
+                $salesRate = $salesRates[(string) $item['sku']] ?? 0.0;
+                // No selling price recorded is not a price of nothing.
+                $potential = $salesRate > 0 ? round($closing * $salesRate, 2) : null;
                 $rows[] = [
-                    (string) $item['sku'], (string) $item['name'],
-                    ucfirst(str_replace('_', ' ', (string) $item['item_type'])), (string) $item['unit'],
-                    number_format($closing, 2), rc_fmt($avgCost), rc_fmt($value),
-                    rc_fmt($salesRate), rc_fmt($potential),
-                    $marginPct === null ? '–' : number_format($marginPct, 1) . '%',
+                    (string) $item['sku'], (string) $item['name'], (string) $item['item_type_label'], (string) $item['unit'],
+                    number_format($closing, 3), rc_fmt((float) $item['closing_rate']), rc_fmt($value),
+                    $salesRate > 0 ? rc_fmt($salesRate) : '–', $potential === null ? '–' : rc_fmt($potential),
+                    $potential === null || $value <= 0.004 ? '–' : number_format(($potential - $value) / $value * 100, 1) . '%',
                 ];
                 $totals['value'] += $value;
-                $totals['potential'] += $potential;
+                $totals['potential'] += $potential ?? 0.0;
             }
             return [
                 'title' => 'Stock Valuation Report',
                 'as_at' => true,
-                'subtitle' => 'Closing stock valued at weighted average cost as at ' . date('d M Y', strtotime($to)) . '.',
+                'subtitle' => 'Closing stock at cost, by each item\'s own valuation method, as at ' . date('d M Y', strtotime($to)) . '.',
                 'columns' => [
                     ['Item Code', 'left', ''], ['Item Name', 'left', ''], ['Category', 'left', ''], ['Unit', 'left', ''],
-                    ['Closing Qty', 'right', ''], ['Avg Cost (' . $sym . ')', 'right', ''], ['Stock Value (' . $sym . ')', 'right', ''],
-                    ['Sales Rate (' . $sym . ')', 'right', ''], ['Potential (' . $sym . ')', 'right', ''], ['Margin %', 'right', ''],
+                    ['Closing Qty', 'right', ''], ['Cost Rate (' . $sym . ')', 'right', ''], ['Stock Value (' . $sym . ')', 'right', ''],
+                    ['Sales Rate (' . $sym . ')', 'right', ''], ['Value at Sales Rate (' . $sym . ')', 'right', ''], ['Mark-up %', 'right', ''],
                 ],
                 'rows' => $rows,
                 'totals' => ['', 'Total', '', '', '', '', rc_fmt($totals['value']), '', rc_fmt($totals['potential']), ''],
@@ -1874,7 +1889,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                     foreach ($dedCodes as $code) {
                         $values[] = (float) ($employeeComponents[$code] ?? 0);
                     }
-                    $values[] = round((float) $payLine['assessable_annual'] / 12, 2);
+                    $values[] = payroll_line_taxable_month($payLine);
                     $values[] = (float) $payLine['retirement_employee_month'];
                     $values[] = (float) $payLine['retirement_employer_month'];
                     $values[] = (float) $payLine['tax_month'];
@@ -2245,7 +2260,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                 foreach ($dedCodes as $code) {
                     $v[] = (float) ($cells[$code] ?? 0);
                 }
-                $v[] = (float) ($line['assessable_month'] ?? 0) ?: round((float) $line['assessable_annual'] / 12, 2);
+                $v[] = payroll_line_taxable_month($line);
                 $v[] = $ded;
                 $v[] = (float) $line['net_pay'];
                 $v[] = (float) $line['retirement_employer_month'];
@@ -2353,7 +2368,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                 }
                 $cumTax = round($cumTax + (float) $line['tax_month'], 2);
                 $cumNet = round($cumNet + (float) $line['net_pay'], 2);
-                $taxableMonth = (float) ($line['assessable_month'] ?? 0) ?: round((float) $line['assessable_annual'] / 12, 2);
+                $taxableMonth = payroll_line_taxable_month($line);
                 $rows[] = [
                     $line['period_label'] . ' (' . $line['run_status'] . ')',
                     rc_fmt((float) $line['gross']),

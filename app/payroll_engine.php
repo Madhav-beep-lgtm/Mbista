@@ -670,6 +670,24 @@ function payroll_run_inputs_for(int $runId, int $employeeId): array
     return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
 }
 
+/**
+ * Taxable remuneration of ONE month, from a stored payroll line.
+ *
+ * assessable_annual is an estimate for the whole year: it carries other
+ * months' overtime and one-time payments, so a twelfth of it is not this
+ * month's income and can come out above gross. That twelfth is only the
+ * fallback for lines calculated before the month's own figure was stored.
+ */
+function payroll_line_taxable_month(array $line): float
+{
+    $month = round((float) ($line['assessable_month'] ?? 0), 2);
+    if ($month != 0.0 || round((float) ($line['gross'] ?? 0), 2) == 0.0) {
+        return $month;
+    }
+
+    return round((float) ($line['assessable_annual'] ?? 0) / 12, 2);
+}
+
 function payroll_calculate_line(array $employee, array $run, array $taxVersion, array $adjustments = [], ?array $runComponents = null, array $inputs = []): array
 {
     $basic = round((float) $employee['basic_salary'], 2);

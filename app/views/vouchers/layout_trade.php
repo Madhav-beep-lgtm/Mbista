@@ -32,7 +32,7 @@ $settlementModeOptions = voucher_instrument_modes();
 $settlementModeOptions['credit'] = voucher_settlement_modes()['credit'];
 $settledLabel = $partyIsDebit ? 'Received' : 'Paid';
 ?>
-<?php if ($spec['key']==='debit_note' && $existingVoucher===null): ?>
+<?php if ($spec['key']==='debit_note' && (int) ($_GET['edit'] ?? 0)===0 && empty($existingVoucher)): ?>
 <div class="actions"><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=debit_note&entry=return')) ?>">Return original purchase</a></div>
 <?php endif; ?>
 <input type="hidden" name="settlement_mode" value="<?= e($settlementMode) ?>">
@@ -160,6 +160,7 @@ $settledLabel = $partyIsDebit ? 'Received' : 'Paid';
                         <th style="width:200px" data-service-ledger><?= $spec['value_role'] === 'income' ? 'Sales ledger' : 'Purchase / expense ledger' ?> <em>*</em></th>
                         <th data-description-heading data-service-field>Service</th><th style="width:180px">Cost centre <em>*</em></th>
                         <th class="is-numeric" style="width:100px" data-goods-field>Qty</th>
+                        <th style="width:95px" data-goods-field>Unit</th>
                         <th class="is-numeric" style="width:120px" data-goods-field>Rate</th>
                         <th style="width:145px">Tax treatment</th><th style="width:85px">Tax %</th><th class="is-numeric" style="width:120px">Line total</th><th class="is-numeric" style="width:150px">Amount (<?= e(trim($currency)) ?>) <em>*</em></th>
                         <th style="width:40px"></th>
@@ -184,6 +185,8 @@ $settledLabel = $partyIsDebit ? 'Received' : 'Paid';
                             <option value="<?= (int) $item['id'] ?>"
                                     data-name="<?= e((string) $item['name']) ?>"
                                     data-unit="<?= e((string) $item['unit']) ?>"
+                                    data-units="<?= e((string) json_encode($item['line_units'] ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?>"
+                                    data-usual="<?= e((string) ($item['usual_rate'] ?? 0)) ?>"
                                     data-rate="<?= e(number_format((float) $item[$spec['key'] === 'sales' || $spec['key'] === 'credit_note' ? 'sales_rate' : 'purchase_rate'], 2, '.', '')) ?>"
                                     data-ledger="<?= (int) ($spec['value_role'] === 'income' ? $item['sales_ledger_id'] : $item['stock_ledger_id']) ?>"><?= e((string) $item['name']) ?> (<?= e((string) $item['sku']) ?>)</option>
                         <?php endforeach; ?>
@@ -196,8 +199,9 @@ $settledLabel = $partyIsDebit ? 'Received' : 'Paid';
                     </select>
                 </td>
                 <td data-service-field><input type="text" name="value_description[]" data-field="description" maxlength="255" placeholder="Item or service"></td><td><select name="value_cost_centre[]" data-field="cost_centre" required aria-label="Cost centre"><option value="">Select cost centre</option><?php foreach ($costCentres as $centre): ?><option value="<?= e($centre) ?>"><?= e($centre) ?></option><?php endforeach; ?></select></td>
-                <td class="is-numeric" data-goods-field><input type="number" name="value_qty[]" data-field="qty" class="frm-num vch-qty" step="0.001" min="0" placeholder="0"></td>
-                <td class="is-numeric" data-goods-field><input type="number" name="value_rate[]" data-field="rate" class="frm-num vch-rate" step="0.01" min="0" placeholder="0.00"></td>
+                <td class="is-numeric" data-goods-field><input type="number" name="value_qty[]" data-field="qty" class="frm-num vch-qty" step="0.001" min="0" placeholder="0"><small class="vch-unit-note" data-unit-note hidden></small></td>
+                <td data-goods-field><select name="value_unit[]" data-field="unit" class="vch-unit" aria-label="Unit"><option value="">—</option></select></td>
+                <td class="is-numeric" data-goods-field><input type="number" name="value_rate[]" data-field="rate" class="frm-num vch-rate" step="any" min="0" placeholder="0.00"><small class="vch-unit-note is-warning" data-rate-note hidden></small></td>
 
                 <td><select name="value_tax_mode[]" data-field="tax_mode" class="vch-line-tax-mode"><option value="exclusive" <?= $taxMode === 'exclusive' ? 'selected' : '' ?>>Exclusive</option><option value="inclusive" <?= $taxMode === 'inclusive' ? 'selected' : '' ?>>Inclusive</option><option value="none" <?= $taxMode === 'none' ? 'selected' : '' ?>>Exempt / no tax</option></select></td>
                 <td><input type="number" name="value_tax_rate[]" data-field="tax_rate" class="vch-line-tax-rate" min="0" max="100" step="0.01" value="<?= e((string) $taxRate) ?>"></td>
@@ -276,7 +280,73 @@ document.addEventListener('DOMContentLoaded', function () {
     // rate it usually goes at, and — when goods are coming IN — the stock
     // ledger their value belongs to. Nothing already typed is overwritten.
     var stockDirection = <?= json_encode($stockDirection) ?>;
+    // The units this item can be typed in: its own first, then the ones that
+    // convert into it. The server works the conversion out again when saving.
+    function unitKey(name) { return String(name || '').toLowerCase().replace(/[\s.]+/g, ''); }
+    function fillUnits(row) {
+        var itemSelect = row.querySelector('.vch-item');
+        var unitSelect = row.querySelector('.vch-unit');
+        if (!itemSelect || !unitSelect || unitSelect.getAttribute('data-item') === itemSelect.value) { return; }
+        var option = itemSelect.value ? itemSelect.options[itemSelect.selectedIndex] : null;
+        var units = [];
+        try { units = JSON.parse((option && option.getAttribute('data-units')) || '[]'); } catch (error) { units = []; }
+        var wanted = unitKey(unitSelect.getAttribute('data-wanted'));
+        unitSelect.removeAttribute('data-wanted');
+        unitSelect.setAttribute('data-item', itemSelect.value);
+        unitSelect.replaceChildren();
+        if (!units.length) { unitSelect.add(new Option('—', '')); }
+        units.forEach(function (unit, index) {
+            var choice = new Option(unit.name, index === 0 ? '' : unit.name);
+            choice.setAttribute('data-factor', unit.factor);
+            unitSelect.add(choice);
+            if (wanted && unitKey(unit.name) === wanted) { unitSelect.selectedIndex = index; }
+        });
+        unitSelect.setAttribute('data-factor', unitFactor(row));
+    }
+    function unitFactor(row) {
+        var unitSelect = row.querySelector('.vch-unit');
+        var choice = unitSelect && unitSelect.selectedIndex >= 0 ? unitSelect.options[unitSelect.selectedIndex] : null;
+        return Number(choice && choice.getAttribute('data-factor')) || 1;
+    }
+    // The usual rate follows the unit, but only while it is still the usual
+    // rate: a price somebody typed is never rescaled behind their back.
+    function changeUnit(row) {
+        var unitSelect = row.querySelector('.vch-unit');
+        var rateField = row.querySelector('.vch-rate');
+        var itemSelect = row.querySelector('.vch-item');
+        var option = itemSelect.options[itemSelect.selectedIndex];
+        var usual = Number(option && option.getAttribute('data-rate')) || 0;
+        var before = Number(unitSelect.getAttribute('data-factor')) || 1;
+        var now = unitFactor(row);
+        unitSelect.setAttribute('data-factor', now);
+        if (usual > 0 && Math.abs((Number(rateField.value) || 0) - usual * before) < 0.005) {
+            rateField.value = String(Math.round(usual * now * 1000000) / 1000000);
+        }
+    }
+    function describeUnit(row) {
+        var itemSelect = row.querySelector('.vch-item');
+        var qtyNote = row.querySelector('[data-unit-note]');
+        var rateNote = row.querySelector('[data-rate-note]');
+        if (!itemSelect || !qtyNote || !rateNote) { return; }
+        var option = itemSelect.value ? itemSelect.options[itemSelect.selectedIndex] : null;
+        var qty = Number(row.querySelector('.vch-qty').value) || 0;
+        var rate = Number(row.querySelector('.vch-rate').value) || 0;
+        var factor = unitFactor(row);
+        var own = (option && option.getAttribute('data-unit')) || '';
+        qtyNote.hidden = !(option && factor !== 1 && qty > 0);
+        if (!qtyNote.hidden) { qtyNote.textContent = '= ' + (Math.round(qty * factor * 1000) / 1000).toLocaleString('en-US', { maximumFractionDigits: 3 }) + ' ' + own; }
+        // Ten times dearer or cheaper than usual is nearly always the wrong
+        // unit: a kilo price against a quantity in grams.
+        var usual = Number(option && option.getAttribute('data-usual')) || 0;
+        var each = rate / factor;
+        var odd = usual > 0 && rate > 0 && (each / usual >= 10 || each / usual <= 0.1);
+        rateNote.hidden = !odd;
+        row.toggleAttribute('data-odd-rate', odd);
+        if (odd) { rateNote.textContent = 'Check the unit: usually ' + (usual * factor).toLocaleString('en-US', { maximumFractionDigits: 4 }) + ' per ' + (factor === 1 ? own : row.querySelector('.vch-unit').value); }
+    }
+
     function applyItem(row) {
+        fillUnits(row);
         var itemSelect = row.querySelector('.vch-item');
         if (!itemSelect || !itemSelect.value) { return; }
         var option = itemSelect.options[itemSelect.selectedIndex];
@@ -321,6 +391,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
         form.querySelectorAll('[data-rows] tr').forEach(function (row) {
             var isGoods = document.getElementById('vch-trade-mode').value === 'goods';
+            fillUnits(row);
+            describeUnit(row);
             var qty = isGoods ? Number((row.querySelector('.vch-qty') || {}).value) || 0 : 0;
             var unitRate = isGoods ? Number((row.querySelector('.vch-rate') || {}).value) || 0 : 0;
             var amountField = row.querySelector('.vch-value-amount');
@@ -424,6 +496,9 @@ document.addEventListener('DOMContentLoaded', function () {
         if (event.target && event.target.classList.contains('vch-item')) {
             applyItem(event.target.closest('tr'));
         }
+        if (event.target && event.target.classList.contains('vch-unit')) {
+            changeUnit(event.target.closest('tr'));
+        }
         if (event.target && event.target.classList.contains('vch-settle-ledger')) {
             syncSettlementRow(event.target.closest('tr'));
         }
@@ -455,6 +530,16 @@ document.addEventListener('DOMContentLoaded', function () {
             recalc();
         });
     }
+
+    form.addEventListener('submit', function (event) {
+        if (event.defaultPrevented || (event.submitter && event.submitter.name === 'grid_action')) { return; }
+        var goods = document.getElementById('vch-trade-mode').value === 'goods';
+        var odd = goods ? Array.prototype.map.call(form.querySelectorAll('[data-rows] tr[data-odd-rate]'), function (row) {
+            var select = row.querySelector('.vch-item');
+            return select.options[select.selectedIndex].getAttribute('data-name') + ' — ' + row.querySelector('[data-rate-note]').textContent;
+        }) : [];
+        if (odd.length && !confirm('The rate looks far from usual:\n\n' + odd.join('\n') + '\n\nSave it anyway?')) { event.preventDefault(); }
+    });
 
     applySettlement();
 });

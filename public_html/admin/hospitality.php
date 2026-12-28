@@ -1347,7 +1347,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         }
     }
     ?>
-    <div class="actions"><a class="button secondary" href="<?= e(url('admin/accounting-inventory.php?view=items')) ?>">Item master</a></div>
+    <div class="actions"><a class="button secondary" href="<?= e(url('admin/items.php')) ?>">Item master</a></div>
 
     <section class="mbw-card">
         <div class="mbw-card-head">
@@ -1389,7 +1389,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                             <td>
                                 <strong><?= e((string) $ingredient['code']) ?></strong> — <?= e((string) $ingredient['name']) ?>
                                 <?php if ($isLinked): ?>
-                                    <br><a style="font-size:12px" href="<?= e(url('admin/accounting-inventory.php?view=items&item=' . (int) $ingredient['inventory_item_id'])) ?>">Inventory item <?= e((string) ($ingredient['item_sku'] ?? '')) ?> →</a>
+                                    <br><a style="font-size:12px" href="<?= e(url('admin/items.php?edit_id=' . (int) $ingredient['inventory_item_id'])) ?>">Inventory item <?= e((string) ($ingredient['item_sku'] ?? '')) ?> →</a>
                                 <?php else: ?>
                                     <br><span class="mbw-pill tone-amber">Not linked to an item</span>
                                 <?php endif; ?>

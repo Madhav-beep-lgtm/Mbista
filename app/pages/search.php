@@ -13,7 +13,7 @@ $catalog = [
         ['label' => 'Chart of Accounts', 'url' => 'admin/chart-of-accounts.php', 'terms' => 'chart accounts ledger group masters posting'],
         ['label' => 'Vouchers', 'url' => 'admin/accounting.php', 'terms' => 'voucher journal payment receipt sales purchase'],
         ['label' => 'Parties', 'url' => 'admin/accounting-parties.php', 'terms' => 'clients suppliers collections payments parties'],
-        ['label' => 'Inventory', 'url' => 'admin/accounting-inventory.php', 'terms' => 'inventory stock goods raw material manufacturing'],
+        ['label' => 'Inventory', 'url' => 'admin/items.php', 'terms' => 'inventory stock goods raw material manufacturing'],
         ['label' => 'Reports Center', 'url' => 'admin/reports-center.php', 'terms' => 'reports trial balance profit loss balance sheet cash flow'],
         ['label' => 'Invoices', 'url' => 'admin/invoice.php', 'terms' => 'invoice sales billing service trading manufacturing'],
         ['label' => 'Documents', 'url' => 'admin/documents.php?view=requests', 'terms' => 'documents files requests approvals'],

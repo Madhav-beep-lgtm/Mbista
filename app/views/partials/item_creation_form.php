@@ -45,12 +45,12 @@
             </label>
             </div></fieldset><fieldset><legend>Rates and stock settings</legend><div class="workspace-form-grid item-rates-grid">
             <label>HS code<input type="text" name="hs_code" value="<?= e($editItem['hs_code'] ?? '') ?>"></label>
-            <label>Default selling rate<input type="number" step="0.01" min="0" name="sales_rate" value="<?= e($editItem['sales_rate'] ?? '0.00') ?>"></label>
-            <label>Purchase rate<input type="number" step="0.01" name="purchase_rate" value="<?= e($editItem['purchase_rate'] ?? '0.00') ?>"></label>
-            <label>Opening qty<input type="number" step="0.001" name="opening_qty" value="<?= e($editItem['opening_qty'] ?? '0.000') ?>"></label>
+            <label><span>Default selling rate<span data-per-unit="per"></span></span><input type="number" step="0.01" min="0" name="sales_rate" value="<?= e($editItem['sales_rate'] ?? '0.00') ?>"></label>
+            <label><span>Purchase rate<span data-per-unit="per"></span></span><input type="number" step="0.01" name="purchase_rate" value="<?= e($editItem['purchase_rate'] ?? '0.00') ?>"></label>
+            <label><span>Opening qty<span data-per-unit="in"></span></span><input type="number" step="0.001" name="opening_qty" value="<?= e($editItem['opening_qty'] ?? '0.000') ?>"></label>
             <label>Opening value 
                 <input type="number" step="0.01" min="0" name="opening_amount" value="<?= e($editItem['opening_amount'] ?? '0.00') ?>" placeholder="qty × cost at opening"></label>
-            <label>Reorder level<input type="number" step="0.001" name="reorder_level" value="<?= e($editItem['reorder_level'] ?? '0.000') ?>"></label>
+            <label><span>Reorder level<span data-per-unit="in"></span></span><input type="number" step="0.001" name="reorder_level" value="<?= e($editItem['reorder_level'] ?? '0.000') ?>"></label>
             </div></fieldset><fieldset><legend>Ledger mapping</legend><div class="workspace-form-grid item-ledgers-grid">
             <?php
             // Item creation exposes Purchase and Sales only. Historical
@@ -184,5 +184,5 @@
                     Use as a recipe ingredient
                 </label>
             <?php endif; ?>
-            <div class="actions" style="margin-top:16px"><button class="button" type="submit"><?= icon('services') ?>Save item</button><?php if ($editItem): ?> <a class="button secondary" href="<?= e(url('admin/items.php')) ?>">Cancel edit</a><?php endif; ?></div>
+            <div class="actions" style="margin-top:16px"><button class="button" type="submit"><?= icon('services') ?>Save item</button> <a class="button secondary" href="<?= e(url('admin/items.php')) ?>">Cancel</a></div>
         </form>

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/inventory_units.php';
+
 /**
  * What each kind of voucher actually is.
  *
@@ -769,6 +771,37 @@ function voucher_compose_tender(array $spec, array $input, array $ledgers, array
 }
 
 /**
+ * Settle which unit each goods line was typed in.
+ *
+ * Writes the conversion the composer uses, from the item and the company's
+ * unit list. Anything a browser sent under those names is thrown away first:
+ * a conversion taken from a form is a way to invent stock.
+ *
+ * @param array $items id => inventory_items row
+ */
+function voucher_apply_line_units(array &$input, array $items, array $units): array
+{
+    unset($input['_unit_factor'], $input['_unit_name']);
+    $problems = [];
+    foreach ((array) ($input['value_item'] ?? []) as $index => $itemId) {
+        $item = $items[(int) $itemId] ?? null;
+        $unitName = trim((string) ($input['value_unit'][$index] ?? ''));
+        if (!$item || $unitName === '') {
+            continue;
+        }
+        $unit = inv_line_unit_pick($item, $units, $unitName);
+        if (!$unit) {
+            $problems[] = 'Line ' . ($index + 1) . ': ' . $item['name'] . ' is kept in ' . $item['unit'] . ' and cannot be entered in ' . $unitName . '.';
+            continue;
+        }
+        $input['_unit_factor'][$index] = $unit['factor'];
+        $input['_unit_name'][$index] = $unit['name'];
+    }
+
+    return $problems;
+}
+
+/**
  * Sales, purchase, debit note, credit note.
  *
  * The person types the value lines and the tax rate; the party line and the tax
@@ -856,8 +889,24 @@ function voucher_compose_trade(array $spec, array $input, array $ledgers, array 
                 $result['errors'][] = 'Line ' . ($index + 1) . ': enter the service description.';
             }
         }
+        // What was typed (8 KG) becomes the item's own unit (8,000 G). The
+        // factor comes from voucher_apply_line_units(), never from the browser.
+        $unitName = '';
+        $unitQty = 0.0;
+        $unitFactor = (float) ($input['_unit_factor'][$index] ?? 1);
+        if ($itemId > 0 && $quantity > 0 && $unitFactor > 0 && $unitFactor !== 1.0) {
+            $unitName = (string) ($input['_unit_name'][$index] ?? '');
+            $unitQty = $quantity;
+            $quantity = round($quantity * $unitFactor, 3);
+            if ($quantity <= 0) {
+                $result['errors'][] = 'Line ' . ($index + 1) . ': the quantity is too small for the unit this item is kept in.';
+            }
+        }
         if ($quantity > 0 && $rate > 0) {
-            $description = trim($description . ' — ' . rtrim(rtrim(number_format($quantity, 3, '.', ''), '0'), '.') . ' × ' . number_format($rate, 2), ' —');
+            $rateText = rtrim(rtrim(number_format($rate, 6), '0'), '.');
+            $rateText = strlen((string) strrchr($rateText, '.')) > 3 ? $rateText : number_format($rate, 2);
+            $description = trim($description . ' — ' . rtrim(rtrim(number_format($unitQty > 0 ? $unitQty : $quantity, 3, '.', ''), '0'), '.')
+                . ($unitName !== '' ? ' ' . $unitName : '') . ' × ' . $rateText, ' —');
         }
         // Stock only moves for a line that names both the goods and how many.
         // An item with no quantity is a description, not a movement.
@@ -874,7 +923,9 @@ function voucher_compose_trade(array $spec, array $input, array $ledgers, array 
             'VAT:' . $lineMode . ':' . number_format($lineRate, 4, '.', ''),
             '',
             $itemId,
-            $quantity
+            $quantity,
+            $unitName,
+            $unitQty
         );
         $taxableTotal += $taxable;
         $taxTotal += $lineTax;
@@ -1122,9 +1173,9 @@ function voucher_compose_journal(array $spec, array $input, array $ledgers, arra
  * item_id and quantity ride along on trade lines: they are what makes a
  * purchase raise the stock as well as the payable.
  */
-function voucher_entry(int $ledgerId, string $side, float $amount, string $memo = '', string $costCentre = '', string $taxCode = '', string $reference = '', int $itemId = 0, float $quantity = 0.0): array
+function voucher_entry(int $ledgerId, string $side, float $amount, string $memo = '', string $costCentre = '', string $taxCode = '', string $reference = '', int $itemId = 0, float $quantity = 0.0, string $unitName = '', float $unitQty = 0.0): array
 {
-    return [
+    $entry = [
         'ledger_id' => $ledgerId,
         'entry_type' => $side === 'credit' ? 'credit' : 'debit',
         'amount' => round($amount, 2),
@@ -1135,6 +1186,13 @@ function voucher_entry(int $ledgerId, string $side, float $amount, string $memo 
         'item_id' => max(0, $itemId),
         'quantity' => round(max(0.0, $quantity), 3),
     ];
+    // Only when the line was typed in a unit other than the item's own.
+    if ($unitName !== '' && $unitQty > 0) {
+        $entry['unit_name'] = mb_substr($unitName, 0, 40);
+        $entry['unit_qty'] = round($unitQty, 3);
+    }
+
+    return $entry;
 }
 
 /**
@@ -1364,11 +1422,14 @@ function voucher_decompose(string $type, array $voucher, array $entries, array $
             // reads well; the columns are what the screen reopens with.
             $description = (string) ($entry['memo'] ?? '');
             $splitAt = $quantity > 0 ? strrpos($description, ' — ') : false;
+            // Reopened as it was typed: 8 KG, not 8,000 G.
+            $typedQty = (float) ($entry['unit_qty'] ?? 0) > 0 ? (float) $entry['unit_qty'] : $quantity;
             $values[] = [
                 'ledger_id' => (int) $entry['ledger_id'],
                 'item_id' => (int) ($entry['item_id'] ?? 0),
-                'qty' => $quantity > 0 ? rtrim(rtrim(number_format($quantity, 3, '.', ''), '0'), '.') : '',
-                'rate' => $quantity > 0 ? number_format($amount / $quantity, 2, '.', '') : '',
+                'qty' => $typedQty > 0 ? rtrim(rtrim(number_format($typedQty, 3, '.', ''), '0'), '.') : '',
+                'unit' => (float) ($entry['unit_qty'] ?? 0) > 0 ? (string) ($entry['unit_name'] ?? '') : '',
+                'rate' => $quantity > 0 ? inv_line_rate($amount, $typedQty) : '',
                 'tax_mode' => $rowTaxMode,
                 'tax_rate' => $rowTaxRate,
                 'amount' => $amount,
@@ -1571,6 +1632,7 @@ function voucher_prefill_from_input(string $type, array $input): array
                 'item_id' => voucher_input_row($input, 'value_item', $index),
                 'description' => voucher_input_row($input, 'value_description', $index),
                 'qty' => voucher_input_row($input, 'value_qty', $index),
+                'unit' => voucher_input_row($input, 'value_unit', $index),
                 'rate' => voucher_input_row($input, 'value_rate', $index),
                 'cost_centre' => voucher_input_row($input, 'value_cost_centre', $index),
                 'amount' => voucher_input_row($input, 'value_amount', $index),

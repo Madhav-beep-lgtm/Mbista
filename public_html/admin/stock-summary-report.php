@@ -459,7 +459,7 @@ $allItemsStmt = db()->prepare("SELECT id, sku, name FROM inventory_items WHERE c
 $allItemsStmt->execute(['cid' => $companyId]);
 $allItems = $allItemsStmt->fetchAll();
 
-$pageTitle = 'Inventory Summary';
+$pageTitle = 'Stock Summary';
 $pageSubtitle = 'Item-wise stock movement and valuation — opening, inward, outward, damage, and closing for the selected period and locations.';
 $pageHero = false;
 $bodyClass = 'admin-layout accounting-module-page stock-summary-page';
@@ -478,8 +478,8 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
 <?php if ($mappingGaps !== []): ?>
 <div class="notice error" role="alert" style="margin-bottom:12px">
     <strong>Ledger mappings need review.</strong>
-    <p style="margin:6px 0">Review the account types below in
-       <a href="<?= e(url('admin/accounting-inventory.php?view=mapping')) ?>">Ledger mapping</a>.
+    <p style="margin:6px 0">Open the item in
+       <a href="<?= e(url('admin/items.php')) ?>">Items</a>, choose Edit, and check its purchase and sales ledgers.
        Existing entries have not been changed.</p>
     <ul style="margin:6px 0 0 18px">
         <?php foreach ($mappingGaps as $gap): ?>
@@ -498,7 +498,7 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
 <?php endif; ?>
 <section class="mbw-card" aria-label="Stock summary filters">
     <div class="mbw-card-head">
-        <h2><?= icon('inventory') ?>Inventory Summary</h2>
+        <h2><?= icon('inventory') ?>Stock Summary</h2>
         <div class="mbw-card-tools">
             <span class="mbw-pill tone-blue"><?= e((string) $fiscalYear['label']) ?></span>
             <?php if ($filters['ledger_id'] > 0): ?>
@@ -506,7 +506,11 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
                 <span class="mbw-pill tone-amber">Ledger: <?= e((string) ($filterLedger['code'] ?? ('#' . $filters['ledger_id']))) ?>
                     <a href="<?= e(url('admin/stock-summary-report.php')) ?>" style="margin-left:4px" title="Clear the ledger filter">✕</a></span>
             <?php endif; ?>
-            <a class="mbw-view-all" href="<?= e(url('admin/stock-summary-report.php?' . $qs)) ?>" title="Refresh with the same filters">&#8635; Refresh</a>
+            <?php if (user_can_do('reports', 'export')): ?>
+            <a class="button secondary" href="?<?= e($qs) ?>&amp;export=excel">Excel</a>
+            <a class="button secondary" href="?<?= e($qs) ?>&amp;export=csv">CSV</a>
+            <a class="button secondary" target="_blank" rel="noopener" href="?<?= e($qs) ?>&amp;export=print">Print</a>
+            <?php endif; ?>
         </div>
     </div>
     <form method="get" class="workspace-form-grid ssr-filter-grid">
@@ -535,20 +539,26 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
                 </div>
             </details>
         </label>
-        <label>Valuation method
-            <select name="valuation">
-                <option value="">All methods</option>
-                <option value="fifo" <?= $filters['valuation'] === 'fifo' ? 'selected' : '' ?>>FIFO</option>
-                <option value="weighted_average" <?= $filters['valuation'] === 'weighted_average' ? 'selected' : '' ?>>Weighted Average</option>
-                <option value="specific" <?= $filters['valuation'] === 'specific' ? 'selected' : '' ?>>Specific Identification</option>
-            </select>
-        </label>
         <label>Stock status
             <select name="status">
                 <option value="">All</option>
                 <option value="positive" <?= $filters['stock_status'] === 'positive' ? 'selected' : '' ?>>Positive stock</option>
                 <option value="zero" <?= $filters['stock_status'] === 'zero' ? 'selected' : '' ?>>Zero stock</option>
                 <option value="negative" <?= $filters['stock_status'] === 'negative' ? 'selected' : '' ?>>Negative stock</option>
+            </select>
+        </label>
+        <?php if ($filters['ledger_id'] > 0): ?>
+            <input type="hidden" name="ledger" value="<?= (int) $filters['ledger_id'] ?>">
+        <?php endif; ?>
+        <details class="ssr-more" <?= $filters['valuation'] !== '' || $filters['group_by'] !== '' || $filters['jewellery_stock_kind'] !== '' || !$filters['zero_movement'] || !$filters['zero_closing'] || $filters['dormant'] || $perPage !== 25 ? 'open' : '' ?>>
+            <summary>More options</summary>
+            <div class="ssr-filter-grid workspace-form-grid">
+        <label>Valuation method
+            <select name="valuation">
+                <option value="">All methods</option>
+                <option value="fifo" <?= $filters['valuation'] === 'fifo' ? 'selected' : '' ?>>FIFO</option>
+                <option value="weighted_average" <?= $filters['valuation'] === 'weighted_average' ? 'selected' : '' ?>>Weighted Average</option>
+                <option value="specific" <?= $filters['valuation'] === 'specific' ? 'selected' : '' ?>>Specific Identification</option>
             </select>
         </label>
         <?php if ($isJewellery): ?><label>Jewellery stock type
@@ -567,9 +577,6 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
                 <?php if ($isJewellery): ?><option value="stock_kind" <?= $filters['group_by'] === 'stock_kind' ? 'selected' : '' ?>>Jewellery stock type</option><?php endif; ?>
             </select>
         </label>
-        <?php if ($filters['ledger_id'] > 0): ?>
-            <input type="hidden" name="ledger" value="<?= (int) $filters['ledger_id'] ?>">
-        <?php endif; ?>
         <label style="flex-direction:row;display:flex;align-items:center;gap:8px"><input type="checkbox" name="zero_movement" <?= $filters['zero_movement'] ? 'checked' : '' ?> style="width:auto;min-height:auto"> Include zero-movement items</label>
         <label style="flex-direction:row;display:flex;align-items:center;gap:8px"><input type="checkbox" name="zero_closing" <?= $filters['zero_closing'] ? 'checked' : '' ?> style="width:auto;min-height:auto"> Include zero closing balance</label>
         <label style="flex-direction:row;display:flex;align-items:center;gap:8px" title="Hides items with no opening balance, no movement and no closing balance."><input type="checkbox" name="dormant" <?= $filters['dormant'] ? 'checked' : '' ?> style="width:auto;min-height:auto"> Show items with no balance or movement</label>
@@ -578,36 +585,16 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
                 <?php foreach ([25, 50, 100, 200] as $pp): ?><option value="<?= $pp ?>" <?= $perPage === $pp ? 'selected' : '' ?>><?= $pp ?></option><?php endforeach; ?>
             </select>
         </label>
-        <div style="display:flex;gap:8px;align-items:flex-end">
+            </div>
+        </details>
+        <div class="ssr-actions">
             <button type="submit" class="button"><?= icon('search') ?>Apply</button>
             <a class="button secondary" href="<?= e(url('admin/stock-summary-report.php')) ?>">Reset</a>
         </div>
     </form>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-        <?php if (user_can_do('reports', 'export')): ?>
-            <a class="button secondary" href="?<?= e($qs) ?>&amp;export=csv" aria-label="Export CSV" title="Export CSV"><?= icon('download') ?></a>
-            <a class="button secondary" href="?<?= e($qs) ?>&amp;export=excel" aria-label="Export Excel" title="Export Excel"><?= icon('analytics') ?></a>
-            <a class="button secondary" target="_blank" href="?<?= e($qs) ?>&amp;export=print" aria-label="Export PDF" title="Export PDF"><?= icon('documents') ?></a>
-        <?php endif; ?>
-        <details class="pr-adjust" style="margin-left:auto">
-            <summary class="button secondary">Columns…</summary>
-            <div class="pr-adjust-form" style="width:230px" id="ssrColumnChooser">
-                <?php foreach ([
-                    'grp-open' => 'Opening Balance', 'grp-in' => 'Purchase / Inward',
-                    'grp-out' => 'Sold / Consumed / Outward', 'grp-dmg' => 'Damage / Write-off',
-                    'grp-close' => 'Closing Balance', 'grp-count' => 'Physical Count',
-                    'grp-other' => 'Valuation / Action',
-                ] as $groupClass => $groupLabel): ?>
-                    <label style="display:flex;gap:8px;align-items:center;font-weight:500">
-                        <input type="checkbox" checked data-col-group="<?= e($groupClass) ?>"> <?= e($groupLabel) ?>
-                    </label>
-                <?php endforeach; ?>
-                
-            </div>
-        </details>
-    </div>
 </section>
 
+<?php if ($countReady && ($countSummary['open'] > 0 || $countSummary['posted'] > 0)): ?>
 <section class="mbw-card" aria-label="Counted closing stock">
     <div class="mbw-card-head">
         <h2><?= icon('inventory') ?>Physical Count</h2>
@@ -615,13 +602,6 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
             <span class="mbw-pill tone-blue"><?= e(app_date($to)) ?><?= $countReady ? ' · ' . e($countScopeLabel) : '' ?></span>
         </div>
     </div>
-    <?php if (!sc_table_ready()): ?>
-        
-    <?php elseif ($countScope === null): ?>
-        <p style="margin:0;color:var(--mbw-muted);font-size:12.5px">
-            Select one location or all locations to enter physical counts.
-        </p>
-    <?php else: ?>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
             <span class="mbw-pill <?= $countSummary['open'] > 0 ? 'tone-amber' : 'tone-blue' ?>"><?= (int) $countSummary['open'] ?> pending</span>
             <?php if ($countSummary['shortfall_qty'] > 0): ?>
@@ -653,13 +633,9 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
         <p style="margin:8px 0 0;color:var(--mbw-muted);font-size:12px">
             Posts all pending counts for <?= e(app_date($to)) ?> at <?= e($countScopeLabel) ?>, including filtered-out items. Items with missing ledger mappings remain pending.
         </p>
-        <?php elseif (!$canPostCount): ?>
-        
-        <?php else: ?>
-        <p style="margin:0;color:var(--mbw-muted);font-size:12px">No pending counts.</p>
         <?php endif; ?>
-    <?php endif; ?>
 </section>
+<?php endif; ?>
 
 <?php if ($countReady && $canPostCount): ?>
     <!-- Every posted row's "Unpost" button belongs to THIS form: a form cannot
@@ -674,8 +650,26 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
 <section class="mbw-card" aria-label="Stock summary table">
     <div class="mbw-card-head">
         <h2>Items (<?= count($rows) ?>)</h2>
-        <div class="mbw-card-tools"><span class="mbw-pill tone-blue">Page <?= $page ?> / <?= $pageCount ?></span></div>
+        <div class="mbw-card-tools"><?php if ($pageCount > 1): ?><span class="mbw-pill tone-blue">Page <?= $page ?> / <?= $pageCount ?></span><?php endif; ?>
+        <details class="pr-adjust" style="margin-left:auto">
+            <summary class="button secondary">Columns…</summary>
+            <div class="pr-adjust-form" style="width:230px" id="ssrColumnChooser">
+                <?php foreach ([
+                    'grp-open' => 'Opening Balance', 'grp-in' => 'Purchase / Inward',
+                    'grp-out' => 'Sold / Consumed / Outward', 'grp-dmg' => 'Damage / Write-off',
+                    'grp-close' => 'Closing Balance', 'grp-count' => 'Physical Count',
+                    'grp-other' => 'Valuation / Action',
+                ] as $groupClass => $groupLabel): ?>
+                    <label style="display:flex;gap:8px;align-items:center;font-weight:500">
+                        <input type="checkbox" checked data-col-group="<?= e($groupClass) ?>"> <?= e($groupLabel) ?>
+                    </label>
+                <?php endforeach; ?>
+                
+            </div>
+        </details>
+        </div>
     </div>
+    <?php if (sc_table_ready() && $countScope === null): ?><p class="muted">Select one location or all locations to enter physical counts.</p><?php endif; ?>
     <?php if ($canPunchCount): ?>
     <form method="post" id="ssrCountSheet">
         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">

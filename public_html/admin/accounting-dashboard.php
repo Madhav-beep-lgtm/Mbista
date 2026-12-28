@@ -975,13 +975,13 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <div><strong>Trial Balance</strong><span>As of <?= e(date('d M', strtotime($asOfDate))) ?></span></div>
         </a>
         <?php if ($showInventoryFeatures): ?>
-            <a class="mbw-qa" href="<?= e(url('admin/accounting-inventory.php')) ?>">
+            <a class="mbw-qa" href="<?= e(url('admin/stock-summary-report.php')) ?>">
                 <span class="mbw-chip is-square tone-purple"><?= icon('layers') ?></span>
-                <div><strong>Stock Movement</strong></div>
+                <div><strong>Stock Summary</strong></div>
             </a>
         <?php endif; ?>
         <?php if ($showManufacturingFeatures): ?>
-            <a class="mbw-qa" href="<?= e(url('admin/accounting-inventory.php')) ?>">
+            <a class="mbw-qa" href="<?= e(url('admin/manufacturing-orders.php')) ?>">
                 <span class="mbw-chip is-square tone-amber"><?= icon('settings') ?></span>
                 <div><strong>Production Order</strong></div>
             </a>
@@ -1100,22 +1100,22 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <section class="mbw-card" data-collapsible aria-label="Inventory alerts">
             <div class="mbw-card-head">
                 <h2>Inventory Alerts</h2>
-                <div class="mbw-card-tools"><a class="mbw-view-all" href="<?= e(url('admin/accounting-inventory.php')) ?>">View All</a></div>
+                <div class="mbw-card-tools"><a class="mbw-view-all" href="<?= e(url('admin/items.php')) ?>">View All</a></div>
             </div>
             <div class="mbw-due-list">
-                <a class="mbw-due" href="<?= e(url('admin/accounting-inventory.php')) ?>">
+                <a class="mbw-due" href="<?= e(url('admin/items.php?stock=low')) ?>">
                     <span class="mbw-chip tone-amber"><?= icon('layers') ?></span>
                     <div><div class="mbw-due-label">Low Stock Items</div><div class="mbw-due-value"><?= (int) $inventoryAlerts['low'] ?> items</div></div>
                 </a>
-                <a class="mbw-due" href="<?= e(url('admin/accounting-inventory.php')) ?>">
+                <a class="mbw-due" href="<?= e(url('admin/items.php?stock=nil')) ?>">
                     <span class="mbw-chip tone-red"><?= icon('close') ?></span>
                     <div><div class="mbw-due-label">Out of Stock Items</div><div class="mbw-due-value"><?= (int) $inventoryAlerts['out'] ?> items</div></div>
                 </a>
-                <a class="mbw-due" href="<?= e(url('admin/accounting-inventory.php')) ?>">
+                <a class="mbw-due" href="<?= e(url('admin/items.php?stock=negative')) ?>">
                     <span class="mbw-chip tone-red"><?= icon('trend-down') ?></span>
                     <div><div class="mbw-due-label">Negative Stock Items</div><div class="mbw-due-value"><?= (int) $inventoryAlerts['negative'] ?> items</div></div>
                 </a>
-                <a class="mbw-due" href="<?= e(url('admin/accounting-inventory.php')) ?>">
+                <a class="mbw-due" href="<?= e(url('admin/items.php?item_status=inactive')) ?>">
                     <span class="mbw-chip tone-gray"><?= icon('layers') ?></span>
                     <div><div class="mbw-due-label">Inactive Items</div><div class="mbw-due-value"><?= (int) $inventoryAlerts['inactive'] ?> items</div></div>
                 </a>

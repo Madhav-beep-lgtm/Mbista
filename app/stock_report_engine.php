@@ -492,7 +492,7 @@ function sr_stock_summary_build(int $companyId, array $f): array
                 ? sr_weight((float) $closing['qty'] * $netEach * ((float) $item['jw_fineness'] / 1000))
                 : null,
             'item_type' => $displayType,
-            'item_type_label' => sr_item_type_labels()[$displayType] ?? ucfirst($displayType),
+            'item_type_label' => sr_item_type_labels()[$displayType] ?? ucfirst(str_replace('_', ' ', $displayType)),
             'stock_group' => (string) ($item['category'] ?? ''),
             'jewellery_stock_kind' => (string) ($item['jewellery_stock_kind'] ?? ''),
             'jewellery_stock_kind_label' => match ((string) ($item['jewellery_stock_kind'] ?? '')) {
@@ -661,6 +661,31 @@ function sr_txn_costs(int $companyId, array $item): array
 }
 
 /**
+ * Stock movements no accounting entry stands behind.
+ *
+ * A purchase entered as a voucher is NOT one of them even though its movement
+ * has no voucher_id: the purchase voucher already debits the stock ledger.
+ * Posting a second entry for it would count the same goods twice.
+ */
+function sr_movements_without_entry(int $companyId): array
+{
+    $hasSource = column_exists('inventory_transactions', 'source_voucher_id');
+    $stmt = db()->prepare('SELECT t.*, i.sku' . ($hasSource ? ', sv.status AS source_voucher_status' : '') . '
+        FROM inventory_transactions t
+        JOIN inventory_items i ON i.id = t.item_id'
+        . ($hasSource ? ' LEFT JOIN vouchers sv ON sv.id = t.source_voucher_id' : '') . '
+        WHERE t.company_id = :cid AND t.voucher_id IS NULL'
+        . (column_exists('inventory_transactions', 'jewellery_stock_txn_id') ? ' AND t.jewellery_stock_txn_id IS NULL' : '') . '
+        ORDER BY t.item_id, t.transaction_date ASC, t.id ASC');
+    $stmt->execute(['cid' => $companyId]);
+
+    return array_values(array_filter(
+        $stmt->fetchAll(PDO::FETCH_ASSOC),
+        static fn (array $t): bool => in_array(sr_movement_posting($t), ['missing', 'none'], true)
+    ));
+}
+
+/**
  * What is missing between the stock subledger and the GL, so the
  * reconciliation report can EXPLAIN its difference instead of just showing it:
  * unposted movements that have a posting plan (with their replayed values),
@@ -670,15 +695,8 @@ function sr_txn_costs(int $companyId, array $item): array
 function sr_unposted_summary(int $companyId): array
 {
     $result = ['movements' => 0, 'movements_value' => 0.0, 'manufacturing' => 0, 'openings' => 0, 'openings_value' => 0.0];
-    $jewelleryExclusion = column_exists('inventory_transactions', 'jewellery_stock_txn_id')
-        ? ' AND t.jewellery_stock_txn_id IS NULL'
-        : '';
-    $stmt = db()->prepare('SELECT t.id, t.item_id, t.transaction_type, t.qty_in, t.qty_out
-        FROM inventory_transactions t WHERE t.company_id = :cid AND t.voucher_id IS NULL'
-        . $jewelleryExclusion);
-    $stmt->execute(['cid' => $companyId]);
     $byItem = [];
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $t) {
+    foreach (sr_movements_without_entry($companyId) as $t) {
         $type = (string) $t['transaction_type'];
         if (in_array($type, SR_LOCATION_TYPES, true) || $type === 'opening') {
             continue;
@@ -731,16 +749,7 @@ function sr_unposted_summary(int $companyId): array
 function sr_post_missing_movement_vouchers(int $companyId, int $userId): array
 {
     $result = ['posted' => 0, 'posted_value' => 0.0, 'skipped' => [], 'manufacturing' => 0];
-    $jewelleryExclusion = column_exists('inventory_transactions', 'jewellery_stock_txn_id')
-        ? ' AND t.jewellery_stock_txn_id IS NULL'
-        : '';
-    $stmt = db()->prepare('SELECT t.*, i.sku FROM inventory_transactions t
-        JOIN inventory_items i ON i.id = t.item_id
-        WHERE t.company_id = :cid AND t.voucher_id IS NULL'
-        . $jewelleryExclusion
-        . ' ORDER BY t.item_id, t.transaction_date ASC, t.id ASC');
-    $stmt->execute(['cid' => $companyId]);
-    $txns = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $txns = sr_movements_without_entry($companyId);
     $itemCache = [];
     $costCache = [];
     foreach ($txns as $t) {
@@ -1151,6 +1160,12 @@ function sr_inventory_gl_diagnostics(int $companyId, string $asAt): array
             }
 
             $voucherId = (int) ($transaction['voucher_id'] ?? 0);
+            // Goods bought (or sent back) on a voucher have no second voucher of
+            // their own: the purchase itself debits the stock ledger. Sales do
+            // post a separate cost entry, so theirs still has to exist.
+            if ($voucherId <= 0 && in_array($type, ['purchase', 'purchase_return'], true)) {
+                $voucherId = (int) ($transaction['source_voucher_id'] ?? 0);
+            }
             if ($voucherId <= 0) {
                 $voucherId = (int) ($transaction['jewellery_voucher_id'] ?? 0);
             }
@@ -1853,6 +1868,36 @@ function sr_purge_sample_inventory(int $companyId, int $userId, string $skuPrefi
 }
 
 /**
+ * Whether a stock movement reached the books, in one word.
+ *
+ * posted   its voucher is posted
+ * waiting  its voucher is still a draft or awaiting approval
+ * none     nothing to post (a move between our own locations)
+ * missing  stock moved and no accounting entry exists for it
+ */
+function sr_movement_posting(array $t): string
+{
+    $type = (string) $t['transaction_type'];
+    if (in_array($type, SR_LOCATION_TYPES, true)) {
+        return 'none';
+    }
+    if ((int) ($t['voucher_id'] ?? 0) > 0) {
+        return (string) ($t['voucher_status'] ?? '') === 'posted' ? 'posted' : 'waiting';
+    }
+    // On a purchase the voucher itself carries the stock entry. A sale owes a
+    // separate cost entry, unless the books are periodic and keep none.
+    if ((int) ($t['source_voucher_id'] ?? 0) > 0
+        && (in_array($type, ['purchase', 'purchase_return'], true) || inv_accounting_method((int) $t['company_id']) === 'periodic')) {
+        return (string) ($t['source_voucher_status'] ?? '') === 'posted' ? 'posted' : 'waiting';
+    }
+    if ((int) ($t['jewellery_stock_txn_id'] ?? 0) > 0) {
+        return 'posted';
+    }
+
+    return 'missing';
+}
+
+/**
  * Stock Ledger drill-down: every movement of one item up to $to with running
  * quantity/value/rate from the same replay. Rows before $from are collapsed
  * into the opening line.
@@ -1865,9 +1910,17 @@ function sr_stock_ledger(int $companyId, int $itemId, string $from, string $to, 
     if (!$item) {
         return ['item' => null, 'opening' => null, 'rows' => []];
     }
-    $txnStmt = db()->prepare('SELECT t.*, v.voucher_no, v.status AS voucher_status, w.name AS warehouse_name, tw.name AS to_warehouse_name
+    // The document a person recognises is the one they entered: the purchase or
+    // the sale. The cost journal behind a sale is only the fallback.
+    $hasSource = column_exists('inventory_transactions', 'source_voucher_id');
+    $hasParty = column_exists('vouchers', 'party_id') && table_exists('accounting_parties');
+    $txnStmt = db()->prepare('SELECT t.*, v.voucher_no, v.status AS voucher_status, w.name AS warehouse_name, tw.name AS to_warehouse_name'
+        . ($hasSource ? ', sv.voucher_no AS source_voucher_no, sv.status AS source_voucher_status' : '')
+        . ($hasParty ? ', p.name AS party_name' : '') . '
         FROM inventory_transactions t
-        LEFT JOIN vouchers v ON v.id = t.voucher_id
+        LEFT JOIN vouchers v ON v.id = t.voucher_id'
+        . ($hasSource ? ' LEFT JOIN vouchers sv ON sv.id = t.source_voucher_id' : '')
+        . ($hasParty ? ' LEFT JOIN accounting_parties p ON p.id = ' . ($hasSource ? 'COALESCE(sv.party_id, v.party_id)' : 'v.party_id') : '') . '
         LEFT JOIN warehouses w ON w.id = t.warehouse_id
         LEFT JOIN warehouses tw ON tw.id = t.to_warehouse_id
         WHERE t.company_id = :cid AND t.item_id = :iid AND t.transaction_date <= :to
@@ -1913,10 +1966,15 @@ function sr_stock_ledger(int $companyId, int $itemId, string $from, string $to, 
             'voucher_status' => (string) ($t['voucher_status'] ?? ''),
             'ref_no' => (string) ($t['ref_no'] ?? ''),
             'type' => $type,
+            'id' => (int) $t['id'],
+            'document_id' => (int) ($t['source_voucher_id'] ?? 0) ?: (int) ($t['voucher_id'] ?? 0),
+            'document_no' => (string) (($t['source_voucher_no'] ?? '') ?: ($t['voucher_no'] ?? '')),
+            'party' => (string) ($t['party_name'] ?? ''),
+            'posting' => sr_movement_posting($t),
             'warehouse' => (string) ($t['warehouse_name'] ?? ''),
             'to_warehouse' => (string) ($t['to_warehouse_name'] ?? ''),
             'in_qty' => $qtyIn > INV_EPSILON ? inv_round_qty($qtyIn) : 0.0,
-            'in_rate' => $qtyIn > INV_EPSILON ? round((float) $t['rate'], 2) : 0.0,
+            'in_rate' => $qtyIn > INV_EPSILON ? round((float) $t['rate'], 6) : 0.0,
             'in_amount' => $qtyIn > INV_EPSILON && !$isLocation ? $cost : 0.0,
             'out_qty' => $qtyOut > INV_EPSILON ? inv_round_qty($qtyOut) : 0.0,
             'out_rate' => $qtyOut > INV_EPSILON ? sr_rate($cost, $qtyOut) : 0.0,

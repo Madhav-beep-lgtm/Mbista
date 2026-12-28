@@ -60,46 +60,59 @@ document.addEventListener('DOMContentLoaded', () => {
       .map((heading, index) => index)
       .filter((index) => index > 5 && index !== statusIndex && index !== headings.length - 1);
 
-    secondaryIndexes.forEach((columnIndex) => {
-      table.querySelectorAll('tr').forEach((row) => {
-        if (row.children[columnIndex]) {
-          row.children[columnIndex].dataset.secondaryColumn = '';
+    // A total that spans several columns has to shrink with the ones hidden
+    // beneath it, or its figures slide under the wrong headings.
+    const spanningCells = [];
+    table.querySelectorAll('tr').forEach((row) => {
+      let columnIndex = 0;
+      Array.from(row.children).forEach((cell) => {
+        const span = cell.colSpan || 1;
+        const hidden = secondaryIndexes.filter((index) => index >= columnIndex && index < columnIndex + span).length;
+        if (hidden === span) {
+          cell.dataset.secondaryColumn = '';
+        } else if (hidden > 0) {
+          spanningCells.push({ cell, span, hidden });
         }
+        columnIndex += span;
       });
     });
 
     const pageKey = window.location.pathname.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'page';
-    const storageKey = `columns:${pageKey}:${tableIndex}`;
-    let columnMode = 'main';
+    // A report shows every column until somebody asks for fewer: a stock
+    // ledger without its balance is not a stock ledger. Lists start short.
+    const usualMode = document.body.classList.contains('reports-center-page') || table.dataset.columns === 'all' ? 'all' : 'main';
+    const storageKey = `column-choice:${pageKey}:${tableIndex}`;
+    let columnMode = usualMode;
     try {
-      columnMode = localStorage.getItem(storageKey) === 'all' ? 'all' : 'main';
+      columnMode = localStorage.getItem(storageKey) || usualMode;
     } catch (error) {
-      columnMode = 'main';
+      columnMode = usualMode;
     }
 
     const control = document.createElement('div');
     control.className = 'column-view-control no-print';
     control.setAttribute('aria-label', 'Columns');
-    control.innerHTML = '<span>Columns:</span><button type="button" data-column-mode="main">Main</button><span>/</span><button type="button" data-column-mode="all">All</button>';
+    control.innerHTML = '<span>Columns:</span><button type="button" class="button secondary" data-column-mode="main">Main</button><span>/</span><button type="button" class="button secondary" data-column-mode="all">All</button>';
     wrapper.before(control);
 
     const applyColumnMode = (mode) => {
       columnMode = mode === 'all' ? 'all' : 'main';
       table.classList.toggle('is-main-columns', columnMode === 'main');
+      spanningCells.forEach(({ cell, span, hidden }) => { cell.colSpan = columnMode === 'main' ? span - hidden : span; });
       control.querySelectorAll('[data-column-mode]').forEach((button) => {
         button.setAttribute('aria-pressed', button.dataset.columnMode === columnMode ? 'true' : 'false');
       });
-      try {
-        localStorage.setItem(storageKey, columnMode);
-      } catch (error) {
-        // Storage can be unavailable in private browsing.
-      }
     };
 
     control.addEventListener('click', (event) => {
       const button = event.target.closest('[data-column-mode]');
       if (button) {
         applyColumnMode(button.dataset.columnMode);
+        try {
+          localStorage.setItem(storageKey, columnMode);
+        } catch (error) {
+          // Storage can be unavailable in private browsing.
+        }
       }
     });
     applyColumnMode(columnMode);
@@ -954,7 +967,8 @@ document.addEventListener('DOMContentLoaded', () => {
     accounting: {
       party_id: 'admin/create-account.php',
       ledger_id: 'admin/create-account.php',
-      item_id: 'admin/accounting-inventory.php?view=inventory',
+      item_id: 'admin/items.php?section=item',
+      'value_item[]': 'admin/items.php?section=item',
       group_id: 'admin/create-account.php?level=group',
       // The specialised voucher screens name each ledger slot for the job it
       // does — the bank a payment leaves, the head a sale credits — so every

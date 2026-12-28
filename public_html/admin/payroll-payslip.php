@@ -201,10 +201,10 @@ $fmt = static fn (float $n): string => number_format($n, 2);
         </table>
     <?php endif; ?>
     <?php
-    $taxableRemuneration = round((float) $line['assessable_annual'] / 12, 2);
+    $taxableRemuneration = payroll_line_taxable_month($line);
     ?>
     <p class="ps-note">
-        Taxable remuneration this month: <?= e($sym) ?><?= $fmt($taxableRemuneration) ?> (assessable annual ÷ 12).
+        Taxable remuneration this month: <?= e($sym) ?><?= $fmt($taxableRemuneration) ?> <?= (float) $line['retirement_employer_month'] > 0 ? '(includes the employer retirement contribution)' : '' ?>.
         Run status: <?= e(ucfirst((string) $line['run_status'])) ?>.
         Calculated under rule version: <?= e((string) ($trace['tax_version_label'] ?? '-')) ?>. This is a system-generated payslip.
     </p>

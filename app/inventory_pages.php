@@ -4,10 +4,10 @@ declare(strict_types=1);
 function inventory_pages(): array
 {
     return [
-        'warehouses' => ['file'=>'inventory-warehouses.php', 'view'=>'inventory', 'title'=>'Warehouses / Locations'],
+        'warehouses' => ['file'=>'inventory-warehouses.php', 'view'=>'inventory', 'title'=>'Warehouses'],
         'opening' => ['file'=>'inventory-opening.php', 'view'=>'inventory', 'title'=>'Opening Stock'],
-        'purchase' => ['file'=>'inventory-purchases.php', 'view'=>'inventory', 'title'=>'Purchase History'],
-        'sale' => ['file'=>'inventory-sales.php', 'view'=>'inventory', 'title'=>'Sales & Returns'],
+        'purchase' => ['file'=>'inventory-purchases.php', 'view'=>'inventory', 'title'=>'Purchases'],
+        'sale' => ['file'=>'inventory-sales.php', 'view'=>'inventory', 'title'=>'Sales'],
         'adjust' => ['file'=>'inventory-adjustments.php', 'view'=>'inventory', 'title'=>'Stock Adjustments'],
         'transfer' => ['file'=>'inventory-transfers.php', 'view'=>'inventory', 'title'=>'Stock Transfers'],
         'valuation' => ['file'=>'inventory-valuation.php', 'view'=>'valuation', 'title'=>'Valuation & NRV'],

@@ -61,6 +61,9 @@ declare(strict_types=1);
                 if (input.type === 'checkbox') { input.checked = !!value; }
                 else if (value !== null && value !== undefined && value !== '' && !(typeof value === 'number' && value === 0)) {
                     input.value = value;
+                    // A choice whose options depend on another field (the unit
+                    // follows the item) is settled once they are there.
+                    if (input.tagName === 'SELECT' && input.value !== String(value)) { input.setAttribute('data-wanted', value); }
                 }
             });
         }

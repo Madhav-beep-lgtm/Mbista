@@ -4154,5 +4154,21 @@ function accounting_module_repair_database(): array
         }
     });
 
+    $run('Voucher lines keep their unit, stock cost keeps its decimals (migration 138)', static function (): void {
+        // quantity stays in the item's own unit; these two only remember what
+        // was typed (8 KG against an item counted in grams).
+        if (accounting_repair_column_exists('voucher_entries', 'quantity')) {
+            accounting_repair_add_column('voucher_entries', 'unit_name', '`unit_name` VARCHAR(40) DEFAULT NULL AFTER `quantity`');
+            accounting_repair_add_column('voucher_entries', 'unit_qty', '`unit_qty` DECIMAL(14,3) DEFAULT NULL AFTER `unit_name`');
+        }
+        // Two decimals valued goods at 2.67035 a gram at 2.67. Widening keeps
+        // every stored figure exactly as it is.
+        $scale = db()->query("SELECT NUMERIC_SCALE FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'inventory_transactions' AND COLUMN_NAME = 'rate'")->fetchColumn();
+        if ($scale !== false && (int) $scale < 6) {
+            db()->exec('ALTER TABLE `inventory_transactions` MODIFY COLUMN `rate` DECIMAL(18,6) NOT NULL DEFAULT 0.000000');
+        }
+    });
+
     return $errors;
 }

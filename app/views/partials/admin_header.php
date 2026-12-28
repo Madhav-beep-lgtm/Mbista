@@ -97,8 +97,8 @@ if ($pageBreadcrumb === null) {
         $pageBreadcrumb = $headerTrailReports;
     } elseif (in_array($headerScript, $headerPayrollScripts, true)) {
         $pageBreadcrumb = [['Home', 'admin/index.php'], ['Payroll', 'admin/payroll.php']];
-    } elseif (in_array($headerScript, ['items.php', 'accounting-inventory.php', 'stock-summary-report.php', 'stock-ledger.php'], true)) {
-        $pageBreadcrumb = array_merge($headerTrailHome, [['Inventory Management', 'admin/accounting-inventory.php']]);
+    } elseif (in_array($headerScript, ['items.php', 'accounting-inventory.php', 'stock-summary-report.php', 'stock-ledger.php', 'item-profit.php', 'stock-check.php', 'stock-transfer-view.php'], true)) {
+        $pageBreadcrumb = array_merge($headerTrailHome, [['Inventory Management', 'admin/items.php']]);
     } elseif ($headerScript === 'fixed-assets.php') {
         $pageBreadcrumb = $headerView === 'leases'
             ? array_merge($headerTrailHome, [['NFRS Compliance', '']])
