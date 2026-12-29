@@ -64,6 +64,8 @@ function work_notice_name(int $userId): string
 /** $userIds were just given this task (or, with $step, a step of it). */
 function work_notice_task_given(int $taskId, array $userIds, int $actorId, string $step = ''): void
 {
+    // In their messages and on their phone too, whatever the email switch says.
+    chat_task_given($taskId, $userIds, $actorId, $step);
     $stmt = db()->prepare('SELECT t.*, cp.organization_name FROM client_tasks t INNER JOIN client_profiles cp ON cp.id = t.client_id WHERE t.id = ?');
     $stmt->execute([$taskId]);
     $task = $stmt->fetch(PDO::FETCH_ASSOC);

@@ -1726,7 +1726,7 @@ body.sidebar-collapsed .admin-nav a .ui-icon { width: 18px; height: 18px; }
 /* Icons drawn as filled shapes instead of lines. */
 svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 
-@media screen {
+@media all {
   /* Pine and Marigold: dark green menu, marigold active item, IBM Plex Sans, two-tone icons. */
   html[data-theme="pine"] {
     --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", "Noto Sans Devanagari", sans-serif;
@@ -1826,7 +1826,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 /* 3D layer: raised buttons that press down, coloured icon tiles and lifted cards.
    Screen only (print keeps the flat look). Loaded after the other sources, so it
    restyles without moving anything. Icon colour comes from data-icon (helpers.php icon()). */
-@media screen {
+@media all {
   :root {
     --d3-edge: rgba(15, 35, 55, .16);
     --d3-shine: inset 0 1px 0 rgba(255, 255, 255, .55);
@@ -2022,7 +2022,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
    Tidy-up: buttons that had no style, ticks, field alignment, card layout
    and spacing. Screen only; nothing moves to another place on the page.
    ====================================================================== */
-@media screen {
+@media all {
   :root { --mbw-gold: #D9A21B; --mbw-sidebar: var(--tone-800); }
 
   /* Buttons written without a class (Save, Send, Apply, Create...) get the
@@ -2154,7 +2154,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 }
 
 /* ---------- Layout polish (2026-12-28) ---------- */
-@media screen {
+@media all {
   /* Top bar: the year picker shows its whole label, the subsidiary picker
      stays a sensible width and the search box leaves room for the buttons. */
   #fy-switcher-form { flex: 0 0 auto; }
@@ -2226,7 +2226,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
    Accept = green; Delete = red; Decline = white with red text.
    Comes last so it replaces the raised buttons above.
    ====================================================================== */
-@media screen {
+@media all {
   :root {
     --pill-primary: var(--color-primary); --pill-primary-hover: var(--color-primary-hover);
     --pill-border: #d6d3cf; --pill-disabled-bg: #ebe9e6; --pill-disabled-text: #9a9893;
@@ -2308,12 +2308,12 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   input[type="file"]::file-selector-button { border: 1px solid var(--pill-border); border-radius: 999px; background: #fff; box-shadow: none; font-weight: 700; }
   input[type="file"]::file-selector-button:hover { background: var(--color-primary-soft); }
 }
-@media screen {
+@media all {
   /* Each sign-in page keeps its own site colour. */
   .auth3-submit { border-color: var(--a, var(--pill-primary)); background: var(--a, var(--pill-primary)); }
   .auth3-submit:hover { border-color: var(--a-hover, var(--pill-primary-hover)); background: var(--a-hover, var(--pill-primary-hover)); }
 }
-@media screen {
+@media all {
   /* Admin > Website Content: firm details in two clear groups. */
   .wc-firm .wc-group-title { margin: 18px 0 10px; padding-top: 14px; border-top: 1px solid var(--color-border); color: var(--color-text-muted); font-size: 11.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
   .wc-firm form > .wc-group-title:first-of-type { margin-top: 8px; }
@@ -2326,14 +2326,14 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 }
 @media screen and (max-width: 1000px) { .wc-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media screen and (max-width: 640px) { .wc-grid-2, .wc-grid-3 { grid-template-columns: 1fr; } }
-@media screen {
+@media all {
   /* Row actions as small round icons (name shows on hover). */
   .chart-accounts-page .coa-row-actions { flex-wrap: nowrap; gap: 4px; }
   .chart-accounts-page .coa-action.is-icon { width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; border-radius: 50%; color: var(--color-text-muted); }
   .chart-accounts-page .coa-action.is-icon:hover { color: var(--color-primary); }
   .chart-accounts-page .coa-action.is-icon .ui-icon, .chart-accounts-page .coa-action.is-icon svg { width: 15px; height: 15px; }
 }
-@media screen {
+@media all {
   /* Row "Actions" menu: one small button per row opens a list of coloured actions. */
   .row-menu { position: relative; display: inline-block; }
   .row-menu > summary { list-style: none; }
@@ -2376,7 +2376,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   .row-menu-sep { height: 1px; margin: 4px 6px; background: var(--color-border); }
   .row-menu-label { display: block; padding: 6px 10px 2px; color: var(--color-text-muted); font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
 }
-@media screen {
+@media all {
   .row-menu-item.tone-slate { --tone: var(--tone-700); }
   .row-menu-item.tone-gray { --tone: var(--tone-500); }
   .row-menu-list > form > .row-menu-item + .row-menu-item { margin-top: 2px; }
@@ -2384,14 +2384,14 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   td:has(> .row-menu-auto) { white-space: nowrap; }
 }
 @media print { .row-menu, .row-menu-list { display: none !important; } }
-@media screen {
+@media all {
   .voucher-action-menu { border-radius: 12px; box-shadow: 0 12px 32px -10px rgba(15, 35, 55, .35), 0 2px 6px rgba(15, 35, 55, .08); }
   summary.row-menu-item { list-style: none; }
   summary.row-menu-item::-webkit-details-marker { display: none; }
 }
 
 /* ---- Chat-style Messages (2026-12-28) ---- */
-@media screen {
+@media all {
   .chat-app { --chat-brand: var(--color-primary); --chat-mine: var(--color-primary); --chat-other: #ffffff; --chat-wall: var(--tone-100);
     display: grid; grid-template-columns: 340px minmax(0, 1fr); height: calc(100vh - 190px); min-height: 480px;
     background: #fff; border: 1px solid var(--mbw-border, var(--tone-200)); border-radius: 16px; overflow: hidden;
@@ -2487,6 +2487,59 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   button.chat-send:hover { filter: brightness(1.08); }
   button.chat-send svg { margin-left: -2px; }
 
+  .chat-at { font-weight: 700; color: var(--color-primary); background: var(--color-primary-soft); border-radius: 5px; padding: 0 3px; }
+  .chat-msg.is-mine .chat-at { color: #fff; background: rgba(255,255,255,.2); }
+  .can-tag .chat-sender, .can-tag .chat-at { cursor: pointer; }
+  .can-tag .chat-sender:hover { text-decoration: underline; }
+  .chat-tagger { font-size: 1.2rem; font-weight: 700; line-height: 1; }
+  .chat-composer { position: relative; flex-wrap: wrap; }
+  .chat-composer > button.chat-attach { border: 0; background: none; box-shadow: none; min-height: 0; }
+  .chat-composer > button.chat-attach:hover { background: var(--tone-200); }
+  .chat-composer > .chat-attach + .chat-attach { margin-left: -6px; }
+  .chat-at-menu { position: absolute; z-index: 6; left: 14px; bottom: calc(100% - 4px); width: min(300px, calc(100% - 28px)); max-height: 240px; overflow-y: auto; padding: 6px;
+    background: #fff; border: 1px solid var(--mbw-border, var(--tone-200)); border-radius: 14px; box-shadow: 0 14px 34px -12px rgba(15,35,55,.4); }
+  .chat-at-menu[hidden] { display: none; }
+  .chat-at-menu button { display: block; width: 100%; min-height: 42px; padding: 8px 12px; border: 0; border-radius: 9px; background: none; box-shadow: none; color: var(--tone-900); font-weight: 600; text-align: left; }
+  .chat-at-menu button[aria-selected="true"], .chat-at-menu button:hover { background: var(--color-primary-soft); color: var(--color-primary); }
+  .chat-error { flex: 1 0 100%; margin: 0; font-size: .88rem; font-weight: 600; color: #b42318; }
+  .chat-error[hidden] { display: none; }
+  .chat-msg.is-waiting .chat-bubble { opacity: .7; }
+  .chat-task { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 0 4px; padding: 8px 12px; border-radius: 10px; background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; font-size: .88rem; text-decoration: none; }
+  .chat-task svg { width: 17px; height: 17px; }
+  .chat-msg.is-mine .chat-task { background: rgba(255,255,255,.18); color: #fff; }
+  .chat-get-app { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; margin-right: 10px; padding: 7px 13px 7px 9px; border-radius: 999px; background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; font-size: .85rem; text-decoration: none; }
+  .chat-get-app svg { width: 17px; height: 17px; }
+
+  /* The Messages app: the chat is the whole screen. */
+  body.chat-standalone { margin: 0; min-height: 0; background: #fff; overflow: hidden; }
+  .chat-standalone .chat-app { height: var(--chat-h, 100dvh) !important; min-height: 0; border: 0; border-radius: 0; box-shadow: none; }
+  .chat-standalone .chat-side-head { padding-top: calc(14px + env(safe-area-inset-top)); }
+  .chat-standalone .chat-head { padding-top: calc(12px + env(safe-area-inset-top)); }
+  .chat-standalone .chat-composer { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .chat-standalone textarea, .chat-standalone input, .chat-standalone select { font-size: 16px; }
+  body.chat-signin { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px 18px; background: var(--tone-100); }
+  .chat-signin main { width: 100%; max-width: 400px; text-align: center; }
+  .chat-signin main > img { border-radius: 20px; }
+  .chat-signin h1 { margin: 12px 0 0; font-size: 1.6rem; }
+  .chat-signin main > p { margin: 0 0 18px; color: var(--tone-600); }
+  .chat-signin form { display: grid; gap: 14px; padding: 20px 18px; border: 1px solid var(--tone-200); border-radius: 18px; background: #fff; text-align: left; }
+  .chat-signin form label { display: grid; gap: 6px; font-weight: 600; }
+  .chat-signin form input { width: 100%; min-height: 48px; font-size: 16px; }
+  .chat-signin form button { min-height: 50px; width: 100%; justify-content: center; border-radius: 999px; font-size: 1rem; }
+  .chat-signin form small { color: var(--tone-600); }
+  .chat-signin form button, .chat-card button, .chat-standalone .chat-new-form button[type="submit"], .chat-standalone .chat-empty .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: var(--color-primary); color: #fff; font-weight: 600; font-family: inherit; text-decoration: none; cursor: pointer; }
+  .chat-standalone .chat-new-form button[type="submit"], .chat-standalone .chat-empty .button { min-height: 48px; padding: 0 26px; border-radius: 999px; font-size: 1rem; }
+  .chat-signin button:disabled, .chat-standalone button:disabled { opacity: .6; }
+  .chat-side-top { padding: 0 16px 8px; display: grid; gap: 8px; }
+  .chat-side-top:empty { display: none; }
+  .chat-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--color-primary-soft); color: var(--tone-900); font-size: .9rem; line-height: 1.4; }
+  .chat-card[hidden] { display: none; }
+  .chat-card.is-bad { background: #fbe6e4; color: #8f1d13; }
+  .chat-card button { flex: none; min-height: 40px; padding: 0 16px; border-radius: 999px; }
+  .chat-side-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--mbw-border, var(--tone-200)); font-size: .88rem; color: var(--tone-600); }
+  .chat-side-foot span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-side-foot button { flex: none; min-height: 40px; padding: 0 14px; border: 1px solid var(--tone-300); border-radius: 999px; background: #fff; color: var(--tone-700); box-shadow: none; }
+
   .chat-pane:has(.chat-new) { background: #fff; }
   .chat-new { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px; background: #fff; }
   .chat-contacts { max-width: 680px; margin-top: 14px; }
@@ -2528,7 +2581,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 @media print { .chat-side, .chat-composer, .chat-back { display: none !important; } .chat-app { display: block; height: auto; border: 0; box-shadow: none; } .chat-body { overflow: visible; background: none; } }
 
 /* ---- Delete company (Company Management) ---- */
-@media screen {
+@media all {
   .company-delete-card { border-color: #fda29b; }
   .company-delete-reasons { margin: 10px 0 14px; padding-left: 20px; display: grid; gap: 4px; }
   .company-delete-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; margin-top: 14px; }
@@ -2545,7 +2598,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 }
 
 /* ---- Users page ---- */
-@media screen {
+@media all {
   .users-workflow-page .uw-summary-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
   .users-workflow-page .uw-summary-grid .mbw-kpi { min-height: 0; padding: 14px 16px; align-items: center; }
   .users-workflow-page .uw-summary-grid .mbw-chip { width: 36px; height: 36px; flex: 0 0 36px; }
@@ -2574,7 +2627,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 @media screen and (max-width: 640px) { .users-workflow-page .uw-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .users-workflow-page .uw-summary-grid .mbw-chip { display: none; } .uw-profile-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ---- Attendance board ---- */
-@media screen {
+@media all {
   .att-cards { margin-bottom: 14px; }
   .att-table td { vertical-align: top; }
   .att-sub { display: block; margin-top: 2px; color: var(--color-text-muted); font-size: 12px; }
@@ -2623,7 +2676,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 }
 
 /* ---- Nepali calendars: the date box and the one in the top bar ---- */
-@media screen {
+@media all {
   .np-cal { box-sizing: border-box; width: 348px; max-width: calc(100vw - 16px); padding: 14px; overflow: hidden auto; border: 1px solid var(--tone-300); border-radius: 14px; background: #fff; color: var(--tone-800); font-size: 14px; font-weight: 400; line-height: 1.3; text-align: center; white-space: normal; box-shadow: 0 18px 40px -16px rgba(12, 74, 110, .45); }
   .np-nav { display: grid; grid-template-columns: 34px minmax(0, 1fr) 96px 34px; gap: 6px; align-items: center; }
   .np-cal .np-nav select { width: 100%; min-width: 0; height: 34px; min-height: 0 !important; margin: 0; padding: 0 4px 0 10px !important; border: 1px solid var(--tone-300); border-radius: 9px; background-color: #fff; font-size: 14px; font-weight: 600; }
@@ -2657,7 +2710,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 }
 
 /* ---- Tasks, Tickets and Fixed Assets: cards, boards, graphs, coloured buttons (tk-) ---- */
-@media screen {
+@media all {
   .tk-page { --tk-line: var(--tone-200); --tk-muted: var(--tone-600); display: grid; gap: 16px; min-width: 0; }
   .tk-page > * { margin: 0 !important; min-width: 0; }
   .tk-page [hidden] { display: none !important; }
@@ -2879,7 +2932,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 /* ======================================================================
    One look for boxes, forms, tabs and lists (2026-12-29).
    ====================================================================== */
-@media screen {
+@media all {
   /* Hidden labels inside a scrolling table must not widen the page. */
   .mbw-tablewrap, .table-responsive, .plain-tablewrap, .rc-table-scroll, .prx-scroll { position: relative; }
   .plain-tablewrap { border-radius: var(--radius-control); }
@@ -2987,7 +3040,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   .vch-grid .frm-entries td.vch-act::before { content: none; }
   .voucher-entry-page .vch-grid .vch-table td[data-line-total] { padding: 0; text-align: right; }
 }
-@media screen {
+@media all {
   .modal-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: var(--space-4); white-space: normal; }
   .modal-foot { display: flex; grid-column: 1 / -1; justify-content: flex-end; }
   td .modal-head h3 { font-size: 16px; white-space: normal; }
@@ -2996,7 +3049,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   .admin-page-line .page-head-actions .button { min-height: 34px; }
 }
 @media screen and (max-width: 640px) { .modal-form { grid-template-columns: minmax(0, 1fr); } }
-@media screen {
+@media all {
   table.dense-list :is(th, td) { padding: 8px 7px; font-size: 12.5px; }
   .voucher-actions-cell .voucher-actions-toggle { padding: 0 10px; gap: 6px; }
   .jw-page-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
@@ -3009,7 +3062,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   :is(.voucher-type-sales, .voucher-type-purchase, .voucher-type-debit_note, .voucher-type-credit_note) .vch-table { min-width: 1000px !important; }
   .voucher-entry-page .vch-table td { padding: 8px 6px; }
 }
-@media screen {
+@media all {
   table.dense-list.wide-list :is(th, td) { padding: 8px 4px; font-size: 12px; }
 }
 @media screen and (max-width: 640px) {
@@ -3026,7 +3079,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   .prx-steps li.is-now { flex: none; }
   .att-scroll:has(> .responsive-list) { overflow: visible; }
 }
-@media screen {
+@media all {
   /* The search button is the icon; a second one sat on top of the hint. */
   .admin-topbar-search .mbw-search-glyph { display: none; }
   .admin-topbar-search input { padding-left: 14px; }
@@ -3037,27 +3090,71 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 }
 
 /* SOURCE: print.css */
+/* Printing any page of the portals (Print button or Ctrl+P). Documents such as
+   vouchers, invoices and reports have their own print pages and styles. */
+.print-head { display: none; }
+/* Used for a moment by print-fit.js to measure a table at its paper size. */
+.print-probe :is(table, th, td) { min-width: 0 !important; white-space: normal !important; }
+.print-probe :is(th, td) { padding: 4px 6px !important; font-size: 12px !important; }
+.print-probe.is-dense :is(th, td) { padding: 2px 3px !important; font-size: 9.4px !important; }
 @media print {
   @page { size: A4 landscape; margin: 12mm; }
+  html { background: #fff !important; }
+  html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; }
   body { background: #fff !important; color: #000 !important; font-size: 10pt; }
-  body * { color:#000 !important; border-color:#000 !important; box-shadow:none !important; text-shadow:none !important; }
-  body :is(.card,.mbw-card,.form-card,.panel,header,thead,tbody,tfoot,tr,th,td) { background:#fff !important; }
+  body * { color:#000 !important; border-color:#000 !important; box-shadow:none !important; text-shadow:none !important; animation:none !important; transition:none !important; }
+  .admin-shell, .admin-main, .admin-content, .mbw-card-head, .card-head { background: #fff !important; }
+  body :is(.card,.mbw-card,.form-card,.panel,.mbw-kpi,.reference-stat,header,table,thead,tbody,tfoot,tr,th,td,input,select,textarea) { background:#fff !important; }
   img, svg, canvas { filter:grayscale(1); }
-  .utility-bar, .site-header, .site-footer, .admin-sidebar, .admin-topbar,
-  .admin-breadcrumb, .actions, .button, button, .no-print, .frm-del,
-  .mbw-tabbar, .inventory-action-tabs, .reference-tabs, .filter-card, .filters-card,
+  /* Charts are drawn with backgrounds, which browsers leave out by default. */
+  [style*="conic-gradient"], [style*="background"] { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  /* The menu's dark layer covers the page: with "Background graphics" off the
+     browser paints it solid white, and the sheet comes out empty. */
+  .admin-shell::before, .admin-shell::after, .mobile-nav-overlay { content: none !important; display: none !important; }
+
+  .utility-bar, .site-header, .site-footer, .admin-sidebar, .admin-topbar, .admin-foot,
+  .admin-breadcrumb, .admin-page-line, .admin-content > .cr-head.page-head, .page-head-actions,
+  .actions, .button, .btn, button, input[type="submit"], input[type="button"], input[type="file"],
+  .no-print, .mbw-info, .page-tabs, .mbw-card-head .mbw-view-all, .mbw-card-head .reference-link, .mbw-qa-grid, .mbw-card:has(> .mbw-qa-grid), .frm-del, .flash-notice, .workspace-module-bar, .tk-switch, .tk-timerbar,
+  .mbw-tabbar, .inventory-action-tabs, .reference-tabs, .filter-card, .filters-card, .mbw-filter-bar,
   .reference-pagination, .ssr-pagination, .admin-orders-pagination, .column-view-control,
-  .mobile-menu-button { display: none !important; }
-  .admin-shell, .admin-main, .admin-content { display: block !important; width: 100% !important; margin: 0 !important; padding: 0 !important; }
-  .card, .mbw-card, .form-card, .panel { border-color: #aaa !important; box-shadow: none !important; break-inside: avoid; }
-  table { display: table !important; width: 100% !important; font-size: 9pt; }
+  .mobile-menu-button, .form-action-bar, .row-menu, .row-menu-list, .voucher-action-menu,
+  .searchable-select-list, dialog:not([open]), details:not([open]),
+  .admin-content form[method="get"]:not(:has(table)), .print-hide { display: none !important; }
+
+  .admin-shell, .admin-main, .admin-content { display: block !important; width: 100% !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; }
+  /* Scroll boxes show everything, and headings leave the top of the window. */
+  .admin-content :is(div, section, article, main, form, details) { max-height: none !important; overflow: visible !important; }
+  .admin-content :is(th, td, thead, tfoot, tr, .is-sticky) { position: static !important; }
+
+  .print-head { display: block !important; margin: 0 0 5mm; padding-bottom: 2.5mm; border-bottom: 1px solid #000; }
+  .print-head strong { display: block; font-size: 13pt; line-height: 1.3; }
+  .print-head span { display: block; font-size: 11pt; font-weight: 650; }
+  .print-head small { display: block; font-size: 8.5pt; }
+
+  .admin-content :is(.mbw-tablewrap, .att-scroll, .table-responsive, .reference-table-wrap, .rc-table-scroll, .plain-tablewrap) { padding: 0 !important; border: 0 !important; border-radius: 0 !important; }
+
+  /* A long card starts where it stands. Keeping it in one piece left page 1 empty. */
+  .card, .mbw-card, .form-card, .panel { margin: 0 0 5mm !important; border-color: #aaa !important; border-radius: 0 !important; break-inside: auto; }
+  .mbw-kpi, .reference-stat, .mbw-card-head, h1, h2, h3, h4 { break-inside: avoid; }
+  .mbw-card-head, h1, h2, h3, h4 { break-after: avoid; }
+  .mbw-kpi, .reference-stat { min-height: 0 !important; padding: 6px 8px !important; border-radius: 0 !important; }
+
+  table { display: table !important; width: 100% !important; min-width: 0 !important; border-collapse: collapse !important; border-radius: 0 !important; font-size: 9pt; }
   thead { display: table-header-group !important; }
   tbody { display: table-row-group !important; }
-  tr { display: table-row !important; }
-  th, td { display: table-cell !important; position: static !important; white-space: normal !important; }
+  tfoot { display: table-row-group !important; }
+  tr { display: table-row !important; break-inside: avoid; }
+  th, td { display: table-cell !important; min-width: 0 !important; height: auto !important; padding: 4px 6px !important; white-space: normal !important; }
+  td::before, th::before { content: none !important; }
   [data-secondary-column] { display: table-cell !important; }
+  :is(th, td).print-hide { display: none !important; }
   body table, body table th, body table td { border: 1px solid #000 !important; color: #000 !important; }
+  td > small { display: block; }
   a { color: #000 !important; text-decoration: none !important; }
+  /* Many columns: smaller figures, so the last column stays on the paper. */
+  table.print-dense :is(th, td) { padding: 2px 3px !important; font-size: 7pt !important; }
   .page-break { break-before: page; }
   .document-signatures, .signature-places { margin-top: 18mm; break-inside: avoid; }
 }

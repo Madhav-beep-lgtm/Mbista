@@ -150,6 +150,10 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
     applyColumnMode(columnMode);
+    // Paper always gets every column; the screen gets its choice back after.
+    let screenMode = columnMode;
+    window.addEventListener('beforeprint', () => { screenMode = columnMode; applyColumnMode('all'); });
+    window.addEventListener('afterprint', () => { applyColumnMode(screenMode); });
   });
 
   // Voucher lines carry their heading with them, for the stacked phone layout.
@@ -1584,4 +1588,101 @@ document.addEventListener('DOMContentLoaded', () => {
     form.querySelectorAll('[data-chat-kind]').forEach(function (r) { r.addEventListener('change', sync); });
     sync();
   }
+})();
+
+/* Before printing a page: put the company, the page name, the date and the
+   chosen filters on top, and leave out columns that only hold buttons. */
+(function () {
+    var content = document.querySelector('.admin-content');
+    if (!content) { return; }
+    var BUTTONS = 'button, .button, .btn, .coa-action, .mbw-view-all, .row-menu, .actions, .no-print, input[type="submit"], input[type="checkbox"], script, template';
+
+    function text(el) { return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; }
+    function filters() {
+        var out = [];
+        content.querySelectorAll('form').forEach(function (form) {
+            if ((form.getAttribute('method') || 'get').toLowerCase() !== 'get' || form.querySelector('table')) { return; }
+            form.querySelectorAll('select, input').forEach(function (field) {
+                if (!field.name || /^(hidden|submit|button|checkbox|radio)$/.test(field.type) || field.value === '' || field.value === 'all') { return; }
+                if (/^(sort|per_page|page)$/.test(field.name)) { return; }
+                var label = field.closest('label') || (field.id && content.querySelector('label[for="' + field.id + '"]'));
+                var name = '';
+                if (label) {
+                    var copy = label.cloneNode(true);
+                    copy.querySelectorAll('select, input, button, svg, ul, datalist, .searchable-select').forEach(function (x) { x.remove(); });
+                    name = text(copy);
+                }
+                var value = field.tagName === 'SELECT' ? text(field.options[field.selectedIndex]) : field.value;
+                if (value) { out.push((name ? name + ': ' : '') + value); }
+            });
+        });
+        return out.filter(function (v, i) { return out.indexOf(v) === i; });
+    }
+    function head() {
+        var box = content.querySelector('.print-head');
+        if (!box) {
+            box = document.createElement('div');
+            box.className = 'print-head';
+            box.innerHTML = '<strong></strong><span></span><small></small>';
+            content.prepend(box);
+        }
+        box.children[0].textContent = text(document.querySelector('.admin-sidebar-context strong, .company-shell-name'));
+        box.children[1].textContent = text(content.querySelector('.admin-breadcrumb strong')) || document.title;
+        var today = text(document.querySelector('.admin-topbar .mbw-pill, .admin-topbar [title*="Bikram"]'));
+        var now = new Date();
+        box.children[2].textContent = filters().concat('Printed ' + now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + (/BS/.test(today) ? ' (' + today + ')' : '')).join('  |  ');
+    }
+    function columns() {
+        content.querySelectorAll('table').forEach(function (table) {
+            var last = table.tHead && table.tHead.rows[table.tHead.rows.length - 1];
+            if (!last || table.querySelector('[rowspan]:not([rowspan="1"])')) { return; }
+            // Every row by column place, so a total that spans columns shrinks too.
+            var rows = Array.prototype.map.call(table.rows, function (row) {
+                var at = 0;
+                return Array.prototype.map.call(row.cells, function (cell) { var place = { cell: cell, from: at, span: cell.colSpan, body: row.parentElement.tagName === 'TBODY' }; at += cell.colSpan; return place; });
+            });
+            var count = last.cells.length, columnAt = 0;
+            table.classList.toggle('print-dense', count >= 12);
+            Array.prototype.forEach.call(last.cells, function (heading) {
+                var index = columnAt;
+                columnAt += heading.colSpan;
+                if (heading.colSpan > 1) { return; }
+                var cells = [], onlyButtons = false, places = [];
+                rows.forEach(function (row) {
+                    row.forEach(function (place) {
+                        if (index < place.from || index >= place.from + place.span) { return; }
+                        places.push(place);
+                        if (place.span === 1 && place.body) { cells.push(place.cell); }
+                    });
+                });
+                var empty = cells.length > 0 && cells.every(function (cell) {
+                    if (cell.querySelector(BUTTONS)) { onlyButtons = true; }
+                    if (cell.querySelector('input:not([type="hidden"]):not([type="checkbox"]):not([type="submit"]), select, textarea, img')) { return false; }
+                    var copy = cell.cloneNode(true);
+                    copy.querySelectorAll(BUTTONS).forEach(function (x) { x.remove(); });
+                    return text(copy) === '';
+                });
+                if (!(empty && onlyButtons) && !/^actions?$/i.test(text(heading))) { return; }
+                places.forEach(function (place) {
+                    if (place.span === 1) { place.cell.classList.add('print-hide'); return; }
+                    if (!place.cell.dataset.printSpan) { place.cell.dataset.printSpan = place.span; }
+                    place.cell.colSpan = Math.max(1, place.cell.colSpan - 1);
+                });
+            });
+        });
+    }
+    // A box that held only filters, tabs or buttons would print empty.
+    function boxes() {
+        content.querySelectorAll('.mbw-card, .card, .form-card, .panel').forEach(function (box) {
+            var copy = box.cloneNode(true);
+            copy.querySelectorAll(BUTTONS + ', .page-tabs, .mbw-tabbar, .reference-tabs, .mbw-filter-bar, .filter-card, .filters-card, dialog, details:not([open]), [hidden], .jw-modal, .modal-overlay').forEach(function (x) { x.remove(); });
+            copy.querySelectorAll('form').forEach(function (x) { if ((x.getAttribute('method') || 'get').toLowerCase() === 'get' && !x.querySelector('table')) { x.remove(); } });
+            if (text(copy) === '' && !copy.querySelector('input:not([type="hidden"]), select, textarea, img, canvas, table')) { box.classList.add('print-hide'); }
+        });
+    }
+    window.addEventListener('beforeprint', function () { head(); columns(); boxes(); });
+    window.addEventListener('afterprint', function () {
+        content.querySelectorAll('.print-hide').forEach(function (cell) { cell.classList.remove('print-hide'); });
+        content.querySelectorAll('[data-print-span]').forEach(function (cell) { cell.colSpan = Number(cell.dataset.printSpan); delete cell.dataset.printSpan; });
+    });
 })();

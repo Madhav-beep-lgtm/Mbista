@@ -72,7 +72,8 @@ function app_date(?string $adDate, string $adFormat = 'd M Y'): string
 /** Consistent browser preview and PDF-print styling for standalone reports. */
 function report_print_styles(): string
 {
-    return '<link rel="stylesheet" href="' . e(asset_url('assets/css/report-print.css')) . '">';
+    return '<link rel="stylesheet" href="' . e(asset_url('assets/css/report-print.css')) . '">'
+        . '<script src="' . e(asset_url('assets/js/print-fit.js')) . '"></script>';
 }
 
 /**
@@ -1021,7 +1022,7 @@ function site_for_path(string $path): string
         $here = current_site();
         return $here === 'website' ? 'account' : $here;
     }
-    if (isset($workPages[$page]) || str_starts_with($page, 'staff/') || str_starts_with($page, 'attendance/')) {
+    if (isset($workPages[$page]) || str_starts_with($page, 'staff/') || str_starts_with($page, 'attendance/') || str_starts_with($page, 'chat/')) {
         return 'work';
     }
     // The Super Admin's control panel: every platform screen but the Work Portal.
@@ -8767,6 +8768,8 @@ function notify_message_by_email(int $threadId, int $senderId): void
         $stmt->execute([$threadId, $senderId]);
         $messageId = (int) $stmt->fetchColumn();
         if ($messageId > 0) {
+            // Tags and phones first: they take a moment, emails can take seconds.
+            chat_message_saved($messageId);
             message_send_emails($messageId);
         }
     } catch (Throwable $exception) {
@@ -8815,6 +8818,13 @@ function message_send_emails(int $messageId): int
     $text = trim((string) $message['body']);
     $text = mb_strlen($text) > 500 ? mb_substr($text, 0, 500) . '…' : $text;
 
+    $tagged = [];
+    if (chat_app_ready()) {
+        $taggedStmt = db()->prepare('SELECT user_id FROM message_mentions WHERE message_id = ?');
+        $taggedStmt->execute([$messageId]);
+        $tagged = array_map('intval', $taggedStmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
     $previousScope = $GLOBALS['mail_settings_company_id'] ?? null;
     // Always the firm's own mail account, whoever is signed in.
     $GLOBALS['mail_settings_company_id'] = (int) $message['company_id'];
@@ -8824,6 +8834,7 @@ function message_send_emails(int $messageId): int
     try {
         foreach ($people as $person) {
             $isClient = $person['role'] === 'customer';
+            $isTagged = in_array((int) $person['id'], $tagged, true);
             $from = $isClient && !empty($message['firm_name']) ? $sender . ', ' . $message['firm_name'] : $sender;
             $path = $isClient ? 'dashboard.php?view=messages&thread_id=' : 'admin/messages.php?thread_id=';
             $path .= (int) $message['thread_id'];
@@ -8833,7 +8844,7 @@ function message_send_emails(int $messageId): int
                 ? site_url('work', 'message-reply.php?t=' . message_reply_token($messageId, (int) $person['id'], (string) $person['password_hash']))
                 : '';
             $html = '<p>Hello ' . e((string) $person['name']) . ',</p>'
-                . '<p><strong>' . e($from) . '</strong> sent you a message' . ($topic !== '' ? ' about <strong>' . e($topic) . '</strong>' : '') . ':</p>'
+                . '<p><strong>' . e($from) . '</strong> ' . ($isTagged ? 'tagged you in a message' : 'sent you a message') . ($topic !== '' ? ($isTagged ? ' in' : ' about') . ' <strong>' . e($topic) . '</strong>' : '') . ':</p>'
                 . '<div style="background:#f2f6f9;border-left:4px solid #1676A3;border-radius:6px;padding:12px 16px;margin:14px 0;">' . nl2br(e($text)) . '</div>'
                 . (!empty($message['attachment_name']) ? '<p>File attached: ' . e((string) $message['attachment_name']) . '</p>' : '')
                 . '<p style="margin:22px 0 12px">'
@@ -8843,7 +8854,7 @@ function message_send_emails(int $messageId): int
                     ? 'The Reply button sends your answer to the chat without signing in. It works for ' . MESSAGE_REPLY_DAYS . ' days and answers in your name, so please do not forward this email.'
                     : 'Please reply in the portal.')
                 . ' Answers sent with your email program\'s own Reply are not added to the chat.</p>';
-            $result = send_app_email((string) $person['email'], 'New message from ' . $sender, branded_email_html('New message', $html, 'This is an automated message from the {brand} portal.'));
+            $result = send_app_email((string) $person['email'], ($isTagged ? $sender . ' tagged you' . ($topic !== '' ? ' in ' . trim((string) preg_replace('/\s+/', ' ', $topic)) : '') : 'New message from ' . $sender), branded_email_html($isTagged ? 'You were tagged' : 'New message', $html, 'This is an automated message from the {brand} portal.'));
             if (!empty($result['ok'])) {
                 $sent++;
             } else {

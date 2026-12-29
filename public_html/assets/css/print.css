@@ -1,24 +1,68 @@
+/* Printing any page of the portals (Print button or Ctrl+P). Documents such as
+   vouchers, invoices and reports have their own print pages and styles. */
+.print-head { display: none; }
+/* Used for a moment by print-fit.js to measure a table at its paper size. */
+.print-probe :is(table, th, td) { min-width: 0 !important; white-space: normal !important; }
+.print-probe :is(th, td) { padding: 4px 6px !important; font-size: 12px !important; }
+.print-probe.is-dense :is(th, td) { padding: 2px 3px !important; font-size: 9.4px !important; }
 @media print {
   @page { size: A4 landscape; margin: 12mm; }
+  html { background: #fff !important; }
+  html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; }
   body { background: #fff !important; color: #000 !important; font-size: 10pt; }
-  body * { color:#000 !important; border-color:#000 !important; box-shadow:none !important; text-shadow:none !important; }
-  body :is(.card,.mbw-card,.form-card,.panel,header,thead,tbody,tfoot,tr,th,td) { background:#fff !important; }
+  body * { color:#000 !important; border-color:#000 !important; box-shadow:none !important; text-shadow:none !important; animation:none !important; transition:none !important; }
+  .admin-shell, .admin-main, .admin-content, .mbw-card-head, .card-head { background: #fff !important; }
+  body :is(.card,.mbw-card,.form-card,.panel,.mbw-kpi,.reference-stat,header,table,thead,tbody,tfoot,tr,th,td,input,select,textarea) { background:#fff !important; }
   img, svg, canvas { filter:grayscale(1); }
-  .utility-bar, .site-header, .site-footer, .admin-sidebar, .admin-topbar,
-  .admin-breadcrumb, .actions, .button, button, .no-print, .frm-del,
-  .mbw-tabbar, .inventory-action-tabs, .reference-tabs, .filter-card, .filters-card,
+  /* Charts are drawn with backgrounds, which browsers leave out by default. */
+  [style*="conic-gradient"], [style*="background"] { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  /* The menu's dark layer covers the page: with "Background graphics" off the
+     browser paints it solid white, and the sheet comes out empty. */
+  .admin-shell::before, .admin-shell::after, .mobile-nav-overlay { content: none !important; display: none !important; }
+
+  .utility-bar, .site-header, .site-footer, .admin-sidebar, .admin-topbar, .admin-foot,
+  .admin-breadcrumb, .admin-page-line, .admin-content > .cr-head.page-head, .page-head-actions,
+  .actions, .button, .btn, button, input[type="submit"], input[type="button"], input[type="file"],
+  .no-print, .mbw-info, .page-tabs, .mbw-card-head .mbw-view-all, .mbw-card-head .reference-link, .mbw-qa-grid, .mbw-card:has(> .mbw-qa-grid), .frm-del, .flash-notice, .workspace-module-bar, .tk-switch, .tk-timerbar,
+  .mbw-tabbar, .inventory-action-tabs, .reference-tabs, .filter-card, .filters-card, .mbw-filter-bar,
   .reference-pagination, .ssr-pagination, .admin-orders-pagination, .column-view-control,
-  .mobile-menu-button { display: none !important; }
-  .admin-shell, .admin-main, .admin-content { display: block !important; width: 100% !important; margin: 0 !important; padding: 0 !important; }
-  .card, .mbw-card, .form-card, .panel { border-color: #aaa !important; box-shadow: none !important; break-inside: avoid; }
-  table { display: table !important; width: 100% !important; font-size: 9pt; }
+  .mobile-menu-button, .form-action-bar, .row-menu, .row-menu-list, .voucher-action-menu,
+  .searchable-select-list, dialog:not([open]), details:not([open]),
+  .admin-content form[method="get"]:not(:has(table)), .print-hide { display: none !important; }
+
+  .admin-shell, .admin-main, .admin-content { display: block !important; width: 100% !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; }
+  /* Scroll boxes show everything, and headings leave the top of the window. */
+  .admin-content :is(div, section, article, main, form, details) { max-height: none !important; overflow: visible !important; }
+  .admin-content :is(th, td, thead, tfoot, tr, .is-sticky) { position: static !important; }
+
+  .print-head { display: block !important; margin: 0 0 5mm; padding-bottom: 2.5mm; border-bottom: 1px solid #000; }
+  .print-head strong { display: block; font-size: 13pt; line-height: 1.3; }
+  .print-head span { display: block; font-size: 11pt; font-weight: 650; }
+  .print-head small { display: block; font-size: 8.5pt; }
+
+  .admin-content :is(.mbw-tablewrap, .att-scroll, .table-responsive, .reference-table-wrap, .rc-table-scroll, .plain-tablewrap) { padding: 0 !important; border: 0 !important; border-radius: 0 !important; }
+
+  /* A long card starts where it stands. Keeping it in one piece left page 1 empty. */
+  .card, .mbw-card, .form-card, .panel { margin: 0 0 5mm !important; border-color: #aaa !important; border-radius: 0 !important; break-inside: auto; }
+  .mbw-kpi, .reference-stat, .mbw-card-head, h1, h2, h3, h4 { break-inside: avoid; }
+  .mbw-card-head, h1, h2, h3, h4 { break-after: avoid; }
+  .mbw-kpi, .reference-stat { min-height: 0 !important; padding: 6px 8px !important; border-radius: 0 !important; }
+
+  table { display: table !important; width: 100% !important; min-width: 0 !important; border-collapse: collapse !important; border-radius: 0 !important; font-size: 9pt; }
   thead { display: table-header-group !important; }
   tbody { display: table-row-group !important; }
-  tr { display: table-row !important; }
-  th, td { display: table-cell !important; position: static !important; white-space: normal !important; }
+  tfoot { display: table-row-group !important; }
+  tr { display: table-row !important; break-inside: avoid; }
+  th, td { display: table-cell !important; min-width: 0 !important; height: auto !important; padding: 4px 6px !important; white-space: normal !important; }
+  td::before, th::before { content: none !important; }
   [data-secondary-column] { display: table-cell !important; }
+  :is(th, td).print-hide { display: none !important; }
   body table, body table th, body table td { border: 1px solid #000 !important; color: #000 !important; }
+  td > small { display: block; }
   a { color: #000 !important; text-decoration: none !important; }
+  /* Many columns: smaller figures, so the last column stays on the paper. */
+  table.print-dense :is(th, td) { padding: 2px 3px !important; font-size: 7pt !important; }
   .page-break { break-before: page; }
   .document-signatures, .signature-places { margin-top: 18mm; break-inside: avoid; }
 }

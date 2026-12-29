@@ -577,7 +577,10 @@ function export_print(string $title, array $rows, array $meta = [], array $optio
 
     $companyName = '';
     $compact = !empty($options['compact']);
-    $landscape = !empty($options['landscape']);
+    $landscape = !empty($options['landscape']) || count($header) >= 8;
+    // Money columns read 610,000.00 on paper; the Excel file keeps the bare number.
+    $money = array_map(static fn ($h): bool => preg_match('/amount|value|sales|cost|profit|balance|debit|credit|revenue|price|paid|payable|receivable|salary|total/i', (string) $h) === 1
+        && preg_match('/piece|count|qty|quantity|weight|\bwt\b|\bno\b|number|%|percent|ledger|date/i', (string) $h) !== 1, $header);
     if (function_exists('current_company')) {
         $company = current_company();
         $companyName = (string) ($company['name'] ?? '');
@@ -591,11 +594,11 @@ function export_print(string $title, array $rows, array $meta = [], array $optio
     echo 'h1{font-size:18px;margin:0 0 4px}.org{font-size:14px;font-weight:600;margin:0 0 2px}';
     echo '.meta{color:#555;font-size:12px;margin:0 0 14px}.meta span{margin-right:16px;white-space:nowrap}';
     echo 'table{border-collapse:collapse;width:100%;' . ($compact ? 'table-layout:auto;font-size:9px;line-height:1.25' : '') . '}';
-    echo 'th,td{border:1px solid #bbb;padding:' . ($compact ? '3px 4px' : '5px 7px') . ';text-align:left;vertical-align:top;' . ($compact ? 'overflow-wrap:anywhere;word-break:normal' : '') . '}';
+    echo 'th,td{border:1px solid #bbb;padding:' . ($compact ? '3px 4px' : '5px 7px') . ';text-align:left;vertical-align:top;' . ($compact ? 'overflow-wrap:break-word;word-break:normal' : '') . '}';
     echo 'th{background:#eee;font-weight:600}td.n,th.n{text-align:right;white-space:nowrap}';
     echo 'tbody tr:nth-child(even){background:#fafafa}';
     echo '.bar{margin:0 0 16px}.bar button{font:inherit;padding:7px 14px;margin-right:8px;cursor:pointer}';
-    echo ($landscape ? '@page{size:A3 landscape;margin:8mm}' : '');
+    echo '@page{size:A4 ' . ($landscape ? 'landscape' : 'portrait') . ';margin:10mm}';
     echo '@media print{.bar{display:none}body{margin:0}thead{display:table-header-group}tr{break-inside:avoid}th{background:#eee!important;-webkit-print-color-adjust:exact}}';
     echo '</style>' . report_print_styles() . '</head><body>';
 
@@ -623,7 +626,10 @@ function export_print(string $title, array $rows, array $meta = [], array $optio
     }
     foreach ($rows as $row) {
         echo '<tr>';
-        foreach (array_values((array) $row) as $cell) {
+        foreach (array_values((array) $row) as $place => $cell) {
+            if (($money[$place] ?? false) && preg_match('/^-?\d+(\.\d+)?$/', (string) $cell) === 1) {
+                $cell = number_format((float) $cell, 2);
+            }
             echo '<td' . ($numeric($cell) ? ' class="n"' : '') . '>' . $esc($cell) . '</td>';
         }
         echo '</tr>';

@@ -572,6 +572,7 @@ function work_repeats_run(?int $companyId = null): int
     $stmt = db()->prepare('SELECT id FROM work_task_repeats WHERE is_active = 1 AND next_on <= ?' . ($companyId !== null ? ' AND company_id = ?' : '') . ' ORDER BY id');
     $stmt->execute($companyId !== null ? [$today, $companyId] : [$today]);
     $made = 0;
+    $GLOBALS['chat_push_hold'] = [];
     foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $repeatId) {
         for ($turn = 0; $turn < 12; $turn++) {
             try {
@@ -588,6 +589,11 @@ function work_repeats_run(?int $companyId = null): int
             }
             $made += $result;
         }
+    }
+    $ring = $GLOBALS['chat_push_hold'];
+    unset($GLOBALS['chat_push_hold']);
+    if (function_exists('chat_push_users')) {
+        chat_push_users($ring);
     }
 
     return $made;
@@ -654,6 +660,12 @@ function work_repeat_make(int $repeatId, string $today): ?int
     }
     log_activity('client_task', $taskId, 'created', 'Made automatically by a repeating task.', (int) $repeat['created_by'] ?: null);
     db()->commit();
+    if ($staff === [] && (int) $repeat['team_id'] > 0) {
+        $stmt = db()->prepare('SELECT user_id FROM team_members WHERE team_id = ?');
+        $stmt->execute([(int) $repeat['team_id']]);
+        $staff = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+    chat_task_given($taskId, $staff, (int) $repeat['created_by']);
 
     return 1;
 }

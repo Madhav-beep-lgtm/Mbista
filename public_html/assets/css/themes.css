@@ -9,7 +9,7 @@
 /* Icons drawn as filled shapes instead of lines. */
 svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 
-@media screen {
+@media all {
   /* Pine and Marigold: dark green menu, marigold active item, IBM Plex Sans, two-tone icons. */
   html[data-theme="pine"] {
     --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", "Noto Sans Devanagari", sans-serif;

@@ -60,7 +60,8 @@ $fmt = static fn (float $n): string => number_format($n, 2);
     .net td { font-weight: 800; background: #16325d; color: #fff; font-size: 14px; }
     .ps-note { color: #55657e; font-size: 11px; margin-top: 10px; }
     .print-button { margin-top: 16px; padding: 10px 18px; background: #16325d; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
-    @media print { .print-button { display: none; } body { margin: 8mm; } }
+    @page { size: A4 portrait; margin: 10mm; }
+    @media print { .print-button { display: none; } body { margin: 0; font-size: 11.5px; } th, td { padding: 4px 8px; font-size: 11.5px; } .ps-box { padding: 10px 12px; } }
 </style>
 <?= report_print_styles() ?>
 </head>
