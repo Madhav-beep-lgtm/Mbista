@@ -853,8 +853,7 @@ function attendance_month_rows(string $month): array
             $row['check_in_time'] !== null && attendance_punch_flag('in', (string) $row['check_in_time'], (string) $row['attendance_date']) !== '' ? 'Yes' : '',
             $row['check_out_time'] !== null && attendance_punch_flag('out', (string) $row['check_out_time'], (string) $row['attendance_date']) !== '' ? 'Yes' : '',
             $day['in']['device_label'] ?? $day['out']['device_label'] ?? '', trim(($day['in']['note'] ?? '') . ' ' . ($day['out']['note'] ?? '')) ?: (string) $row['remarks'], $daysOff[$row['attendance_date']]['name'] ?? '');
-        // A cell that starts like a formula must open as text.
-        $rows[] = array_map(static fn($cell): string => preg_match('/^[=+\-@\t]/', (string) $cell) ? "'" . $cell : (string) $cell, $cells);
+        $rows[] = array_map(static fn($cell): string => attendance_csv_cell((string) $cell), $cells);
     }
 
     return $rows;

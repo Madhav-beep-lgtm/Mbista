@@ -655,6 +655,63 @@ function payroll_period_range(int $fiscalYearId, int $periodNo): array
 }
 
 /**
+ * The dates one run covers. A run created since Nepali month dates were added
+ * carries its own; an older one keeps the dates it was calculated with, so a
+ * finished payroll never changes under anybody.
+ */
+function payroll_run_range(array $run): array
+{
+    if (!empty($run['period_start']) && !empty($run['period_end'])) {
+        return [(string) $run['period_start'], (string) $run['period_end']];
+    }
+
+    return payroll_period_range((int) ($run['fiscal_year_id'] ?? 0), (int) ($run['period_no'] ?? 1));
+}
+
+/**
+ * The dates for a NEW run: the real Nepali month (1 Poush to the end of Poush),
+ * which is not the same as counting English months from the fiscal year's start.
+ * A fiscal year that does not begin at Shrawan keeps the old counting.
+ *
+ * Next to an older run that was counted the old way, the new one starts the day
+ * after that run ended (or stops the day before it began): no day of leave or
+ * overtime may fall in two salaries, or in none.
+ */
+function payroll_new_run_dates(int $companyId, int $fiscalYearId, int $periodNo): array
+{
+    $periodNo = max(1, min(12, $periodNo));
+    [$start, $end] = payroll_period_range($fiscalYearId, $periodNo);
+    $year = $start !== '' ? fiscal_year_by_id($fiscalYearId) : null;
+    $bs = $year ? ad_to_bs((string) $year['start_date']) : null;
+    $shrawan = $bs ? (string) bs_to_ad($bs[0], 4, 1) : '';
+    if ($shrawan === '' || abs(strtotime($shrawan) - strtotime((string) $year['start_date'])) > 5 * 86400) {
+        return [$start, $end];
+    }
+    $month = 3 + $periodNo;
+    [$start, $end] = attendance_bs_month_dates($bs[0] + ($month > 12 ? 1 : 0), $month > 12 ? $month - 12 : $month);
+    if ($periodNo === 1) {
+        $start = (string) $year['start_date'];
+    }
+    if ($periodNo === 12) {
+        $end = (string) $year['end_date'];
+    }
+    $near = db()->prepare("SELECT * FROM payroll_runs WHERE company_id = ? AND fiscal_year_id = ? AND period_no IN (?, ?) AND status <> 'cancelled'");
+    $near->execute([$companyId, $fiscalYearId, $periodNo - 1, $periodNo + 1]);
+    $newStart = $start;
+    $newEnd = $end;
+    foreach ($near->fetchAll(PDO::FETCH_ASSOC) as $run) {
+        [$runStart, $runEnd] = payroll_run_range($run);
+        if ((int) $run['period_no'] < $periodNo) {
+            $newStart = date('Y-m-d', strtotime($runEnd . ' +1 day'));
+        } else {
+            $newEnd = date('Y-m-d', strtotime($runStart . ' -1 day'));
+        }
+    }
+
+    return $newStart <= $newEnd ? [$newStart, $newEnd] : [$start, $end];
+}
+
+/**
  * The worked days and overtime hours typed for one employee on one run, if any.
  * Empty when nothing has been entered, which is what makes the whole feature
  * inert until somebody uses it.
@@ -704,7 +761,7 @@ function payroll_calculate_line(array $employee, array $run, array $taxVersion, 
         && (int) ($employee['user_id'] ?? 0) > 0
         && table_exists('leave_requests') && table_exists('leave_types')
         && column_exists('leave_types', 'deduct_salary')) {
-        [$periodStart, $periodEnd] = payroll_period_range((int) $run['fiscal_year_id'], (int) $run['period_no']);
+        [$periodStart, $periodEnd] = payroll_run_range($run);
         if ($periodStart !== '' && $periodEnd !== '') {
             $leaveStmt = db()->prepare("SELECT COALESCE(SUM(DATEDIFF(LEAST(lr.end_date, :pend), GREATEST(lr.start_date, :pstart)) + 1), 0)
                 FROM leave_requests lr INNER JOIN leave_types lt ON lt.id = lr.leave_type_id
@@ -767,7 +824,7 @@ function payroll_calculate_line(array $employee, array $run, array $taxVersion, 
     // payroll_run_components (suggestions synced, period overrides preserved);
     // an ad-hoc calculation (run id 0) falls back to pure suggestions.
     if ($runComponents === null) {
-        [, $periodEndRef] = payroll_period_range((int) ($run['fiscal_year_id'] ?? 0), (int) ($run['period_no'] ?? 1));
+        [, $periodEndRef] = payroll_run_range($run);
         $refDate = $periodEndRef !== '' ? $periodEndRef : trim((string) ($run['pay_date'] ?? ''));
         $suggestions = payroll_employee_component_lines($employee, $refDate);
         $runComponents = payroll_sync_run_components($run, $employee, $suggestions);

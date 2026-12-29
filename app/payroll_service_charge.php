@@ -37,7 +37,7 @@ function payroll_sc_allocations(int $scRunId): array
 /** Attendance days worked per employee inside the run period (days source). */
 function payroll_sc_eligible_days(array $run, array $employeeIds): array
 {
-    [$periodStart, $periodEnd] = payroll_period_range((int) $run['fiscal_year_id'], (int) $run['period_no']);
+    [$periodStart, $periodEnd] = payroll_run_range($run);
     $days = array_fill_keys($employeeIds, 0.0);
     if ($periodStart === '' || $employeeIds === []) {
         return $days;

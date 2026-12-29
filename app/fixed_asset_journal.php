@@ -222,6 +222,17 @@ function faj_check_entries(int $voucherId,array $plan): void
 {
     $q=db()->prepare('SELECT ledger_id,entry_type,amount FROM voucher_entries WHERE voucher_id=?');$q->execute([$voucherId]);$actual=[];
     foreach ($q->fetchAll() as $line) $actual[(int)$line['ledger_id']]=round(($actual[(int)$line['ledger_id']] ?? 0)+($line['entry_type']==='debit'?1:-1)*(float)$line['amount'],2);
+    // A purchase may carry VAT, freight or a part payment on other lines. Only the
+    // asset accounts must agree with the details; the journal itself must balance anyway.
+    $buying=array_filter($plan['events'],static fn(array $event): bool=>!in_array($event['operation'] ?? '',['acquisition','addition'],true))===[];
+    if ($buying) {
+        foreach ($plan['events'] as $event) {
+            $costId=(int)$event['cost_ledger'];$fundId=(int)$event['counter_ledger'];
+            if (abs(($actual[$costId] ?? 0)-($plan['deltas'][$costId] ?? 0))>0.005) throw new RuntimeException('The amount on the asset account and the amount in Asset details are different. Open Asset details and press Attach asset details again.');
+            if (($actual[$fundId] ?? 0)>=0) throw new RuntimeException('The account that paid for the asset must be on the credit side.');
+        }
+        return;
+    }
     foreach (array_unique(array_merge(array_keys($actual),array_keys($plan['deltas']))) as $lid) if (abs(($actual[$lid] ?? 0)-($plan['deltas'][$lid] ?? 0))>0.005) throw new RuntimeException('Journal debit and credit entries do not match the attached asset details. Review the entries and reattach any changed asset details before saving.');
 }
 

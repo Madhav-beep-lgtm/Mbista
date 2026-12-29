@@ -61,6 +61,7 @@ books_handoff_ensure_schema();
 attendance_app_ensure_schema();
 office_calendar_ensure_schema();
 office_calendar_seed_leave_types();
+attendance_summary_ensure_schema();
 echo 'company names: cleaned ' . company_name_cleanup(db()) . " company(ies).\n";
 
 // Adopt on-hand jewellery stock into traced pieces, for shops that predate

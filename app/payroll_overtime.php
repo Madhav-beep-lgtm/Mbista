@@ -322,7 +322,7 @@ function payroll_ot_inject_run(array $run, array $settings): array
     if (!$component) {
         return ['injected' => 0];
     }
-    [$periodStart, $periodEnd] = payroll_period_range((int) $run['fiscal_year_id'], (int) $run['period_no']);
+    [$periodStart, $periodEnd] = payroll_run_range($run);
     if ($periodStart === '') {
         return ['injected' => 0];
     }

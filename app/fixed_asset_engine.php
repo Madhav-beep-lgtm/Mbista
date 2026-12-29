@@ -387,8 +387,9 @@ function fa_revaluation_allocation(
 }
 
 /**
- * The straight-line monthly charge for an asset row for one period, capped so
- * carrying never drops below residual.
+ * One month's charge for an asset row, capped so carrying never drops below
+ * residual. Straight-line, or the yearly rate on the carrying amount at the
+ * start of the year (year_opening_carrying) for a diminishing balance asset.
  */
 function fa_asset_monthly_charge(array $asset): float
 {
@@ -413,6 +414,12 @@ function fa_asset_monthly_charge(array $asset): float
         $remaining = max(0.0, $depreciable - $usedSinceRevaluation);
 
         return fa_round(min($perMonth, $remaining, $carryingCap));
+    }
+
+    if ((string) ($asset['depreciation_method'] ?? '') === 'diminishing_balance' && (float) ($asset['diminishing_rate_pct'] ?? 0) > 0) {
+        $base = (float) ($asset['year_opening_carrying'] ?? $asset['carrying_amount'] ?? 0);
+
+        return fa_round(min($base * (float) $asset['diminishing_rate_pct'] / 1200, $carryingCap));
     }
 
     $cost = (float) ($asset['cost'] ?? 0)
@@ -613,6 +620,13 @@ function fa_register_schedule(int $companyId, string $from, string $to, array $f
         $rev[(int) $row['asset_id']] = $row;
     }
 
+    // Depreciation an asset had already carried when it was added from the books.
+    $broughtIn = [];
+    if (table_exists('fixed_asset_book_links')) {
+        $linkStmt = db()->prepare('SELECT asset_id, accumulated FROM fixed_asset_book_links WHERE company_id = ?');
+        $linkStmt->execute([$companyId]);
+        $broughtIn = $linkStmt->fetchAll(PDO::FETCH_KEY_PAIR);
+    }
     $journalEvents=[];
     if (table_exists('fixed_asset_journals')) {
         $jq=db()->prepare('SELECT j.payload,v.voucher_date FROM fixed_asset_journals j JOIN vouchers v ON v.id=j.voucher_id WHERE j.company_id=? AND j.applied=1 ORDER BY v.voucher_date,v.id');
@@ -644,6 +658,11 @@ function fa_register_schedule(int $companyId, string $from, string $to, array $f
 
         $depOpening = (float) ($dep[$id]['opening'] ?? 0);
         $depCurrent = (float) ($dep[$id]['current'] ?? 0);
+        if ($boughtInWindow) {
+            $depCurrent += (float) ($broughtIn[$id] ?? 0);
+        } else {
+            $depOpening += (float) ($broughtIn[$id] ?? 0);
+        }
         // Everything accumulated against a sold asset goes out with it.
         $depReversal = $soldInWindow ? $depOpening + $depCurrent : 0.0;
 
@@ -976,6 +995,17 @@ function fa_depreciation_plan(int $companyId, string $from, string $to, array $f
 
             $running['accumulated_depreciation'] = $accumulated;
             $running['carrying_amount'] = $carrying;
+            // Diminishing balance: the year's opening carrying is today's figure plus
+            // everything the same year has charged, on record or earlier in this plan.
+            $yearStart = fa_year_start($companyId, $periodEnd->format('Y-m-d'), $from);
+            $yearCharged = 0.0;
+            foreach ($already[$assetId] ?? [] as $priorCharge) {
+                $yearCharged += $priorCharge['date'] >= $yearStart ? $priorCharge['dep'] : 0.0;
+            }
+            foreach ($plan['months'] as $planned) {
+                $yearCharged += $planned['period_date'] >= $yearStart ? $planned['charge'] : 0.0;
+            }
+            $running['year_opening_carrying'] = $carrying + $yearCharged;
             $charge = fa_asset_monthly_charge($running);
 
             $fullDays = (int) $periodStart->diff($fullEnd)->days + 1;
@@ -1007,6 +1037,34 @@ function fa_depreciation_plan(int $companyId, string $from, string $to, array $f
     }
 
     return $plans;
+}
+
+/** The first day of the financial year a date falls in, or the given fallback. */
+function fa_year_start(int $companyId, string $date, string $fallback): string
+{
+    static $years = [];
+    foreach ($years[$companyId] ?? [] as [$start, $end]) {
+        if ($date >= $start && $date <= $end) {
+            return $start;
+        }
+    }
+    $year = fiscal_year_for_date($companyId, $date);
+    if (!$year || (string) $year['start_date'] > $date || (string) $year['end_date'] < $date) {
+        return $fallback;
+    }
+    $years[$companyId][] = [(string) $year['start_date'], (string) $year['end_date']];
+
+    return (string) $year['start_date'];
+}
+
+/** Carrying amount at the start of the year of $date: today's carrying plus what the year has charged so far. */
+function fa_year_opening_carrying(array $asset, string $date): float
+{
+    $from = fa_year_start((int) $asset['company_id'], $date, substr($date, 0, 4) . '-01-01');
+    $stmt = db()->prepare('SELECT COALESCE(SUM(depreciation), 0) FROM asset_depreciation_schedule WHERE company_id = ? AND asset_id = ? AND posted = 1 AND period_date BETWEEN ? AND ?');
+    $stmt->execute([(int) $asset['company_id'], (int) $asset['id'], $from, $date]);
+
+    return round((float) $asset['carrying_amount'] + (float) $stmt->fetchColumn(), 2);
 }
 
 /**

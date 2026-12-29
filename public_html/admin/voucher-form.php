@@ -605,9 +605,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             faj_save($voucherId,$companyId,json_decode($assetPayload,true,32,JSON_THROW_ON_ERROR));
         } elseif ($voucherType==='journal' && company_module_enabled('fixed_assets',$companyId)) {
             if (faj_link($voucherId)) throw new RuntimeException('Asset details cannot be removed from this journal.');
-            $assetCheck=db()->prepare('SELECT COUNT(*) FROM voucher_entries e JOIN ledgers l ON l.id=e.ledger_id LEFT JOIN ledger_groups g ON g.id=l.group_id WHERE e.voucher_id=? AND (l.is_fixed_asset=1 OR g.is_fixed_asset=1)');
-            $assetCheck->execute([$voucherId]);
-            if((int)$assetCheck->fetchColumn()>0) throw new RuntimeException('Attach asset details to the journal entries before saving.');
         }
         // Stock and accounting commit together; failures roll back both.
         $stockNotes = [];
@@ -669,7 +666,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             log_activity('voucher', $voucherId, $isDraft ? 'voucher_draft_saved' : 'voucher_form_submitted', $spec['label'] . ' ' . $voucherNo . $savedVerb, $userId ?: null);
             flash('success', $spec['label'] . ' ' . $voucherNo . $savedVerb);
         }
-        $advisories = array_merge($composed['warnings'], $billResult['warnings'], $stockNotes);
+        $advisories = array_merge($composed['warnings'], $billResult['warnings'], $stockNotes, array_filter([fab_voucher_notice($companyId, $voucherId)]));
         if ($advisories !== []) {
             flash('info', implode(' ', $advisories));
         }

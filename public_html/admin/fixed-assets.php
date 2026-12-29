@@ -23,7 +23,7 @@ $userId = (int) ($currentUser['id'] ?? 0);
 // read the tab name as an asset number and refused the page.
 $faRequestedView = (string) ($_GET['view'] ?? '');
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' && empty($_GET['legacy']) && empty($_GET['export'])
-    && ($faRequestedView === '' || ctype_digit($faRequestedView))) {
+    && ($faRequestedView === '' || ctype_digit($faRequestedView) || in_array($faRequestedView, ['new', 'books'], true))) {
     require __DIR__.'/../../app/views/fixed_asset_register.php';
     return;
 }
@@ -55,7 +55,9 @@ if (table_exists('accounting_parties')) {
 /** Asset scoped to the current company, or null. */
 function fa_company_asset(int $assetId, int $companyId): ?array
 {
-    if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && faj_managed_asset($companyId,$assetId)) {
+    // Depreciation and plain details are safe on a journal-made asset. Refusing them
+    // here also rolled back the yearly run for every other asset.
+    if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST' && !in_array((string) ($_POST['action'] ?? ''), ['run_depreciation', 'post_depreciation', 'edit_asset'], true) && faj_managed_asset($companyId,$assetId)) {
         if(db()->inTransaction()) db()->rollBack();
         flash('error','This asset is managed through Journal Voucher. Use Asset details to prepare its next transaction.');
         redirect('admin/voucher-form.php?type=journal&asset_id='.$assetId);
@@ -184,8 +186,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
     if ($action==='add_asset') {
         require_permission('accounting','create');
-        flash('error','Add new assets through Journal Voucher.');
-        redirect('admin/voucher-form.php?type=journal&asset_new=1');
+        redirect('admin/fixed-assets.php?view=new');
+    }
+
+    if ($action === 'new_asset' || $action === 'add_from_books') {
+        require_permission('accounting', 'create');
+        if (!company_module_enabled('fixed_assets', $companyId)) {
+            deny_access('Fixed Assets is not active for this company.');
+        }
+        $_SESSION['fab_input'] = $_POST;
+        $booksLedgerId = (int) ($_POST['ledger_id'] ?? 0);
+        try {
+            if ($action === 'add_from_books') {
+                $booksRow = fab_compare($companyId, (string) ($fiscalYear['start_date'] ?? ''), (string) ($fiscalYear['end_date'] ?? ''))['rows'][$booksLedgerId] ?? null;
+                if (!$booksRow) {
+                    throw new RuntimeException('That fixed asset account was not found.');
+                }
+                fab_add_from_books($companyId, $_POST, (float) $booksRow['gap'], $userId);
+                unset($_SESSION['fab_input']);
+                $left = round((float) $booksRow['gap'] - (float) $_POST['cost'], 2);
+                flash('success', trim((string) $_POST['name']) . ' is now in the register. Your books were not changed.' . ($left > 0.01 ? ' ' . number_format($left, 2) . ' of ' . $booksRow['name'] . ' is still to be added.' : ''));
+                redirect($left > 0.01 ? 'admin/fixed-assets.php?view=books&ledger=' . $booksLedgerId : 'admin/fixed-assets.php');
+            }
+            [$creditLedger, $creditParty] = fa_funded_from_ledger($companyId, (string) ($_POST['funded_from'] ?? ''));
+            if (!$creditLedger) {
+                throw new RuntimeException('Choose how the asset was paid for.');
+            }
+            $_SESSION['voucher_retry'] = ['type' => 'journal', 'input' => fab_journal_input($companyId, $_POST, $creditLedger, $creditParty)];
+            unset($_SESSION['fab_input']);
+            flash('info', 'Everything is filled in. Check the lines, then save the voucher. The asset joins the register when the voucher is posted.');
+            redirect('admin/voucher-form.php?type=journal');
+        } catch (Throwable $error) {
+            flash('error', $error instanceof PDOException ? 'The asset could not be saved. Please try again.' : $error->getMessage());
+            redirect($action === 'new_asset' ? 'admin/fixed-assets.php?view=new' : 'admin/fixed-assets.php?view=books&ledger=' . $booksLedgerId);
+        }
     }
 
 
@@ -224,6 +258,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $editLife = max(0, (int) ($_POST['useful_life_months'] ?? 0));
         $editResidual = max(0.0, round((float) ($_POST['residual_value'] ?? 0), 2));
+        $editRate = min(100.0, max(0.0, round((float) ($_POST['diminishing_rate_pct'] ?? $asset['diminishing_rate_pct']), 3)));
         // Residual above cost would make the asset depreciable by a negative
         // amount, and every later charge would compute against nonsense.
         if ($editResidual > (float) $asset['cost']) {
@@ -253,7 +288,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->prepare('
                 UPDATE fixed_assets
                    SET name = :name, category_id = :cat, ' . ($hasTaxPool ? 'tax_pool = :pool, ' : '') . 'depreciation_method = :method,
-                       useful_life_months = :life, residual_value = :residual,
+                       useful_life_months = :life, residual_value = :residual, diminishing_rate_pct = :rate,
                        purchase_date = :purchased, purchase_ref = :ref, supplier = :supplier,
                        available_for_use_date = :avail,
                        depreciation_start_date = COALESCE(:avail2, depreciation_start_date),
@@ -266,6 +301,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'method' => $editMethod,
                 'life' => $editLife,
                 'residual' => $editResidual,
+                'rate' => $editRate,
                 'purchased' => $editPurchase,
                 'ref' => $editRef !== '' ? $editRef : null,
                 'supplier' => $editSupplier !== '' ? $editSupplier : null,
@@ -420,6 +456,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $existsStmt->execute(['aid' => $assetId]);
         if ($existsStmt->fetch()) {
             flash('error', 'The acquisition voucher for this asset is already posted.');
+            redirect('admin/fixed-assets.php?view=' . $assetId);
+        }
+        if (in_array($assetId, fab_posted_elsewhere($companyId), true)) {
+            flash('error', 'The cost of this asset is already in your books. Posting it again would count it twice.');
             redirect('admin/fixed-assets.php?view=' . $assetId);
         }
         // Additions raise fixed_assets.cost and post their own vouchers, so
@@ -723,7 +763,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('error', 'Depreciation stops while an asset is classified as held for sale (IFRS 5).');
             redirect('admin/fixed-assets.php?view=' . (int) $asset['id']);
         }
-        $charge = fa_asset_monthly_charge($asset);
+        $charge = fa_asset_monthly_charge($asset + ['year_opening_carrying' => fa_year_opening_carrying($asset, date('Y-m-d'))]);
         if ($charge <= 0) {
             flash('error', 'Nothing to depreciate — the asset is fully depreciated or has no useful life set.');
             redirect('admin/fixed-assets.php?view=' . (int) $asset['id']);
@@ -1992,7 +2032,7 @@ $unpostedStmt = db()->prepare("SELECT fa.id FROM fixed_assets fa
     WHERE fa.company_id = :cid AND fa.cost > 0 AND fa.asset_class <> 'rou'
       AND NOT EXISTS (SELECT 1 FROM vouchers v WHERE v.source_type = 'fixed_asset_acquisition' AND v.source_id = fa.id)");
 $unpostedStmt->execute(['cid' => $companyId]);
-$unpostedAcquisitionIds = array_map('intval', $unpostedStmt->fetchAll(PDO::FETCH_COLUMN));
+$unpostedAcquisitionIds = array_values(array_diff(array_map('intval', $unpostedStmt->fetchAll(PDO::FETCH_COLUMN)), fab_posted_elsewhere($companyId)));
 
 // Register ↔ ledger integrity sweep: events and schedule rows that claim a
 // posting the ledger does not have. Fix with database/repair_fixed_asset_gl_sync.php
@@ -2884,7 +2924,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 
 <?php elseif ($faView === 'detail' && $detailAsset): ?>
     <?php
-    $charge = fa_asset_monthly_charge($detailAsset);
+    $charge = fa_asset_monthly_charge($detailAsset + ['year_opening_carrying' => fa_year_opening_carrying($detailAsset, date('Y-m-d'))]);
     $schedStmt = db()->prepare('SELECT * FROM asset_depreciation_schedule WHERE asset_id = :aid ORDER BY period_no ASC');
     $schedStmt->execute(['aid' => (int) $detailAsset['id']]);
     $schedule = $schedStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -2942,6 +2982,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <?php endforeach; ?>
             </select></label>
             <label>Useful life (months)<input type="number" step="1" min="0" name="useful_life_months" value="<?= e((int) $detailAsset['useful_life_months']) ?>"></label>
+            <label>Yearly rate % (diminishing balance)<input type="number" step="0.001" min="0" max="100" name="diminishing_rate_pct" value="<?= e((string) (float) $detailAsset['diminishing_rate_pct']) ?>"></label>
             <label>Residual value<input type="number" step="0.01" min="0" name="residual_value" value="<?= e(number_format((float) $detailAsset['residual_value'], 2, '.', '')) ?>">
                 <span class="frm-optional">Cannot exceed the cost of <?= e(number_format((float) $detailAsset['cost'], 2)) ?></span>
             </label>
@@ -3317,7 +3358,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     $depPlans = fa_depreciation_plan($companyId, $depFrom, $depTo);
     $depTotals = fa_depreciation_plan_totals($depPlans);
     ?>
-    <section class="mbw-card" data-collapsible>
+    <section class="mbw-card" data-collapsible id="depreciation">
         <div class="mbw-card-head"><h2>Depreciation schedule</h2>
             <span class="frm-optional"><?= e($depFrom) ?> to <?= e($depTo) ?> — each period charged into its own period, up to <?= e(date('Y-m-d')) ?>; periods that have not ended are not charged</span>
         </div>
@@ -3440,7 +3481,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         border-radius: 6px; background: var(--mbw-card, #fff); font-size: 12px;
     }
     details.fa-actions > summary::-webkit-details-marker { display: none; }
-    details.fa-actions > summary::after { content: ' BE'; }
+    details.fa-actions > summary::after { content: ' \25BE'; }
     details.fa-actions[open] > summary { background: var(--mbw-soft, #eef5f0); }
     .fa-actions-menu {
         display: flex; flex-direction: column; align-items: stretch; gap: 2px;

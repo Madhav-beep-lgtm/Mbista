@@ -93,6 +93,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ->execute(['cid' => $companyId, 'fy' => $fiscalYearId, 'p' => $periodNo, 'label' => $periodLabel, 'pay' => $payDate, 'vdate' => $voucherDate,
                 'scope' => $scopeIds !== [] ? json_encode(array_values($scopeIds)) : null, 'by' => $userId]);
         $newRunId = (int) db()->lastInsertId();
+        // The run keeps the dates of its own Nepali month from now on.
+        if (column_exists('payroll_runs', 'period_start')) {
+            [$newStart, $newEnd] = payroll_new_run_dates($companyId, $fiscalYearId, $periodNo);
+            if ($newStart !== '') {
+                db()->prepare('UPDATE payroll_runs SET period_start = ?, period_end = ? WHERE id = ?')->execute([$newStart, $newEnd, $newRunId]);
+            }
+        }
         log_activity('payroll_run', $newRunId, 'created', 'Payroll run ' . $periodLabel . ' created.', $userId);
         security_event('payroll_run_created', 'success', 'Payroll run #' . $newRunId . ' created.', $companyId, $userId);
         $calc = payroll_calculate_run($newRunId);
@@ -192,6 +199,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('admin/payroll.php?run=' . $runId);
     }
 
+    if ($action === 'fill_days') {
+        // Worked days for the ticked employees, as shown and possibly changed in
+        // the review box. Only the days are written: overtime hours stay as typed.
+        $picked = array_map('intval', (array) ($_POST['pick'] ?? []));
+        $typed = (array) ($_POST['days'] ?? []);
+        if ($companyId !== attendance_firm_id() || !attendance_summary_ready() || !in_array((string) $runRow['status'], ['draft', 'calculated'], true)) {
+            flash('error', 'Days can be filled only while the salary sheet is open for changes.');
+            redirect('admin/payroll.php?run=' . $runId);
+        }
+        $onRun = db()->prepare('SELECT payroll_employee_id FROM payroll_run_lines WHERE run_id = ?');
+        $onRun->execute([$runId]);
+        $picked = array_values(array_intersect(array_unique($picked), array_map('intval', $onRun->fetchAll(PDO::FETCH_COLUMN))));
+        $save = [];
+        foreach ($picked as $employeeId) {
+            $value = trim((string) ($typed[$employeeId] ?? ''));
+            if (!is_numeric($value) || (float) $value < 0 || (float) $value > 31) {
+                flash('error', 'Nothing was saved. Days to pay must be a number from 0 to 31.');
+                redirect('admin/payroll.php?run=' . $runId);
+            }
+            $save[$employeeId] = round((float) $value, 2);
+        }
+        if ($save === []) {
+            flash('error', 'Tick at least one employee.');
+            redirect('admin/payroll.php?run=' . $runId);
+        }
+        db()->beginTransaction();
+        $write = db()->prepare('INSERT INTO payroll_run_inputs (run_id, payroll_employee_id, worked_days, created_by, updated_by) VALUES (?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE worked_days = VALUES(worked_days), updated_by = VALUES(updated_by)');
+        foreach ($save as $employeeId => $days) {
+            $write->execute([$runId, $employeeId, $days, $userId, $userId]);
+        }
+        db()->commit();
+        $calc = payroll_calculate_run($runId);
+        log_activity('payroll_run', $runId, 'days_filled', 'Worked days filled from attendance for ' . count($save) . ' employee(s).', $userId);
+        flash($calc['ok'] ? 'success' : 'error', $calc['ok']
+            ? 'Worked days filled for ' . count($save) . ' employee(s) and the sheet recalculated.'
+            : (string) ($calc['error'] ?? 'Saved, but the run could not be recalculated.'));
+        redirect('admin/payroll.php?run=' . $runId);
+    }
+
     if ($action === 'edit_line') {
         $lineId = (int) ($_POST['line_id'] ?? 0);
         $adjEarning = (float) ($_POST['adj_earning'] ?? 0);
@@ -272,7 +319,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'sync_overtime') {
-        [$periodStart, $periodEnd] = payroll_period_range((int) $runRow['fiscal_year_id'], (int) $runRow['period_no']);
+        [$periodStart, $periodEnd] = payroll_run_range($runRow);
         if ($periodStart === '') {
             flash('error', 'Could not resolve the run period dates.');
         } else {
@@ -517,6 +564,20 @@ $runMonth = $run ? payroll_bs_month_name((int) $run['period_no']) : '';
 $runLabel = $run ? trim((string) $run['period_label']) : '';
 $runName = $runMonth . (($runLabel !== '' && $runLabel !== $runMonth) ? ' (' . $runLabel . ')' : '');
 $isEditable = in_array($runStatus, ['draft', 'calculated'], true);
+
+// The review behind "Fill days from attendance": the firm's own runs only,
+// because only the firm's staff use the Attendance app.
+$fillRows = [];
+$canFillDays = $run && $isEditable && $companyId === attendance_firm_id() && attendance_summary_ready() && table_exists('payroll_run_inputs');
+if ($canFillDays) {
+    [$fillFrom, $fillTo] = payroll_run_range($run);
+    $fillStmt = db()->prepare('SELECT l.payroll_employee_id, l.worked_days, pe.user_id, pe.employee_code, COALESCE(u.name, pe.full_name, pe.employee_code) AS person_name
+        FROM payroll_run_lines l INNER JOIN payroll_employees pe ON pe.id = l.payroll_employee_id LEFT JOIN users u ON u.id = pe.user_id WHERE l.run_id = ? ORDER BY person_name');
+    $fillStmt->execute([(int) $run['id']]);
+    $fillRows = $fillStmt->fetchAll(PDO::FETCH_ASSOC);
+    $fillSummary = $fillFrom !== '' ? attendance_summary($fillFrom, $fillTo, array_values(array_filter(array_map(static fn (array $r): int => (int) $r['user_id'], $fillRows)))) : [];
+    $canFillDays = $fillRows !== [] && $fillFrom !== '';
+}
 $canDelete = (string) ($currentUser['role'] ?? '') === 'admin' && in_array($runStatus, ['draft', 'calculated', 'cancelled'], true);
 $hasErrors = $validation['errors'] !== [];
 $accrualMissing = in_array($runStatus, ['approved', 'posted', 'paid'], true) && !(int) ($run['accrual_voucher_id'] ?? 0);
@@ -661,6 +722,13 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 .prx-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-5); }
 .prx-panel-head h2 { margin: 0; font-size: 18px; }
 .prx-panel-head p { margin: 2px 0 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
+.prx-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.prx-dlg.is-wide { width: min(980px, calc(100vw - 32px)); }
+.prx-fill td, .prx-fill th { white-space: nowrap; }
+.prx-fill td small { display: block; max-width: 250px; color: var(--color-text-muted); white-space: normal; }
+.prx-fill input[type=number] { width: 84px; text-align: right; }
+.prx-fill input[type=checkbox] { width: 18px; height: 18px; min-height: 0; margin: 0; }
+.prx-dlg .prx-note { padding: 10px 14px; border-radius: 10px; background: #fff6e0; color: #6b4300; }
 .prx-switch { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .prx-scroll { overflow-x: auto; }
 .prx-sheet .pr-table { width: 100%; }
@@ -973,7 +1041,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <h2>Worksheet: <?= e($runName) ?></h2>
             <p>Monthly amounts. <?= $sheetEditable ? 'Worked days and OT hours save and recalculate when you leave the box. ' : 'Locked after approval. ' ?>Click an employee to see their tax working.</p>
         </div>
-        <label class="prx-switch"><input type="checkbox" data-yearly>Show yearly tax columns</label>
+        <div class="prx-tools">
+            <?php if ($canFillDays): ?><button type="button" class="button secondary" data-open="prx-days"><?= icon('attendance') ?>Fill days from attendance</button><?php endif; ?>
+            <label class="prx-switch"><input type="checkbox" data-yearly>Show yearly tax columns</label>
+        </div>
     </div>
     <div class="prx-scroll" tabindex="0" role="region" aria-label="Payroll worksheet table">
     <table class="pr-table">
@@ -1443,6 +1514,48 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 <?php endif; ?>
 
 <?php endif; /* $run */ ?>
+
+<?php if ($canFillDays): ?>
+<dialog class="prx-dlg is-wide" id="prx-days" aria-labelledby="prx-h-days">
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+        <input type="hidden" name="action" value="fill_days">
+        <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+        <h2 id="prx-h-days">Fill days from attendance</h2>
+        <p><?= e(app_date($fillFrom) . ' to ' . app_date($fillTo)) ?>. Check the days, change any you want, and save. Nothing is posted to the books.</p>
+        <?php if ($fillTo >= date('Y-m-d')): ?><p class="prx-note">This month is not finished. The days still to come are counted as paid.</p><?php endif; ?>
+        <div class="prx-scroll" tabindex="0" role="region" aria-label="Days to pay">
+        <table class="prx-fill">
+            <thead><tr><th><span class="sr-only">Fill</span></th><th>Employee</th><th class="is-numeric">Present</th><th class="is-numeric">Paid leave</th><th class="is-numeric">Unpaid leave</th><th class="is-numeric">Absent</th><th class="is-numeric">Please check</th><th class="is-numeric">On sheet now</th><th class="is-numeric">Days to pay</th></tr></thead>
+            <tbody>
+            <?php foreach ($fillRows as $fillRow): ?>
+                <?php
+                $fillPerson = $fillSummary[(int) $fillRow['user_id']] ?? null;
+                $fillId = (int) $fillRow['payroll_employee_id'];
+                $fillUsable = $fillPerson !== null && ($fillPerson['started'] !== null || $fillPerson['total']['absent'] + $fillPerson['total']['unpaid'] > 0);
+                $fillCheck = $fillPerson !== null ? array_keys(array_filter($fillPerson['days'], static fn (array $d): bool => $d['status'] === 'check')) : [];
+                ?>
+                <tr>
+                    <td><?php if ($fillUsable): ?><input type="checkbox" name="pick[]" value="<?= $fillId ?>" aria-label="Fill days for <?= e((string) $fillRow['person_name']) ?>"<?= $fillRow['worked_days'] === null ? ' checked' : '' ?>><?php endif; ?></td>
+                    <td><strong><?= e((string) $fillRow['person_name']) ?></strong>
+                        <?php if (!$fillUsable): ?><small><?= $fillPerson === null ? 'No staff login linked to this employee' : 'No attendance recorded yet' ?></small>
+                        <?php elseif ($fillCheck !== []): ?><small>No record: <?= e(implode(', ', array_map(static fn (string $d): string => date('d M', strtotime($d)), array_slice($fillCheck, 0, 8))) . (count($fillCheck) > 8 ? ' and ' . (count($fillCheck) - 8) . ' more' : '')) ?></small><?php endif; ?></td>
+                    <?php foreach (['present', 'leave', 'unpaid', 'absent', 'check'] as $fillKey): ?><td class="is-numeric"><?php if (!$fillUsable): ?>&ndash;<?php elseif ($fillKey === 'check' && $fillCheck !== []): ?><span class="mbw-pill tone-amber"><?= count($fillCheck) ?></span><?php else: ?><?= (int) $fillPerson['total'][$fillKey] ?><?php endif; ?></td><?php endforeach; ?>
+                    <td class="is-numeric"><?= $fillRow['worked_days'] === null ? 'Full month' : e($sheetNum($fillRow['worked_days'])) ?></td>
+                    <td class="is-numeric"><?php if ($fillUsable): ?><input type="number" name="days[<?= $fillId ?>]" step="0.5" min="0" max="31" value="<?= e($sheetNum($fillPerson['pay_days'])) ?>" aria-label="Days to pay for <?= e((string) $fillRow['person_name']) ?>"><?php else: ?>&ndash;<?php endif; ?></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+        </div>
+        <p>Full pay is <?= e($otTrim($otWorkingDays)) ?> days. Holidays and paid leave are paid. "Please check" days are paid until you mark them absent in the <a href="<?= e(site_url('work', 'admin/hr.php?view=summary')) ?>" target="_blank" rel="noopener">Monthly Summary</a>. Fewer days lower basic salary and the regular allowances.</p>
+        <div class="prx-dlg-foot">
+            <button type="button" class="button secondary" data-close>Close</button>
+            <button type="submit"><?= icon('attendance') ?>Fill days and recalculate</button>
+        </div>
+    </form>
+</dialog>
+<?php endif; ?>
 
 <dialog class="prx-dlg" id="prx-new" aria-labelledby="prx-h-new">
     <form method="post">

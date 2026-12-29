@@ -72,7 +72,7 @@ if (!$run && $runs !== []) {
     $run = payroll_run((int) $runs[0]['id']);
 }
 [$periodStart, $periodEnd] = $run
-    ? payroll_period_range((int) $run['fiscal_year_id'], (int) $run['period_no'])
+    ? payroll_run_range($run)
     : [date('Y-m-01'), date('Y-m-t')];
 
 // Weeks overlapping the period (a week crossing two months shows in both).
