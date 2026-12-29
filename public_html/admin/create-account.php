@@ -53,7 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $level = (string) ($values['level'] ?? '');
         $nature = (string) ($values['nature'] ?? '');
         if ($editAccount && ($level !== $editDefaults['level'] || $nature !== $editDefaults['nature'] || ($values['parent'] ?? '') !== $editDefaults['parent'])) {
-            throw new InvalidArgumentException('Account level, nature and parent cannot be changed while editing.');
+            throw new InvalidArgumentException('Account level, nature and parent cannot be changed here. An admin can use Move account.');
         }
         $name = trim((string) ($values['name'] ?? ''));
         if (!in_array($level, ['group', 'subgroup', 'ledger', 'subledger'], true)) throw new InvalidArgumentException('Select a valid level. Masters are system-defined.');
@@ -195,6 +195,13 @@ $field = static fn (string $key): string => e((string) ($values[$key] ?? ''));
 <?php if ($repairErrors): ?><div class="notice error">Account setup needs repair before saving.</div><?php endif; ?>
 <section class="mbw-card">
     <div class="mbw-card-head"><h2><?= e($pageTitle) ?></h2></div>
+    <?php if ($editAccount && $editKind === 'ledger'): ?>
+        <?php if ((string) (current_user()['role'] ?? '') === 'admin'): ?>
+        <p class="muted">Level, nature and parent decide where the account shows in reports. To change them, use <a href="<?= e(url('admin/move-account.php?id=' . $editId)) ?>"><strong>Move account</strong></a>.</p>
+        <?php else: ?>
+        <p class="muted">Level, nature and parent decide where the account shows in reports. Only an admin can change them.</p>
+        <?php endif; ?>
+    <?php endif; ?>
     <form method="post" id="account-create-form">
         <?php if ($editAccount): ?>
         <input type="hidden" name="edit_id" value="<?= $editId ?>">
