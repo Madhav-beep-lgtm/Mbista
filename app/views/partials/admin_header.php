@@ -340,9 +340,12 @@ remember_theme_here(current_theme());
                     <?= $headerWorkLink('admin/workspace.php', 'dashboard', 'Overview', $headerOnWorkspace && in_array($headerWorkView, ['', 'home'], true)) ?>
                     <?= $headerWorkLink('admin/workspace.php?view=clients', 'clients', 'Clients', ($headerOnWorkspace && $headerWorkView === 'clients') || $headerScript === 'manage-clients.php') ?>
                     <?= $headerWorkLink('admin/workspace.php?view=tasks', 'tasks', 'Tasks', $headerOnWorkspace && $headerWorkView === 'tasks') ?>
+                    <?= $headerWorkLink('admin/workspace.php?view=repeats', 'reconcile', 'Repeating Tasks', $headerOnWorkspace && $headerWorkView === 'repeats') ?>
                     <?= $headerWorkLink('admin/workspace.php?view=teams', 'teams', 'Teams', $headerOnWorkspace && $headerWorkView === 'teams') ?>
                     <?= $headerWorkLink('admin/workspace.php?view=contracts', 'handshake', 'Contracts & Agreements', ($headerOnWorkspace && $headerWorkView === 'contracts') || in_array($headerScript, ['service-agreements.php', 'agreement-builder.php', 'export-agreement.php'], true)) ?>
                     <?= $headerWorkLink('admin/workspace.php?view=invoices', 'invoices', 'Task Invoices', $headerOnWorkspace && $headerWorkView === 'invoices') ?>
+                    <?php if (company_module_enabled('documents')): ?><?= $headerWorkLink('admin/documents.php?view=requests', 'documents', 'Documents', $headerScript === 'documents.php') ?><?php endif; ?>
+                    <?php if (company_module_enabled('compliance')): ?><?= $headerWorkLink('admin/compliance.php?view=deadlines', 'compliance', 'Compliance', $headerScript === 'compliance.php') ?><?php endif; ?>
                 <?php else: ?>
                     <?= $headerWorkLink('staff/index.php', 'dashboard', 'My Work', str_starts_with((string) ($_SERVER['SCRIPT_NAME'] ?? ''), '/staff/')) ?>
                 <?php endif; ?>

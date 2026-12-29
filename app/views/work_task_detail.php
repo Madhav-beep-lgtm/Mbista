@@ -84,6 +84,8 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
             <?php endif; ?>
         </section>
 
+        <?php if (work_desk_ready()) { $notesTask = $tkId; $notesHidden = $tkHidden('add_task_note'); $notesUser = $adminId; require __DIR__ . '/work_task_notes.php'; } ?>
+
         <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-gray"><?= icon('history') ?></span>History</h2>
             <ul class="tk-history">
@@ -115,6 +117,17 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
             <?php if ($tkOpen && $tkAdvance <= 0): ?><button type="button" class="button tk-soft-green" data-open="tk-advance"><?= icon('coins') ?>Record advance</button><?php endif; ?>
         </section>
         <section class="mbw-card tk-part">
+            <h2><span class="mbw-chip tone-blue"><?= icon('timesheets') ?></span>Time spent</h2>
+            <?php $tkHours = work_task_hours($tkId); $tkHoursAll = array_sum(array_map('floatval', array_column($tkHours, 'hours'))); ?>
+            <?php if ($tkHours === []): ?><p>No hours yet. Staff press Start timer on the task, or fill in Timesheets.</p><?php else: ?>
+            <dl class="tk-sums">
+                <?php foreach ($tkHours as $line): ?><div><dt><?= e((string) $line['name']) ?></dt><dd><?= e(work_minutes_text((int) round((float) $line['hours'] * 60))) ?></dd></div><?php endforeach; ?>
+                <div><dt><b>Total</b></dt><dd><b><?= e(work_minutes_text((int) round($tkHoursAll * 60))) ?></b></dd></div>
+                <?php if ((float) $tkTask['quoted_fee'] > 0 && $tkHoursAll >= 1): ?><div><dt>Fee per hour</dt><dd><?= e($tkMoney((float) $tkTask['quoted_fee'] / $tkHoursAll)) ?></dd></div><?php endif; ?>
+            </dl>
+            <?php endif; ?>
+        </section>
+        <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-amber"><?= icon('calendar') ?></span>Dates and links</h2>
             <dl class="tk-sums">
                 <div><dt>Task number</dt><dd>T<?= $tkId ?></dd></div>
@@ -126,6 +139,10 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
                 <?php if (!empty($tkTask['linked_agreement_id'])): ?><div><dt>Agreement</dt><dd><a href="<?= e(url('admin/agreement-builder.php?id=' . (int) $tkTask['linked_agreement_id'])) ?>"><?= e((string) $tkTask['linked_agreement_no']) ?></a></dd></div><?php endif; ?>
                 <div><dt>Created by</dt><dd><?= e((string) ($tkTask['created_by_name'] ?? '–')) ?></dd></div>
             </dl>
+            <?php if (work_desk_ready()): ?>
+                <?php if (!empty($tkTask['repeat_id'])): ?><a class="button tk-soft-blue" href="<?= e(url('admin/workspace.php?view=repeats&repeat_id=' . (int) $tkTask['repeat_id'])) ?>"><?= icon('reconcile') ?>This task repeats</a>
+                <?php else: ?><a class="button tk-soft-blue" href="<?= e(url('admin/workspace.php?view=repeats&mode=new&from_task=' . $tkId)) ?>"><?= icon('reconcile') ?>Repeat this task</a><?php endif; ?>
+            <?php endif; ?>
         </section>
     </aside>
 </div>

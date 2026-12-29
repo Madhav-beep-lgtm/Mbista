@@ -974,6 +974,12 @@ function site_for_path(string $path): string
         'approve-leave.php' => true,
         'approve-attendance.php' => true,
     ];
+    // Served by both the accounting and the work site, so a link stays put.
+    static $accountAndWorkPages = [
+        'admin/documents.php' => true,
+        'admin/compliance.php' => true,
+        'document-download.php' => true,
+    ];
     // Sign-in and the small pages around it. Each portal site has its own
     // session, so each serves these itself: a link to one stays on the site.
     static $everySitePages = [
@@ -1005,6 +1011,9 @@ function site_for_path(string $path): string
     $page = ltrim((string) preg_replace('/[?#].*$/s', '', $path), '/');
     if ($page !== '' && !str_ends_with($page, '.php') && !str_ends_with($page, '/') && !str_contains(basename($page), '.')) {
         $page .= '.php';
+    }
+    if (isset($accountAndWorkPages[$page])) {
+        return current_site() === 'work' ? 'work' : 'account';
     }
     if (isset($everySitePages[$page])) {
         $here = current_site();
@@ -2959,6 +2968,20 @@ function staff_scoped_client_ids(int $staffId, int $companyId): array
         $teamPlaceholders = implode(',', array_fill(0, count($myTeamIds), '?'));
         $where .= " OR EXISTS (SELECT 1 FROM client_tasks ct3 WHERE ct3.client_id = cp.id AND ct3.team_id IN ($teamPlaceholders))";
         $bindings = array_merge($bindings, $myTeamIds);
+    }
+    // A ticket or a deadline given to them, and the clients ticked for them under Users.
+    if (column_exists('support_tickets', 'assigned_staff_user_id')) {
+        $where .= ' OR EXISTS (SELECT 1 FROM support_tickets st WHERE st.client_id = cp.id AND st.assigned_staff_user_id = ?)';
+        $bindings[] = $staffId;
+    }
+    if (column_exists('compliance_deadlines', 'assigned_staff_user_id')) {
+        $where .= ' OR EXISTS (SELECT 1 FROM compliance_deadlines cd WHERE cd.client_id = cp.id AND cd.assigned_staff_user_id = ?)';
+        $bindings[] = $staffId;
+    }
+    $ticked = staff_reachable_client_ids($staffId);
+    if ($ticked !== []) {
+        $where .= ' OR cp.id IN (' . implode(',', array_fill(0, count($ticked), '?')) . ')';
+        $bindings = array_merge($bindings, array_values($ticked));
     }
     $where .= ')';
 
@@ -9411,6 +9434,9 @@ function attention_summary(): array
                 $items[] = ['label' => 'Payments requested from you', 'count' => (int) $stmt->fetchColumn(), 'url' => url('dashboard.php?view=invoices')];
             }
         }
+        if ($role === 'admin' || $role === 'staff') {
+            $items = array_merge($items, work_bell_items($user, $role === 'admin' ? current_company_id() : (int) ($user['company_id'] ?? 0)));
+        }
     } catch (Throwable $exception) {
         return [];
     }
@@ -9441,11 +9467,12 @@ function ticket_request_note(int $ticketId, int $senderId, string $body): void
  */
 function notify_ticket_client_email(int $ticketId, string $subject, string $htmlBody): void
 {
-    $enabled = strtolower((string) setting('notify_client_email', '0'));
-    if (!in_array($enabled, ['1', 'true', 'yes', 'on'], true)) {
-        return;
-    }
     try {
+        $companyStmt = db()->prepare('SELECT company_id FROM support_tickets WHERE id = ?');
+        $companyStmt->execute([$ticketId]);
+        if (!work_notice_on('client', (int) $companyStmt->fetchColumn())) {
+            return;
+        }
         if (!function_exists('send_app_email')) {
             require_once __DIR__ . '/mailer.php';
         }

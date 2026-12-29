@@ -50,10 +50,7 @@ $tkBack = $tkEdit ? $tkUrl(['task_id' => (int) $tkEdit['id']]) : $tkUrl();
         <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-green"><?= icon('layers') ?></span>Steps <i>optional</i></h2>
             <p>Split the work into steps. Progress goes up as each step is finished.</p>
-            <div id="tkSteps">
-                <div class="tk-step-row"><input type="text" name="step_names[]" maxlength="190" aria-label="Step name"><input type="number" name="step_fees[]" min="0" step="0.01" aria-label="Fee for this step"><button type="button" class="tk-icon is-red" data-step-remove title="Remove step" aria-label="Remove step"><?= icon('trash') ?></button></div>
-            </div>
-            <div class="tk-row"><button type="button" class="button tk-soft-green" id="tkAddStep"><?= icon('plus') ?>Add step</button><small>Name on the left, fee on the right (leave empty for none).</small></div>
+            <?php $stepLists = work_step_lists($companyId); $stepRows = []; require __DIR__ . '/work_steps_fields.php'; require __DIR__ . '/work_steps_script.php'; ?>
         </section>
         <?php endif; ?>
 
@@ -64,7 +61,7 @@ $tkBack = $tkEdit ? $tkUrl(['task_id' => (int) $tkEdit['id']]) : $tkUrl();
             <label class="tk-team"><span>Team <i>optional</i></span>
                 <select name="team_id" class="no-search">
                     <option value="0">No team</option>
-                    <?php foreach ($teams as $team): ?><option value="<?= (int) $team['id'] ?>" <?= (int) ($tkEdit['team_id'] ?? 0) === (int) $team['id'] ? 'selected' : '' ?>><?= e((string) $team['name']) ?></option><?php endforeach; ?>
+                    <?php foreach ($teams as $team): if ((int) $team['is_active'] !== 1 && (int) ($tkEdit['team_id'] ?? 0) !== (int) $team['id']) { continue; } ?><option value="<?= (int) $team['id'] ?>" <?= (int) ($tkEdit['team_id'] ?? 0) === (int) $team['id'] ? 'selected' : '' ?>><?= e((string) $team['name']) ?></option><?php endforeach; ?>
                 </select>
             </label>
         </section>

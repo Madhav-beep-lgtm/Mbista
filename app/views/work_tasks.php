@@ -147,6 +147,7 @@ $tkMode = $tkTask ? 'task' : ($editTask ? 'edit' : (($_GET['mode'] ?? '') === 'n
     <?php endif; ?>
 <?php endif; ?>
 </div>
+<?php require __DIR__ . '/work_people_script.php'; ?>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     // Board: drop a card on another column to change its status.
@@ -176,7 +177,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    // Create form: only the chosen client's contracts, and as many steps as needed.
+    // Create form: only the chosen client's contracts.
     var client = document.getElementById('tkClient'), contract = document.getElementById('tkContract');
     if (client && contract) {
         var all = Array.from(contract.options).map(function (o) { return o.cloneNode(true); });
@@ -189,38 +190,6 @@ document.addEventListener('DOMContentLoaded', function () {
         client.addEventListener('change', fit);
         fit();
     }
-    var steps = document.getElementById('tkSteps'), add = document.getElementById('tkAddStep');
-    if (steps && add) {
-        var blank = steps.firstElementChild.cloneNode(true);
-        add.addEventListener('click', function () { var row = blank.cloneNode(true); steps.appendChild(row); row.querySelector('input').focus(); });
-        steps.addEventListener('click', function (event) {
-            var button = event.target.closest('[data-step-remove]');
-            if (!button) { return; }
-            if (steps.children.length > 1) { button.closest('.tk-step-row').remove(); return; }
-            button.closest('.tk-step-row').querySelectorAll('input').forEach(function (input) { input.value = ''; });
-        });
-    }
-
-    // Staff list: one of the ticked people is the lead.
-    document.querySelectorAll('[data-people]').forEach(function (list) {
-        var lead = list.querySelector('[name=lead_staff_id]');
-        var show = function () {
-            var ticked = Array.from(list.querySelectorAll('input[type=checkbox]:checked')).map(function (box) { return box.value; });
-            if (lead && ticked.indexOf(lead.value) < 0) { lead.value = ticked[0] || '0'; }
-            list.querySelectorAll('[data-lead]').forEach(function (button) {
-                button.hidden = ticked.indexOf(button.dataset.lead) < 0;
-                button.classList.toggle('is-on', button.dataset.lead === lead.value);
-                button.setAttribute('aria-pressed', button.dataset.lead === lead.value ? 'true' : 'false');
-            });
-        };
-        list.addEventListener('change', show);
-        list.addEventListener('click', function (event) {
-            var button = event.target.closest('[data-lead]');
-            if (button) { lead.value = button.dataset.lead; show(); }
-        });
-        show();
-    });
-
     // Dialogs on the task page, and the progress slider.
     document.querySelectorAll('[data-open]').forEach(function (button) { button.addEventListener('click', function () { document.getElementById(button.dataset.open).showModal(); }); });
     document.querySelectorAll('.tk-dialog [data-close]').forEach(function (button) { button.addEventListener('click', function () { button.closest('dialog').close(); }); });

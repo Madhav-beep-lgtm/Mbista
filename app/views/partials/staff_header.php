@@ -36,7 +36,7 @@ remember_theme_here(current_theme());
             <span class="admin-nav-group">Workspace</span>
             <a href="<?= e(url('staff/index.php?view=home')) ?>"><?= icon('dashboard') ?>Dashboard</a>
             <a href="<?= e(url('staff/index.php?view=clients')) ?>"><?= icon('clients') ?>My Clients</a>
-            <a href="<?= e(url('staff/index.php?view=tasks')) ?>"><?= icon('tasks') ?>Client Tasks</a>
+            <a href="<?= e(url('staff/index.php?view=tasks')) ?>"><?= icon('tasks') ?>My Tasks</a>
             <?php if (user_can_do('messages', 'view')): ?>
                 <a href="<?= e(url('admin/messages.php')) ?>"><?= icon('messages') ?>Messages</a>
             <?php endif; ?>

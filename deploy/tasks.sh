@@ -273,6 +273,22 @@ if command -v crontab >/dev/null 2>&1; then
     fi
 fi
 
+# Repeating tasks and the morning work reminders, 01:15 UTC = 7:00 AM in Nepal.
+MORNING_LINE="15 1 * * * php $(pwd)/deploy/morning-reminders.php $APP_BASE >/dev/null 2>&1"
+if command -v crontab >/dev/null 2>&1; then
+    CURRENT_CRON="$(crontab -l 2>/dev/null || true)"
+    if printf '%s\n' "$CURRENT_CRON" | grep -qF 'deploy/morning-reminders.php'; then
+        echo "deploy: morning reminders timer already installed"
+    elif [ -z "$CURRENT_CRON" ]; then
+        echo "deploy: WARNING timer list could not be read - morning reminders timer not added"
+    elif printf '%s\n%s\n' "$CURRENT_CRON" "$MORNING_LINE" | grep -v '^[[:space:]]*$' | crontab - 2>/dev/null; then
+        echo "deploy: morning reminders timer installed (7:00 AM Nepal time)"
+    else
+        echo "deploy: WARNING could not write crontab - set the morning reminders up by hand:"
+        echo "deploy:   $MORNING_LINE"
+    fi
+fi
+
 # Where the backup writes, kept out of the web root and readable only by the
 # account: a dump is every row in the business, and a world-readable one in a
 # guessable place is the whole database published.
