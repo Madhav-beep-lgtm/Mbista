@@ -2211,6 +2211,11 @@ function handle_company_switch(int $companyId, string $failureUrl, string $succe
                 break;
             }
         }
+        // Books whose client record is gone are still books. The Super Admin
+        // reaches every company, so must be able to open these too.
+        if ($bookProfile === false && user_is_super_admin()) {
+            $bookAccessLevel = 'direct';
+        }
         if (!in_array($bookAccessLevel, ['direct', 'approval'], true)) {
             flash('error', 'You do not have access to the books of that client.');
             redirect($failureUrl);
@@ -2219,7 +2224,7 @@ function handle_company_switch(int $companyId, string $failureUrl, string $succe
             flash('error', 'No active fiscal year is available for the books of this client.');
             redirect($failureUrl);
         }
-        flash('success', 'Opened full accounting for ' . ($bookProfile['organization_name'] ?? 'client') . '.'
+        flash('success', 'Opened full accounting for ' . ($bookProfile['organization_name'] ?? $company['name']) . '.'
             . ($bookAccessLevel === 'approval' ? ' Entries you make here are sent to the client and admin for approval.' : ''));
         $_SESSION['books_navigation_neutral'] = true;
         redirect($successUrl !== '' ? $successUrl : 'admin/accounting-dashboard.php');
