@@ -35,6 +35,7 @@ require_once __DIR__ . '/work_tasks.php';
 require_once __DIR__ . '/work_desk.php';
 require_once __DIR__ . '/work_notices.php';
 require_once __DIR__ . '/company_delete.php';
+require_once __DIR__ . '/client_records.php';
 
 send_content_security_policy();
 // A page opened on the wrong site moves to the site that serves it.

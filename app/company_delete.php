@@ -207,7 +207,9 @@ function company_delete_check(int $companyId): array
             $result['blockers'][] = 'Its client record has linked work, messages, documents or tickets.';
         }
         $result['profiles'][] = (int) $profile['id'];
-        $result['users'][] = (int) $profile['user_id'];
+        if ((int) $profile['user_id'] > 0) {
+            $result['users'][] = (int) $profile['user_id'];
+        }
     }
     foreach ($result['profiles'] as $profileId) {
         unset($result['clients'][$profileId]);

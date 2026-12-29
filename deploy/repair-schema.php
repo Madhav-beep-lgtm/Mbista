@@ -65,6 +65,8 @@ attendance_summary_ensure_schema();
 // Each person's chosen look (users.theme). A new column only.
 themes_ensure_schema();
 work_desk_ensure_schema();
+// A client may have no sign-in: user_id may be empty, two new empty columns.
+client_records_ensure_schema();
 echo 'company names: cleaned ' . company_name_cleanup(db()) . " company(ies).\n";
 
 // Adopt on-hand jewellery stock into traced pieces, for shops that predate

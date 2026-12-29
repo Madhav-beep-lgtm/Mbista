@@ -959,6 +959,7 @@ function site_for_path(string $path): string
 {
     static $workPages = [
         'admin/workspace.php' => true,
+        'admin/add-client.php' => true,
         'platform/work.php' => true,
         'admin/tickets.php' => true,
         'admin/hr.php' => true,
@@ -9838,7 +9839,10 @@ function client_profile_set_status(int $clientId, bool $active, int $actorId): v
     }
     db()->prepare('UPDATE client_profiles SET client_status = ?, is_active = ? WHERE id = ?')
         ->execute([$active ? 'active' : 'suspended', $active ? 1 : 0, $clientId]);
-    db()->prepare('UPDATE users SET status = ? WHERE id = ?')->execute([$active ? 'active' : 'inactive', (int) $userId]);
+    // A client without a sign-in has no user to switch.
+    if ((int) $userId > 0) {
+        db()->prepare('UPDATE users SET status = ? WHERE id = ?')->execute([$active ? 'active' : 'inactive', (int) $userId]);
+    }
     log_activity('client_profile', $clientId, $active ? 'activated' : 'suspended', 'Client status updated.', $actorId);
 }
 
@@ -9864,7 +9868,9 @@ function client_profile_delete_or_suspend(int $clientId, int $actorId): string
             db()->beginTransaction();
         }
         db()->prepare('DELETE FROM client_profiles WHERE id = ?')->execute([$clientId]);
-        db()->prepare('DELETE FROM users WHERE id = ?')->execute([(int) $userId]);
+        if ((int) $userId > 0) {
+            db()->prepare('DELETE FROM users WHERE id = ?')->execute([(int) $userId]);
+        }
         if ($ownTransaction) {
             db()->commit();
         }

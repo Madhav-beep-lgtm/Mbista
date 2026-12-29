@@ -445,7 +445,7 @@ CREATE TABLE IF NOT EXISTS `service_provider_entities` (
 
 CREATE TABLE IF NOT EXISTS `client_profiles` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `user_id` INT UNSIGNED NOT NULL,
+  `user_id` INT UNSIGNED DEFAULT NULL,
   `company_id` INT UNSIGNED DEFAULT NULL,
   `books_company_id` INT UNSIGNED DEFAULT NULL,
   `organization_name` VARCHAR(190) NOT NULL,
@@ -459,6 +459,8 @@ CREATE TABLE IF NOT EXISTS `client_profiles` (
   `authorized_person_position` VARCHAR(140) DEFAULT NULL,
   `authorized_signatory_name` VARCHAR(190) DEFAULT NULL,
   `contact_number` VARCHAR(60) DEFAULT NULL,
+  `contact_person` VARCHAR(150) DEFAULT NULL,
+  `contact_email` VARCHAR(190) DEFAULT NULL,
   `website` VARCHAR(255) DEFAULT NULL,
   `company_logo_path` VARCHAR(255) DEFAULT NULL,
   `client_status` ENUM('active', 'suspended', 'inactive') NOT NULL DEFAULT 'active',

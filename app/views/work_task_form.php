@@ -23,6 +23,7 @@ $tkBack = $tkEdit ? $tkUrl(['task_id' => (int) $tkEdit['id']]) : $tkUrl();
                             <option value="">Select client</option>
                             <?php foreach ($clients as $client): ?><option value="<?= (int) $client['id'] ?>" <?= $clientFilter === (int) $client['id'] ? 'selected' : '' ?>><?= e((string) $client['organization_name']) ?></option><?php endforeach; ?>
                         </select>
+                        <?php if (user_is_super_admin()): ?><small>Not in the list? <a href="<?= e(url('admin/add-client.php')) ?>">Add existing companies</a></small><?php endif; ?>
                     </label>
                 <?php endif; ?>
                 <label><span>Contract <i>optional</i></span>
