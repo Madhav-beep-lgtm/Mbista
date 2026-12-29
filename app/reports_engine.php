@@ -702,7 +702,8 @@ function rc_ledger_nature(array $row): string
 }
 
 /**
- * Voucher entry lines for one or more ledgers, with running balance.
+ * Every voucher entry line for one or more ledgers, in date order. There is no
+ * row limit on purpose: a statement cut short shows a wrong closing balance.
  */
 function rc_entry_lines(int $scopeCompanyId, array $ledgerIds, string $from, string $to, array $dims = []): array
 {
@@ -731,8 +732,7 @@ function rc_entry_lines(int $scopeCompanyId, array $ledgerIds, string $from, str
           AND v.voucher_date BETWEEN ? AND ?
           AND NOT (v.voucher_date = ? AND {$openingSql})
           {$dimensionSql}
-        ORDER BY vdate ASC, v.id ASC
-        LIMIT 500
+        ORDER BY vdate ASC, v.id ASC, e.id ASC
     ";
     $stmt = db()->prepare($sql);
     $stmt->execute(array_merge([$scopeCompanyId], $ledgerIds, [$from, $to, $from], $dimensionParams));
@@ -1570,8 +1570,7 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 LEFT JOIN accounting_parties ap ON ap.id = ti.party_id
                 WHERE pr.status IN ('paid', 'partial')
                   AND COALESCE(pr.payment_received_on, DATE(pr.requested_on)) BETWEEN :from AND :to
-                ORDER BY received_on ASC
-                LIMIT 500
+                ORDER BY received_on ASC, pr.id ASC
             ");
             $stmt->execute(['company_id' => $scopeCompanyId, 'from' => $from, 'to' => $to]);
             $rows = [];
@@ -1598,8 +1597,7 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 LEFT JOIN accounting_parties ap ON ap.id = v.party_id
                 WHERE v.company_id = :company_id AND v.status = 'posted' AND v.voucher_type = 'payment'
                   AND v.voucher_date BETWEEN :from AND :to
-                ORDER BY paid_on ASC
-                LIMIT 500
+                ORDER BY paid_on ASC, v.id ASC
             ");
             $stmt->execute(['company_id' => $scopeCompanyId, 'from' => $from, 'to' => $to]);
             $rows = [];
@@ -1623,20 +1621,36 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
             $stmt = db()->prepare($sql);
             $stmt->execute([$scopeCompanyId]);
             $ledgerIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
-            $lines = rc_entry_lines($scopeCompanyId, $ledgerIds, $from, $to);
+            $dims = (array) ($ctx['dims'] ?? []);
+            $lines = rc_entry_lines($scopeCompanyId, $ledgerIds, $from, $to, $dims);
+            $drCr = static fn (float $balance): string => rc_fmt(abs($balance)) . ($balance >= 0 ? ' Dr' : ' Cr');
             $running = 0.0;
+            $receipts = 0.0;
+            $payments = 0.0;
             $rows = [];
+            // What each account held when the period began, one line each, so the
+            // balance below carries on from there and ends on the closing balance.
+            foreach (rc_ledger_balances($scopeCompanyId, $from, $to, '', 0, 0, $dims, rc_ctx_fy_start($ctx)) as $account) {
+                $opening = round((float) $account['opening_net'], 2);
+                if (!in_array((int) $account['id'], $ledgerIds, true) || $opening == 0.0) {
+                    continue;
+                }
+                $running += $opening;
+                $rows[] = rc_row([app_date((string) $from), 'Opening', $account['name'], 'Opening balance ' . $drCr($opening), '–', '–', $drCr($running)], 'bold');
+            }
             foreach ($lines as $line) {
                 $dr = $line['entry_type'] === 'debit' ? (float) $line['amount'] : 0.0;
                 $cr = $line['entry_type'] === 'credit' ? (float) $line['amount'] : 0.0;
                 $running += $dr - $cr;
-                $rows[] = [app_date((string) $line['vdate']), $line['voucher_no'], $line['ledger_name'], $line['memo'] ?: ($line['narration'] ?? ''), rc_fmt($dr), rc_fmt($cr), rc_fmt(abs($running)) . ($running >= 0 ? ' Dr' : ' Cr')];
+                $receipts += $dr;
+                $payments += $cr;
+                $rows[] = [app_date((string) $line['vdate']), $line['voucher_no'], $line['ledger_name'], $line['memo'] ?: ($line['narration'] ?? ''), rc_fmt($dr), rc_fmt($cr), $drCr($running)];
             }
             return [
                 'subtitle' => 'Cash and bank account transactions with running balance.',
                 'columns' => [['Date', 'left', ''], ['Voucher', 'left', ''], ['Account', 'left', ''], ['Particulars', 'left', ''], ['Receipts (Dr.)', 'right', ''], ['Payments (Cr.)', 'right', ''], ['Balance', 'right', '']],
                 'rows' => $rows,
-                'totals' => null,
+                'totals' => ['', '', '', 'Total and closing balance', rc_fmt($receipts), rc_fmt($payments), $drCr($running)],
             ];
         }
 
@@ -1654,7 +1668,7 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 $sql .= ' AND v.voucher_type = :vtype';
                 $params['vtype'] = $ctx['vtype'];
             }
-            $sql .= ' ORDER BY vdate ASC, v.id ASC LIMIT 500';
+            $sql .= ' ORDER BY vdate ASC, v.id ASC';
             $stmt = db()->prepare($sql);
             $stmt->execute($params);
             $rows = [];
@@ -1698,7 +1712,7 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 $sql .= ' AND ti.invoice_source_type = :src';
                 $params['src'] = $bizMap[$ctx['biz']];
             }
-            $sql .= ' ORDER BY idate ASC, ti.id ASC LIMIT 500';
+            $sql .= ' ORDER BY idate ASC, ti.id ASC';
             $stmt = db()->prepare($sql);
             $stmt->execute($params);
             $salesRows = $stmt->fetchAll();
@@ -1745,7 +1759,7 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 LEFT JOIN accounting_parties ap ON ap.id = v.party_id
                 WHERE v.company_id = :company_id AND v.status = "posted" AND v.voucher_type = "purchase"
                   AND v.voucher_date BETWEEN :f AND :t
-                ORDER BY vdate ASC, v.id ASC LIMIT 500
+                ORDER BY vdate ASC, v.id ASC
             ');
             $stmt->execute(['company_id' => $scopeCompanyId, 'f' => $from, 't' => $to]);
             $rows = [];
@@ -1872,7 +1886,7 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 INNER JOIN inventory_items fi ON fi.id = mo.finished_item_id
                 WHERE mo.company_id = :company_id
                   AND COALESCE(mo.started_on, DATE(mo.created_at)) BETWEEN :f AND :t
-                ORDER BY mo.id DESC LIMIT 300
+                ORDER BY mo.id DESC
             ');
             $stmt->execute(['company_id' => $scopeCompanyId, 'f' => $from, 't' => $to]);
             $rows = [];
@@ -1901,7 +1915,6 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 INNER JOIN inventory_items i ON i.id = t.item_id
                 WHERE t.company_id = :company_id AND t.transaction_date BETWEEN :f AND :t
                 ORDER BY i.sku ASC, t.transaction_date ASC, t.id ASC
-                LIMIT 1500
             ');
             $stmt->execute(['before' => $from, 'company_id' => $scopeCompanyId, 'f' => $from, 't' => $to]);
             $rows = [];
@@ -1998,7 +2011,7 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 INNER JOIN inventory_items fi ON fi.id = mo.finished_item_id
                 WHERE mo.company_id = :company_id AND mo.status = 'completed'
                   AND COALESCE(mo.completed_on, mo.started_on, DATE(mo.created_at)) BETWEEN :f AND :t
-                ORDER BY mo.completed_on DESC, mo.id DESC LIMIT 200
+                ORDER BY mo.completed_on DESC, mo.id DESC
             ");
             $stmt->execute(['company_id' => $scopeCompanyId, 'f' => $from, 't' => $to]);
             $rows = [];
@@ -2044,7 +2057,7 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 INNER JOIN inventory_items fi ON fi.id = mo.finished_item_id
                 WHERE mo.company_id = :company_id AND mo.status IN ('draft', 'in_progress')
                   AND COALESCE(mo.started_on, DATE(mo.created_at)) <= :t
-                ORDER BY mo.started_on ASC, mo.id ASC LIMIT 200
+                ORDER BY mo.started_on ASC, mo.id ASC
             ");
             $stmt->execute(['company_id' => $scopeCompanyId, 't' => $to]);
             $rows = [];

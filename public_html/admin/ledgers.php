@@ -77,7 +77,7 @@ if ($selectedLedger) {
         $like = '%' . $searchQuery . '%';
         $stmtParams += ['q1' => $like, 'q2' => $like, 'q3' => $like, 'q4' => $like, 'q5' => $like];
     }
-    $stmtSql .= ' ORDER BY v.voucher_date ASC, v.id ASC, ve.id ASC LIMIT 1000';
+    $stmtSql .= ' ORDER BY v.voucher_date ASC, v.id ASC, ve.id ASC';
     $entriesStmt = db()->prepare($stmtSql);
     $entriesStmt->execute($stmtParams);
     $statementRows = $entriesStmt->fetchAll();

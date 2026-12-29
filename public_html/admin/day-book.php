@@ -77,7 +77,7 @@ if ($searchQuery !== '') {
     $like = '%' . $searchQuery . '%';
     $params += ['q1' => $like, 'q2' => $like, 'q3' => $like, 'q4' => $like, 'q5' => $like, 'q6' => $like];
 }
-$sql .= ' ORDER BY v.voucher_date DESC, v.id DESC LIMIT 1500';
+$sql .= ' ORDER BY v.voucher_date DESC, v.id DESC';
 $entriesStmt = db()->prepare($sql);
 $entriesStmt->execute($params);
 $entries = $entriesStmt->fetchAll();
