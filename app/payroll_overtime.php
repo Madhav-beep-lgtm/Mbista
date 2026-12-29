@@ -313,7 +313,7 @@ function payroll_ot_inject_run(array $run, array $settings): array
 {
     $runId = (int) ($run['id'] ?? 0);
     $componentId = (int) ($settings['ot_component_id'] ?? 0);
-    if ($runId <= 0 || $componentId <= 0 || !table_exists('payroll_overtime_entries')) {
+    if ($runId <= 0 || $componentId <= 0 || payroll_run_kind($run) !== 'regular' || !table_exists('payroll_overtime_entries')) {
         return ['injected' => 0];
     }
     $compStmt = db()->prepare('SELECT * FROM payroll_components WHERE id = :id LIMIT 1');
@@ -334,14 +334,10 @@ function payroll_ot_inject_run(array $run, array $settings): array
     $pdo->prepare('UPDATE payroll_overtime_entries SET run_id = NULL WHERE run_id = :run')->execute(['run' => $runId]);
     $pdo->prepare("DELETE FROM payroll_run_components WHERE run_id = :run AND source = 'overtime'")->execute(['run' => $runId]);
 
-    $employees = payroll_company_employees((int) $run['company_id']);
-    $scopeIds = payroll_run_scope_ids($run);
+    $employees = payroll_run_employees($run);
     $injected = 0;
     foreach ($employees as $employee) {
         $employeeId = (int) $employee['id'];
-        if ($scopeIds !== [] && !in_array($employeeId, $scopeIds, true)) {
-            continue;
-        }
         $sql = "SELECT e.* FROM payroll_overtime_entries e
             INNER JOIN payroll_overtime_weeks w
                     ON w.payroll_employee_id = e.payroll_employee_id AND w.week_start = e.week_start

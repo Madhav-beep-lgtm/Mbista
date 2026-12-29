@@ -96,8 +96,7 @@ function payroll_sc_prepare(array $run, float $declaredTotal, string $method, ar
     if (count($validIds) !== count($eligibleEmployeeIds)) {
         return ['ok' => false, 'error' => 'Some selected employees are not active service-charge-eligible employees of this company.'];
     }
-    $scopeIds = payroll_run_scope_ids($run);
-    if ($scopeIds !== [] && array_diff($validIds, $scopeIds) !== []) {
+    if (array_diff($validIds, array_map('intval', array_column(payroll_run_employees($run), 'id'))) !== []) {
         return ['ok' => false, 'error' => 'Some selected employees are not part of this (scoped) payroll run.'];
     }
 

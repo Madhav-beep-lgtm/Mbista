@@ -364,6 +364,8 @@ $pageSubtitle = 'Ledger mappings, pay components, and effective-dated Nepal inco
 $pageHero = ['icon' => 'settings'];
 $bodyClass = 'admin-layout accounting-module-page payroll-page';
 include __DIR__ . '/../../app/views/partials/admin_header.php';
+$payrollTab = 'settings';
+include __DIR__ . '/../../app/views/partials/_payroll_tabs.php';
 ?>
 <section class="mbw-card" data-collapsible aria-label="Ledger mappings">
     <div class="mbw-card-head"><h2>Ledger Mappings &amp; Workflow</h2></div>

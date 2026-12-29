@@ -38,6 +38,7 @@ if (!$isCompanyAdmin && !in_array((string) $line['run_status'], ['approved', 'po
 
 $sym = site_currency_symbol();
 $trace = json_decode((string) $line['trace'], true) ?: [];
+$extraKind = (string) ($trace['kind'] ?? '');
 $fmt = static fn (float $n): string => number_format($n, 2);
 ?><!doctype html>
 <html lang="en">
@@ -119,7 +120,12 @@ $fmt = static fn (float $n): string => number_format($n, 2);
                     $earnings[] = [$componentLabel, $componentAmount];
                 }
             }
-            if ($earnings === []) { // very old lines without a component trace
+            if ($extraKind === 'part') { // an advance given, taken back in the salary of the month
+                $earnings = [['Part of salary, paid early', -(float) $line['advance_deduction']]];
+                $line['gross'] = -(float) $line['advance_deduction'];
+                $line['advance_deduction'] = 0;
+            }
+            if ($earnings === [] && $extraKind === '') { // very old lines without a component trace
                 $earnings = [
                     ['Basic Salary', (float) $line['basic']],
                     ['Allowances', (float) $line['allowances']],
@@ -128,7 +134,7 @@ $fmt = static fn (float $n): string => number_format($n, 2);
                 ];
             }
             if ((float) ($line['adj_earning'] ?? 0) > 0) {
-                $earnings[] = ['Extra Earning (adjustment)', (float) $line['adj_earning']];
+                $earnings[] = [$extraKind === 'extra' ? ($line['adj_remark'] ?: $line['period_label']) : 'Extra Earning (adjustment)', (float) $line['adj_earning']];
             }
             $deductions = array_merge([
                 ['Social Security Tax (1% slab)', $sstMonth],

@@ -1033,6 +1033,8 @@ function accounting_module_repair_database(): array
         }
         if (accounting_repair_table_exists('payroll_runs')) {
             accounting_repair_add_column('payroll_runs', 'employee_scope', "`employee_scope` TEXT DEFAULT NULL AFTER `voucher_date`");
+            // Migration 139: every existing run is a regular salary run.
+            accounting_repair_add_column('payroll_runs', 'run_kind', "`run_kind` VARCHAR(10) NOT NULL DEFAULT 'regular' AFTER `period_no`");
         }
     });
 

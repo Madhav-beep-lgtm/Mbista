@@ -35,10 +35,9 @@ function salary_sheet_run_ids(int $companyId, string $from, string $to): string
 /** "Bhadra", or "Bhadra (Dashain bonus)" when the run was given a name of its own. */
 function salary_sheet_run_name(array $run): string
 {
-    $month = payroll_bs_month_name((int) $run['period_no']);
-    $label = trim((string) $run['period_label']);
+    require_once __DIR__ . '/payroll_engine.php';
 
-    return $label === '' || strcasecmp($label, $month) === 0 ? $month : $month . ' (' . $label . ')';
+    return payroll_run_name($run);
 }
 
 /** @return array{title:string,subtitle:string,columns:array,rows:array,totals:?array} */
@@ -110,7 +109,10 @@ function salary_sheet_report(int $companyId, string $from, string $to, string $s
         return $v + ['taxable' => payroll_line_taxable_month($line), 'ret_emp' => (float) $line['retirement_employee_month'], 'ret_er' => (float) $line['retirement_employer_month'],
             'tax' => (float) $line['tax_month'], 'advance' => (float) $line['advance_deduction'], 'net' => (float) $line['net_pay']];
     };
-    $grand = $people = $months = [];
+    $grand = $people = $months = $monthOf = [];
+    foreach ($runs as $item) {
+        $monthOf[(int) $item['id']] = $item['fiscal_year_id'] . '-' . $item['period_no'];
+    }
     $add = static function (array &$sum, array $v): void {
         foreach ($v as $key => $amount) {
             $sum[$key] = round(($sum[$key] ?? 0) + $amount, 2);
@@ -120,8 +122,9 @@ function salary_sheet_report(int $companyId, string $from, string $to, string $s
         $v = $figures($line);
         $person = (int) $line['payroll_employee_id'];
         $run = (int) $line['run_id'];
-        $people[$person] ??= ['code' => $line['employee_code'], 'name' => $line['person_name'] . ((string) ($line['department'] ?? '') !== '' ? ' (' . $line['department'] . ')' : ''), 'runs' => 0, 'sum' => []];
-        $people[$person]['runs']++;
+        $people[$person] ??= ['code' => $line['employee_code'], 'name' => $line['person_name'] . ((string) ($line['department'] ?? '') !== '' ? ' (' . $line['department'] . ')' : ''), 'months' => [], 'sum' => []];
+        // Two lots or a bonus in one month are still one month.
+        $people[$person]['months'][$monthOf[$run]] = 1;
         $months[$run] ??= ['people' => 0, 'sum' => []];
         $months[$run]['people']++;
         $add($people[$person]['sum'], $v);
@@ -161,7 +164,7 @@ function salary_sheet_report(int $companyId, string $from, string $to, string $s
         $rows = $monthRows;
     } else {
         foreach ($people as $person) {
-            $rows[] = array_merge([$person['code'], $person['name']], $many ? [(string) $person['runs']] : [], $amounts($person['sum']));
+            $rows[] = array_merge([$person['code'], $person['name']], $many ? [(string) count($person['months'])] : [], $amounts($person['sum']));
         }
         if (count($monthRows) > 1) {
             $rows[] = rc_row(array_merge(['', 'The same total, month by month'], array_fill(0, count($columns) - 2, '')), 'section');

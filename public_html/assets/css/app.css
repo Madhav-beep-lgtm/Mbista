@@ -830,7 +830,10 @@ canvas { max-width: 100%; }
 .mbw-row-charts, .mbw-row-tables { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 .inventory-action-tabs, .reference-tabs, .party-panel-tabs, .page-tabs { display: flex; gap: var(--space-1); overflow-x: auto; border-bottom: 1px solid var(--color-border); }
 :is(.inventory-action-tabs, .reference-tabs, .party-panel-tabs, .page-tabs) a { display: inline-flex; min-height: 40px; padding: 0 12px; align-items: center; gap: 7px; border-bottom: 2px solid transparent; color: var(--color-text-muted); font-weight: 650; text-decoration: none; white-space: nowrap; }
-:is(.inventory-action-tabs, .reference-tabs, .party-panel-tabs, .page-tabs) :is(a:hover, a.is-active, a[aria-current]) { border-bottom-color: var(--color-primary); color: var(--color-primary); }
+:is(.inventory-action-tabs, .reference-tabs, .party-panel-tabs, .page-tabs) a:hover { color: var(--color-text); background: var(--color-surface-muted); }
+:is(.inventory-action-tabs, .reference-tabs, .party-panel-tabs, .page-tabs) :is(a.is-active, a[aria-current]) { border-bottom-color: var(--color-primary); color: var(--color-primary); }
+.payroll-tabs { margin-bottom: var(--space-4); }
+.prx-links .payroll-tabs { margin-bottom: 0; }
 :is(.mbw-tabbar, .page-tabs) .ui-icon { width: 16px; height: 16px; }
 .mbw-item-dialog-head, .inv-bill-dialog-head { display: flex; padding: var(--space-4); align-items: center; justify-content: space-between; gap: var(--space-3); border-bottom: 1px solid var(--color-border); }
 .mbw-grid-table, .reference-table { width: 100%; border-collapse: collapse; }

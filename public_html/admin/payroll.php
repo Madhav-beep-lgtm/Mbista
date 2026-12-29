@@ -38,13 +38,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'create_run') {
-        $periodNo = max(1, min(12, (int) ($_POST['period_no'] ?? 1)));
-        // Periods are named by their Nepali BS month (Shrawan … Ashadh); the
-        // label defaults to that month name so runs read the way users expect.
-        $periodLabel = trim((string) ($_POST['period_label'] ?? ''));
-        if ($periodLabel === '') {
-            $periodLabel = payroll_bs_month_name($periodNo);
-        }
         $payDate = (string) ($_POST['pay_date'] ?? date('Y-m-d'));
         $voucherDate = trim((string) ($_POST['voucher_date'] ?? ''));
         $voucherDate = ($voucherDate !== '') ? $voucherDate : null;
@@ -54,58 +47,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('error', 'Voucher date ' . $voucherDate . ' is outside fiscal year ' . ($fiscalYear['label'] ?? '') . ' (' . $fiscalYear['start_date'] . ' to ' . $fiscalYear['end_date'] . '). Leave it blank to use the pay date, or pick a date inside the year.');
             redirect('admin/payroll.php');
         }
-        // Optional employee scope: a run for a single staff member (or subset).
-        // Chosen ids are validated against the roster, stored on the run, and
-        // guarded so nobody is paid twice for the same period.
-        $scopeIds = array_values(array_unique(array_filter(array_map('intval', (array) ($_POST['employee_ids'] ?? [])), static fn (int $i): bool => $i > 0)));
-        if ($scopeIds !== []) {
-            $own = db()->prepare('SELECT id FROM payroll_employees WHERE company_id = ? AND id IN (' . implode(',', array_fill(0, count($scopeIds), '?')) . ')');
-            $own->execute(array_merge([$companyId], $scopeIds));
-            $scopeIds = array_map('intval', $own->fetchAll(PDO::FETCH_COLUMN));
-        }
-        // Period-overlap guard: a full-company run occupies the whole period;
-        // scoped runs may coexist as long as their employee sets don't overlap.
-        $periodRuns = db()->prepare("SELECT id, period_label, employee_scope FROM payroll_runs
-            WHERE company_id = :cid AND fiscal_year_id = :fy AND period_no = :p AND status <> 'cancelled'");
-        $periodRuns->execute(['cid' => $companyId, 'fy' => $fiscalYearId, 'p' => $periodNo]);
-        $occupied = [];
-        foreach ($periodRuns->fetchAll(PDO::FETCH_ASSOC) as $existingRun) {
-            $existingScope = payroll_run_scope_ids((array) $existingRun);
-            if ($existingScope === []) {
-                flash('error', 'A full-company payroll run (' . $existingRun['period_label'] . ') already exists for ' . payroll_bs_month_name($periodNo) . '. Cancel or reopen it first.');
-                redirect('admin/payroll.php');
-            }
-            $occupied = array_merge($occupied, $existingScope);
-        }
-        if ($occupied !== [] && $scopeIds === []) {
-            flash('error', 'Single-staff run(s) already exist for ' . payroll_bs_month_name($periodNo) . '. A full-company run would pay those employees twice — select only the remaining employees.');
+        // Lots, "everyone left" and extra payments: payroll_lots.php decides who
+        // may be on this run, so nobody gets the same salary twice.
+        $made = payroll_create_run($companyId, $fiscalYearId, ['pay_date' => $payDate, 'voucher_date' => $voucherDate] + $_POST, $userId);
+        if (!$made['ok']) {
+            flash('error', $made['error']);
             redirect('admin/payroll.php');
         }
-        $overlap = array_intersect($scopeIds, $occupied);
-        if ($overlap !== []) {
-            $codes = db()->prepare('SELECT employee_code FROM payroll_employees WHERE id IN (' . implode(',', array_fill(0, count($overlap), '?')) . ')');
-            $codes->execute(array_values($overlap));
-            flash('error', 'Already on another run for ' . payroll_bs_month_name($periodNo) . ': ' . implode(', ', $codes->fetchAll(PDO::FETCH_COLUMN)) . '. Remove them from the selection.');
-            redirect('admin/payroll.php');
-        }
-        db()->prepare('INSERT INTO payroll_runs (company_id, fiscal_year_id, period_no, period_label, pay_date, voucher_date, employee_scope, created_by)
-                VALUES (:cid, :fy, :p, :label, :pay, :vdate, :scope, :by)')
-            ->execute(['cid' => $companyId, 'fy' => $fiscalYearId, 'p' => $periodNo, 'label' => $periodLabel, 'pay' => $payDate, 'vdate' => $voucherDate,
-                'scope' => $scopeIds !== [] ? json_encode(array_values($scopeIds)) : null, 'by' => $userId]);
-        $newRunId = (int) db()->lastInsertId();
-        // The run keeps the dates of its own Nepali month from now on.
-        if (column_exists('payroll_runs', 'period_start')) {
-            [$newStart, $newEnd] = payroll_new_run_dates($companyId, $fiscalYearId, $periodNo);
-            if ($newStart !== '') {
-                db()->prepare('UPDATE payroll_runs SET period_start = ?, period_end = ? WHERE id = ?')->execute([$newStart, $newEnd, $newRunId]);
-            }
-        }
-        log_activity('payroll_run', $newRunId, 'created', 'Payroll run ' . $periodLabel . ' created.', $userId);
+        $newRunId = (int) $made['run_id'];
+        log_activity('payroll_run', $newRunId, 'created', 'Payroll run ' . $made['label'] . ' created.', $userId);
         security_event('payroll_run_created', 'success', 'Payroll run #' . $newRunId . ' created.', $companyId, $userId);
-        $calc = payroll_calculate_run($newRunId);
-        flash($calc['ok'] ? 'success' : 'error', $calc['ok']
-            ? 'Payroll run created and calculated for ' . $calc['employees'] . ' employees.'
-            : 'Run created but not calculated: ' . ($calc['error'] ?? ''));
+        flash($made['calculated'] ? 'success' : 'error', $made['calculated']
+            ? $made['label'] . ' created and calculated for ' . $made['employees'] . ' employee' . ($made['employees'] === 1 ? '' : 's') . '.'
+            : 'Run created but not calculated: ' . $made['error']);
         redirect('admin/payroll.php?run=' . $newRunId);
     }
 
@@ -562,13 +516,14 @@ $runStatus = $run ? (string) $run['status'] : '';
 $runIdView = $run ? (int) $run['id'] : 0;
 $runMonth = $run ? payroll_bs_month_name((int) $run['period_no']) : '';
 $runLabel = $run ? trim((string) $run['period_label']) : '';
-$runName = $runMonth . (($runLabel !== '' && $runLabel !== $runMonth) ? ' (' . $runLabel . ')' : '');
+$runName = $run ? payroll_run_name($run) : '';
 $isEditable = in_array($runStatus, ['draft', 'calculated'], true);
 
 // The review behind "Fill days from attendance": the firm's own runs only,
 // because only the firm's staff use the Attendance app.
 $fillRows = [];
-$canFillDays = $run && $isEditable && $companyId === attendance_firm_id() && attendance_summary_ready() && table_exists('payroll_run_inputs');
+$runKind = $run ? payroll_run_kind($run) : 'regular';
+$canFillDays = $runKind === 'regular' && $run && $isEditable && $companyId === attendance_firm_id() && attendance_summary_ready() && table_exists('payroll_run_inputs');
 if ($canFillDays) {
     [$fillFrom, $fillTo] = payroll_run_range($run);
     $fillStmt = db()->prepare('SELECT l.payroll_employee_id, l.worked_days, pe.user_id, pe.employee_code, COALESCE(u.name, pe.full_name, pe.employee_code) AS person_name
@@ -647,14 +602,13 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 .prx-links { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-4); }
 .prx-links nav { flex: 1; min-width: 0; }
 .prx-run { padding: 0; overflow: visible; }
-.prx-pick { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3) var(--space-4); padding: var(--space-4) var(--space-5); }
+.prx-pick { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); padding: var(--space-3) var(--space-5); }
 .prx-pick > form { display: contents; }
-.prx-pick label { display: grid; gap: 6px; font-weight: 600; font-size: var(--font-size-sm); }
-.prx-pick select { min-width: 220px; }
-.prx-count { display: grid; gap: 2px; padding-bottom: 6px; font-size: var(--font-size-sm); }
-.prx-count span { color: var(--color-text-muted); }
-.prx-count b { font-size: 18px; }
-.prx-menu { position: relative; margin-left: auto; }
+.prx-pick label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-weight: 600; font-size: var(--font-size-sm); }
+.prx-pick label { flex: 0 1 300px; min-width: 0; }
+.prx-who { align-self: center; margin-top: 22px; gap: 6px; }
+.prx-who .ui-icon { width: 14px; height: 14px; }
+.prx-menu { position: relative; }
 .prx-menu > summary { list-style: none; }
 .prx-menu > summary::-webkit-details-marker { display: none; }
 .prx-menu-list { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; display: grid; width: 270px; padding: 6px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-panel); box-shadow: var(--shadow-menu); }
@@ -663,14 +617,14 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 .prx-menu-list .prx-menu-item:hover { background: var(--color-surface-muted); }
 .prx-menu-list .prx-menu-item.is-danger { color: var(--color-danger); }
 .prx-menu-list .prx-menu-item .ui-icon { width: 16px; height: 16px; }
-.prx-flow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-6); padding: var(--space-4) var(--space-5); border-top: 1px solid var(--color-border); background: linear-gradient(180deg, var(--color-surface-muted), var(--color-surface)); border-radius: 0 0 var(--radius-panel) var(--radius-panel); }
-.prx-steps { list-style: none; display: flex; flex: 1 1 520px; max-width: 760px; margin: 0; padding: 0; counter-reset: prx; }
+.prx-flow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-6); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--color-border); background: linear-gradient(180deg, var(--color-surface-muted), var(--color-surface)); border-radius: 0 0 var(--radius-panel) var(--radius-panel); }
+.prx-steps { list-style: none; display: flex; flex: 1 1 520px; margin: 0; padding: 0; counter-reset: prx; }
 .prx-steps li { flex: 1; display: flex; align-items: center; gap: 9px; color: var(--color-text-muted); font-size: var(--font-size-sm); font-weight: 600; counter-increment: prx; }
 .prx-steps li:last-child { flex: none; }
 .prx-steps li::before { content: counter(prx); display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 8px; background: linear-gradient(180deg, var(--color-surface), var(--color-surface-muted)); box-shadow: inset 0 1px 0 var(--color-surface), 0 2px 0 var(--color-border), 0 4px 8px -5px rgba(15, 40, 60, .35); color: var(--color-text-muted); font-weight: 750; font-size: 13px; }
 .prx-steps li:not(:last-child)::after { content: ""; flex: 1; min-width: 12px; height: 3px; margin-right: 10px; border-radius: 3px; background: var(--color-border); }
 .prx-steps li.is-done { color: var(--color-text); }
-.prx-steps li.is-done::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"), linear-gradient(180deg, color-mix(in srgb, var(--color-success) 72%, white), var(--color-success)); background-size: 16px 16px, 100% 100%; background-position: center; background-repeat: no-repeat; }
+.prx-steps li.is-done::before { content: ""; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 12.5l4 4 8-9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"), linear-gradient(180deg, color-mix(in srgb, var(--color-success) 72%, white), var(--color-success)); background-size: 16px 16px, 100% 100%; background-position: center; background-repeat: no-repeat; }
 .prx-steps li.is-done:not(:last-child)::after { background: var(--color-success); }
 .prx-steps li.is-now { color: var(--color-text); }
 .prx-steps li.is-now::before { background: linear-gradient(180deg, color-mix(in srgb, var(--color-primary) 72%, white), var(--color-primary)); color: white; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), 0 2px 0 color-mix(in srgb, var(--color-primary) 60%, black), 0 0 0 4px var(--color-primary-soft); }
@@ -678,14 +632,15 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 .prx-act form { margin: 0; }
 .prx-act button[aria-disabled="true"] { opacity: .55; cursor: not-allowed; filter: grayscale(.4); }
 .prx-done { display: inline-flex; align-items: center; gap: 8px; color: var(--color-success); font-weight: 700; }
-.prx-alert { display: flex; align-items: flex-start; gap: var(--space-3); margin-top: var(--space-4); padding: var(--space-4) var(--space-5); border: 1px solid; border-radius: var(--radius-panel); }
-.prx-alert > div { flex: 1; min-width: 0; }
-.prx-alert h2 { margin: 0 0 2px; font-size: 16px; }
+.prx-alert { display: flex; align-items: flex-start; gap: var(--space-3); margin-top: var(--space-3); padding: 10px var(--space-4); border: 1px solid; border-radius: var(--radius-panel); }
+.prx-alert > div { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; padding-top: 3px; }
+.prx-alert h2 { margin: 0; font-size: 15px; }
+.prx-alert ul, .prx-alert form { flex: 1 1 100%; }
 .prx-alert p, .prx-alert ul { margin: 0; }
 .prx-alert ul { padding-left: 18px; }
 .prx-alert form { margin: var(--space-3) 0 0; }
-.prx-alert-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; color: white; }
-.prx-alert-icon .ui-icon { width: 18px; height: 18px; stroke: white; }
+.prx-alert-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 8px; color: white; }
+.prx-alert-icon .ui-icon { width: 16px; height: 16px; stroke: white; }
 .prx-alert.is-ok { background: var(--color-success-soft); border-color: color-mix(in srgb, var(--color-success) 35%, transparent); }
 .prx-alert.is-ok h2 { color: var(--color-success); }
 .prx-alert.is-ok .prx-alert-icon { background: linear-gradient(180deg, color-mix(in srgb, var(--color-success) 72%, white), var(--color-success)); box-shadow: 0 2px 0 color-mix(in srgb, var(--color-success) 60%, black); }
@@ -699,24 +654,25 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 .prx-alert.is-info h2 { color: var(--color-info); }
 .prx-alert.is-info .prx-alert-icon { background: linear-gradient(180deg, color-mix(in srgb, var(--color-info) 72%, white), var(--color-info)); box-shadow: 0 2px 0 color-mix(in srgb, var(--color-info) 60%, black); }
 .prx-review { margin-top: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-panel); background: var(--color-surface); }
-.prx-review > summary { padding: var(--space-3) var(--space-4); cursor: pointer; font-weight: 600; color: color-mix(in srgb, var(--color-warning) 70%, black); }
+.prx-review > summary { padding: 9px var(--space-4); cursor: pointer; font-weight: 600; color: color-mix(in srgb, var(--color-warning) 70%, black); }
 .prx-review ul { margin: 0; padding: 0 var(--space-5) var(--space-4) calc(var(--space-5) + 14px); color: var(--color-text-muted); }
-.prx-sum { margin-top: var(--space-5); padding: var(--space-5); }
-.prx-sum dl { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--space-3) var(--space-4); margin: 0; }
+.prx-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-6); margin-top: var(--space-3); padding: var(--space-3) var(--space-5); }
+.prx-sum dl { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3) var(--space-5); margin: 0; }
 .prx-sum dl > div { position: relative; }
 .prx-sum dt { color: var(--color-text-muted); font-size: var(--font-size-sm); font-weight: 600; }
-.prx-sum dd { margin: 0; font-size: clamp(20px, 2.2vw, 30px); font-weight: 700; letter-spacing: -.02em; line-height: 1.25; font-variant-numeric: tabular-nums; }
-.prx-sum .prx-op { padding-left: clamp(26px, 3.4vw, 54px); }
-.prx-sum .prx-op::before { content: attr(data-op); position: absolute; left: 0; bottom: 0; font-size: clamp(20px, 2.2vw, 30px); line-height: 1.25; color: var(--color-text-muted); font-weight: 400; }
+.prx-sum dd { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -.02em; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.prx-sum .prx-op { padding-left: 32px; }
+.prx-sum .prx-op::before { content: attr(data-op); position: absolute; left: 0; bottom: 0; font-size: 21px; line-height: 1.25; color: var(--color-text-muted); font-weight: 400; }
 .prx-sum .prx-net dd { color: var(--color-primary); }
-.prx-sum .prx-net { padding: 6px 14px 6px clamp(26px, 3.4vw, 54px); border-radius: 12px; background: var(--color-primary-soft); }
-.prx-sum .prx-net::before { left: 6px; bottom: 6px; }
-.prx-sum-foot { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin: var(--space-4) 0 0; padding-top: var(--space-3); border-top: 1px solid var(--color-border); color: var(--color-text-muted); }
+.prx-sum .prx-net { padding: 6px 14px; border-radius: 12px; background: var(--color-primary-soft); }
+.prx-sum .prx-op.prx-net { padding-left: 34px; }
+.prx-sum .prx-net::before { left: 10px; bottom: 6px; }
+.prx-sum-foot { display: flex; flex-wrap: wrap; gap: 2px var(--space-5); margin: 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
 .prx-sum-foot b { color: var(--color-text); }
-.prx-held { display: flex; gap: 8px; align-items: flex-start; margin: var(--space-2) 0 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
+.prx-held { flex: 1 1 100%; display: flex; gap: 8px; align-items: flex-start; margin: var(--space-2) 0 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
 .prx-held .ui-icon { width: 16px; height: 16px; flex: none; margin-top: 2px; }
-.prx-panel { margin-top: var(--space-5); padding: 0; overflow: hidden; }
-.prx-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-5); }
+.prx-panel { margin-top: var(--space-4); padding: 0; overflow: hidden; }
+.prx-panel-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-5); }
 .prx-panel-head h2 { margin: 0; font-size: 18px; }
 .prx-panel-head p { margin: 2px 0 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
 .prx-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
@@ -733,7 +689,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 .prx-sheet .pr-table thead th { white-space: normal; }
 /* The pay itself stays in view while the columns between scroll. */
 .prx-sheet .pr-table .pr-net { position: sticky; right: 0; z-index: 1; background: var(--color-primary-soft); box-shadow: -1px 0 0 var(--color-border); }
-.prx-sheet .pr-table .pr-actions { flex-wrap: wrap; justify-content: flex-start; width: 172px; }
+.prx-sheet .pr-table .pr-actions { flex-wrap: nowrap; justify-content: flex-start; gap: 2px; }
+.pr-act { display: grid; place-items: center; gap: 2px; min-width: 46px; padding: 4px 5px; border-radius: 8px; color: var(--color-text-muted); font-size: 11px; font-weight: 600; line-height: 1.2; text-decoration: none; list-style: none; cursor: pointer; }
+.pr-act .ui-icon { width: 17px; height: 17px; color: var(--color-primary); }
+.pr-act:hover, .pr-act:focus-visible { background: var(--color-primary-soft); color: var(--color-text); }
 .prx-sheet .pr-table th:first-child, .prx-sheet .pr-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-surface); box-shadow: 1px 0 0 var(--color-border); }
 .prx-sheet .pr-table thead th:first-child { background: var(--color-surface-muted); }
 .prx-sheet .pr-table .yr { display: none; }
@@ -744,14 +703,17 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 .prx-sheet .pr-line-warning td:first-child { box-shadow: inset 3px 0 0 var(--color-warning), 1px 0 0 var(--color-border); }
 .prx-sheet .pr-line-error td:first-child { box-shadow: inset 3px 0 0 var(--color-danger), 1px 0 0 var(--color-border); }
 .prx-days { display: inline-flex; align-items: center; gap: 6px; }
-.prx-sheet input[type=number] { flex: 0 0 60px; width: 60px; min-width: 60px; min-height: 36px; text-align: right; }
+.prx-sheet input[type=number] { flex: 0 0 60px; width: 60px; min-width: 60px; max-width: 72px; min-height: 36px; text-align: right; }
+.prx-sheet .pr-adjust-form input[type=number] { max-width: none; }
+.prx-sheet td:first-child .prx-emp { display: inline-grid; vertical-align: middle; }
+.prx-sheet td:first-child [data-status-pill] { margin-left: 8px; }
+.prx-sheet td:first-child .mbw-pill { padding: 2px 7px; font-size: 11px; }
 .prx-emp { display: grid; gap: 1px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; transform: none; min-height: 0; }
 .prx-emp b { color: var(--color-primary); font-weight: 700; }
 .prx-emp:hover b { text-decoration: underline; }
 .prx-emp small, .prx-muted { color: var(--color-text-muted); font-size: 12.5px; }
 .prx-sheet-note { margin: 0; padding: var(--space-3) var(--space-5) var(--space-4); color: var(--color-text-muted); font-size: 12.5px; }
 .pr-actions { display: flex; gap: 6px; justify-content: flex-end; }
-.pr-actions .button, .pr-actions summary.button { min-height: 32px; padding: 4px 10px; font-size: 13px; }
 .pr-adjust { position: relative; display: inline-block; }
 .pr-adjust > summary { list-style: none; cursor: pointer; }
 .pr-adjust > summary::-webkit-details-marker { display: none; }
@@ -767,7 +729,8 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 .pr-total td { background: var(--color-surface-muted); border-top: 2px solid var(--color-text); }
 .pr-total td small { display: block; font-weight: 400; color: var(--color-text-muted); }
 .prx-tabs { display: flex; gap: var(--space-1); padding: var(--space-2) var(--space-4) 0; border-bottom: 1px solid var(--color-border); overflow-x: auto; }
-.prx-tabs button[role=tab] { min-height: 44px; padding: 10px 14px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; box-shadow: none; color: var(--color-text-muted); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; transform: none; }
+.prx-tabs button[role=tab] .ui-icon { width: 16px; height: 16px; }
+.prx-tabs button[role=tab] { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 10px 14px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; box-shadow: none; color: var(--color-text-muted); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; transform: none; }
 .prx-tabs button[role=tab]:hover { color: var(--color-text); }
 .prx-tabs button[role=tab][aria-selected="true"] { color: var(--color-primary); border-bottom-color: var(--color-primary); }
 .prx-tabpanel { padding: var(--space-4) var(--space-5) var(--space-5); }
@@ -799,8 +762,19 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 .prx-grid .prx-wide { grid-column: 1 / -1; }
 .prx-left-out { padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--mbw-primary-soft); font-size: 13px; }
 .prx-left-out p { margin: 0 0 4px; }
-.prx-pickemp { max-height: 220px; overflow: auto; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); }
-.prx-pickemp label { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-weight: 500; }
+.prx-pickemp { max-height: 260px; overflow: auto; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); }
+.prx-pickemp label { display: flex; flex: 1; gap: 8px; align-items: center; padding: 4px 0; font-weight: 500; }
+.prx-person { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 4px 0; }
+.prx-person + .prx-person { border-top: 1px solid var(--color-border); }
+.prx-person small { color: var(--color-text-muted); }
+.prx-person:has(input[type=checkbox]:disabled:not(:checked)) label { color: var(--color-text-muted); }
+.prx-dlg .prx-person input[type=number] { flex: 0 0 120px; width: 120px; min-width: 0; min-height: 34px; text-align: right; }
+.prx-dlg .prx-kind-note { padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--color-primary-soft); color: var(--color-text); font-size: 13px; }
+.prx-fillrow { display: grid; gap: 6px; align-content: start; font-weight: 600; font-size: var(--font-size-sm); }
+.prx-fillrow > div { display: flex; gap: 6px; }
+.prx-fillrow input { flex: 1; min-width: 60px; width: 60px; }
+.prx-fillrow select { width: auto; min-width: 0; }
+.prx-dlg [hidden] { display: none !important; }
 .prx-facts { display: grid; margin: 0; }
 .prx-facts > div { display: flex; justify-content: space-between; padding: 9px 0; border-top: 1px solid var(--color-border); }
 .prx-facts dt { color: var(--color-text-muted); }
@@ -818,10 +792,11 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     .prx-steps li.is-now b { display: inline; }
     .prx-act { margin-left: 0; width: 100%; }
     .prx-grid { grid-template-columns: 1fr; }
-    .prx-sum dl { display: grid; grid-template-columns: 1fr; }
+    .prx-links nav { flex: 1 1 100%; }
+    .prx-sum dl { display: grid; flex: 1 1 100%; grid-template-columns: 1fr; }
     .prx-sum dl > div { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0 6px 26px !important; border-top: 1px solid var(--color-border); }
     .prx-sum .prx-op::before { bottom: auto; top: 6px; }
-    .prx-menu { margin-left: 0; }
+    .prx-who { margin-top: 0; }
 }
 </style>
 
@@ -831,14 +806,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 <?php endif; ?>
 
 <div class="prx-links">
-    <nav class="page-tabs" aria-label="Payroll pages">
-        <a href="<?= e(url('admin/payroll.php')) ?>" aria-current="page">Payroll run</a>
-        <a href="<?= e(url('admin/payroll-employees.php')) ?>">Employees</a>
-        <a href="<?= e(url('admin/payroll-overtime.php' . ($run ? '?run=' . $runIdView : ''))) ?>">Overtime review</a>
-        <a href="<?= e(url('admin/payroll-service-charge.php' . ($run ? '?run=' . $runIdView : ''))) ?>">Service charge</a>
-        <a href="<?= e(url('admin/reports-center.php?report=salary-sheet' . ($run ? '&payroll_run=' . $runIdView : ''))) ?>">Salary sheet</a>
-        <a href="<?= e(url('admin/payroll-settings.php')) ?>">Settings</a>
-    </nav>
+    <?php $payrollTab = 'run'; include __DIR__ . '/../../app/views/partials/_payroll_tabs.php'; ?>
     <button type="button" data-open="prx-new"><?= icon('plus') ?>New run</button>
 </div>
 
@@ -850,7 +818,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <?php if ($runs === []): ?><option value="">No runs yet</option><?php endif; ?>
                     <?php foreach ($runs as $runOption): ?>
                         <option value="<?= e((int) $runOption['id']) ?>" <?= $run && (int) $runOption['id'] === $runIdView ? 'selected' : '' ?>>
-                            <?= e(payroll_bs_month_name((int) $runOption['period_no']) . ' — ' . str_replace('_', ' ', ucfirst((string) $runOption['status'])) . ' (' . $runOption['fy_label'] . ')') ?>
+                            <?= e(payroll_run_name($runOption) . ' — ' . str_replace('_', ' ', ucfirst((string) $runOption['status'])) . ' (' . $runOption['fy_label'] . ')') ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
@@ -867,13 +835,35 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <?php endif; ?>
         </form>
         <?php if ($run): ?>
-            <div class="prx-count"><span>Employees</span><b><?= (int) $kpi['employees'] ?></b></div>
             <?php $wsScope = payroll_run_scope_ids($run); ?>
-            <?php if ($wsScope !== []): ?><span class="mbw-pill tone-blue" title="This run pays only the selected employees"><?= count($wsScope) ?> selected employee<?= count($wsScope) === 1 ? '' : 's' ?></span><?php endif; ?>
+            <span class="mbw-pill tone-blue prx-who"><?= icon('users') ?><?= $runKind === 'extra' ? 'Extra payment, ' : ($runKind === 'part' ? 'Part salary paid early, ' : ($wsScope !== [] ? 'Lot, ' : '')) ?><?= (int) $kpi['employees'] ?> employee<?= (int) $kpi['employees'] === 1 ? '' : 's' ?></span>
+            <div class="prx-act">
+                <?php if ($isEditable): ?>
+                    <form method="post">
+                        <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
+                        <input type="hidden" name="action" value="recalculate">
+                        <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
+                        <button type="submit" class="button secondary"><?= icon('reconcile') ?>Recalculate</button>
+                    </form>
+                    <?php if ($hasErrors): ?>
+                        <button type="button" aria-disabled="true" title="Fix the issues below first"><?= icon('badge-check') ?>Approve and post</button>
+                    <?php else: ?>
+                        <button type="button" data-open="prx-approve"><?= icon('badge-check') ?>Approve and post</button>
+                    <?php endif; ?>
+                <?php elseif (in_array($runStatus, ['approved', 'posted'], true)): ?>
+                    <?php include __DIR__ . '/../../app/views/partials/_payroll_reopen.php'; ?>
+                    <button type="button" data-open="prx-pay"><?= icon('bank') ?>Record payment</button>
+                <?php elseif ($runStatus === 'paid'): ?>
+                    <?php include __DIR__ . '/../../app/views/partials/_payroll_reopen.php'; ?>
+                    <span class="prx-done"><?= icon('badge-check') ?>Salaries paid<?= $run['paid_at'] ? ' ' . e(app_date((string) $run['paid_at'])) : '' ?></span>
+                <?php elseif ($runStatus === 'cancelled'): ?>
+                    <span class="mbw-pill tone-red">Cancelled</span>
+                <?php endif; ?>
+            </div>
             <details class="prx-menu">
-                <summary class="button secondary">More actions <?= icon('chevron') ?></summary>
+                <summary class="button secondary">More <?= icon('chevron') ?></summary>
                 <div class="prx-menu-list">
-                    <?php if ($isEditable): ?>
+                    <?php if ($isEditable && $runKind === 'regular'): ?>
                         <form method="post">
                             <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
                             <input type="hidden" name="action" value="sync_overtime">
@@ -904,29 +894,6 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <li class="<?= $stepDone ? 'is-done' : '' ?><?= $stepNow ? 'is-now' : '' ?>"<?= $stepNow ? ' aria-current="step"' : '' ?>><b><?= e($stageLabel) ?></b></li>
                 <?php endforeach; ?>
             </ol>
-            <div class="prx-act">
-                <?php if ($isEditable): ?>
-                    <form method="post">
-                        <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
-                        <input type="hidden" name="action" value="recalculate">
-                        <input type="hidden" name="run_id" value="<?= e($runIdView) ?>">
-                        <button type="submit" class="button secondary"><?= icon('reconcile') ?>Recalculate</button>
-                    </form>
-                    <?php if ($hasErrors): ?>
-                        <button type="button" aria-disabled="true" title="Fix the issues below first"><?= icon('badge-check') ?>Approve and post</button>
-                    <?php else: ?>
-                        <button type="button" data-open="prx-approve"><?= icon('badge-check') ?>Approve and post</button>
-                    <?php endif; ?>
-                <?php elseif (in_array($runStatus, ['approved', 'posted'], true)): ?>
-                    <?php include __DIR__ . '/../../app/views/partials/_payroll_reopen.php'; ?>
-                    <button type="button" data-open="prx-pay"><?= icon('bank') ?>Record payment</button>
-                <?php elseif ($runStatus === 'paid'): ?>
-                    <?php include __DIR__ . '/../../app/views/partials/_payroll_reopen.php'; ?>
-                    <span class="prx-done"><?= icon('badge-check') ?>Salaries paid<?= $run['paid_at'] ? ' ' . e(app_date((string) $run['paid_at'])) : '' ?></span>
-                <?php elseif ($runStatus === 'cancelled'): ?>
-                    <span class="mbw-pill tone-red">Cancelled</span>
-                <?php endif; ?>
-            </div>
         </div>
     <?php endif; ?>
 </section>
@@ -989,6 +956,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 <?php endif; ?>
 
 <section class="mbw-card prx-sum" aria-label="Totals for <?= e($runName) ?>, in <?= e(trim($sym)) ?>">
+    <?php if ($runKind === 'part'): ?>
+    <dl><div class="prx-net"><dt>Paid now</dt><dd><?= e($fmt($kpi['net'])) ?></dd></div></dl>
+    <p class="prx-sum-foot"><span>Amounts in <?= e(trim($sym)) ?>. The <?= e($runMonth) ?> salary run takes this back.</span></p>
+    <?php else: ?>
     <dl>
         <div><dt>Gross earnings</dt><dd><?= e($fmt($kpi['gross'])) ?></dd></div>
         <div class="prx-op" data-op="&minus;"><dt>Deductions</dt><dd><?= e($fmt($kpi['deductions'])) ?></dd></div>
@@ -1003,15 +974,25 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <span>Total cost (gross + employer) <b><?= e($fmt($kpi['gross'] + $kpi['employer'])) ?></b></span>
         <span>Amounts in <?= e(trim($sym)) ?><?= $deptFilter !== '' ? ', whole run (worksheet filtered to ' . e($deptFilter) . ')' : '' ?></span>
     </p>
+    <?php endif; ?>
     <?php if ($heldInPayable !== []): ?>
         <p class="prx-held"><?= icon('scale') ?><span>Kept in Salary payable because they have no ledger of their own: <?= e($heldText) ?>. Settle them from Salary payable, or link the component to a ledger in Payroll settings.</span></p>
     <?php endif; ?>
 </section>
 
+<?php if ($runKind !== 'regular'): ?>
+<?php include __DIR__ . '/../../app/views/partials/_payroll_extra_sheet.php'; ?>
+<?php else: ?>
 <section class="mbw-card prx-panel prx-sheet" aria-label="Payroll worksheet">
     <?php
     $sheetEditable = $isEditable;
     $sheetColumns = 16 + count($sheetComponents);
+    // A column that is zero for everybody only pushes the pay off the screen.
+    $sheetHas = static fn (string ...$keys): bool => array_filter($lines, static fn (array $l): bool => array_filter($keys, static fn (string $k): bool => abs((float) ($l[$k] ?? 0)) > 0.004) !== []) !== [];
+    $showRetirement = $sheetHas('retirement_employee_month');
+    $showAdvance = $sheetHas('advance_deduction');
+    $showAdjust = $sheetHas('adj_earning', 'adj_deduction');
+    $showOvertime = $sheetEditable || $sheetHas('overtime', 'overtime_hours');
     $sheetNum = static fn ($v): string => rtrim(rtrim(number_format((float) $v, 2, '.', ''), '0'), '.');
     // A payroll is signed off on its totals, not row by row. They are summed
     // over the rows ACTUALLY SHOWN, so a department filter totals that
@@ -1057,15 +1038,16 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <th class="is-numeric">Basic</th>
             <?php foreach ($regularColumns as $sheetComponent): ?><?= $sheetHead($sheetComponent) ?><?php endforeach; ?>
             <th class="is-numeric" title="Basic plus every standing allowance - the part of pay that worked days pro-rate.">Regular pay</th>
-            <th class="is-numeric" title="Hours typed here are paid at basic &divide; <?= e($otTrim($otWorkingDays)) ?> days &divide; <?= e($otTrim($otHoursPerDay)) ?> hours &times; <?= e($otTrim($otMultiplier)) ?>, and they replace whatever weekly attendance calculated for this employee.">OT hours</th>
-            <th class="is-numeric">Overtime</th>
+            <?php if ($showOvertime): ?><th class="is-numeric" title="Hours typed here are paid at basic &divide; <?= e($otTrim($otWorkingDays)) ?> days &divide; <?= e($otTrim($otHoursPerDay)) ?> hours &times; <?= e($otTrim($otMultiplier)) ?>, and they replace whatever weekly attendance calculated for this employee.">OT hours</th>
+            <th class="is-numeric">Overtime</th><?php endif; ?>
             <?php foreach ($earnedColumns as $sheetComponent): ?><?= $sheetHead($sheetComponent) ?><?php endforeach; ?>
             <th class="is-numeric" title="Regular pay + overtime + everything else earned in this period.">Gross</th>
             <th class="is-numeric yr">Assessable (yr)</th>
             <th class="is-numeric yr">Retirement ded. (yr)</th><th class="is-numeric yr">Taxable (yr)</th><th class="is-numeric">Tax (month)</th>
             <?php foreach ($otherColumns as $sheetComponent): ?><?= $sheetHead($sheetComponent) ?><?php endforeach; ?>
-            <th class="is-numeric">Retirement (emp)</th><th class="is-numeric">Advance</th>
-            <th class="is-numeric">Adjustment</th>
+            <?php if ($showRetirement): ?><th class="is-numeric">Retirement (emp)</th><?php endif; ?>
+            <?php if ($showAdvance): ?><th class="is-numeric">Advance</th><?php endif; ?>
+            <?php if ($showAdjust): ?><th class="is-numeric">Adjustment</th><?php endif; ?>
             <th class="is-numeric pr-net">Net payable</th><th><span class="sr-only">Actions</span></th>
         </tr></thead>
         <tbody>
@@ -1129,7 +1111,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <td class="is-numeric" data-comp="<?= e($sheetComponent['code']) ?>"><?= $sheetValue === null ? '&ndash;' : e($fmt((float) $sheetValue)) ?></td>
                     <?php endforeach; ?>
                     <td class="is-numeric" data-cell="regular_pay"><strong><?= e($fmt($rowRegular)) ?></strong></td>
-                    <td class="is-numeric" onclick="event.stopPropagation()">
+                    <?php if ($showOvertime): ?><td class="is-numeric" onclick="event.stopPropagation()">
                         <?php if ($sheetEditable): ?>
                             <input form="dh-<?= $sheetLineId ?>" data-dh="hours" type="number" name="overtime_hours" step="0.25" min="0"
                                    aria-label="Overtime hours for <?= e($line['person_name']) ?>" placeholder="&ndash;"
@@ -1139,7 +1121,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <?php endif; ?>
                         <small data-cell="ot_rate" class="prx-muted" style="display:block"><?= ($line['overtime_rate'] !== null && (float) $line['overtime_rate'] > 0) ? '@' . e($fmt((float) $line['overtime_rate'])) . '/hr' : '' ?></small>
                     </td>
-                    <td class="is-numeric" data-cell="overtime"><?= e($fmt((float) $line['overtime'])) ?></td>
+                    <td class="is-numeric" data-cell="overtime"><?= e($fmt((float) $line['overtime'])) ?></td><?php endif; ?>
                     <?php foreach ($earnedColumns as $sheetComponent): ?>
                         <?php $sheetValue = $sheetAmounts[$sheetEmpId][$sheetComponent['code']] ?? null; ?>
                         <td class="is-numeric" data-comp="<?= e($sheetComponent['code']) ?>"><?= $sheetValue === null ? '&ndash;' : e($fmt((float) $sheetValue)) ?></td>
@@ -1153,24 +1135,24 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <?php $sheetValue = $sheetAmounts[$sheetEmpId][$sheetComponent['code']] ?? null; ?>
                         <td class="is-numeric" data-comp="<?= e($sheetComponent['code']) ?>"><?= $sheetValue === null ? '&ndash;' : e($fmt((float) $sheetValue)) ?></td>
                     <?php endforeach; ?>
-                    <td class="is-numeric" data-cell="retirement_employee_month"><?= e($fmt((float) $line['retirement_employee_month'])) ?></td>
-                    <td class="is-numeric" data-cell="advance_deduction"><?= e($fmt((float) $line['advance_deduction'])) ?></td>
+                    <?php if ($showRetirement): ?><td class="is-numeric" data-cell="retirement_employee_month"><?= e($fmt((float) $line['retirement_employee_month'])) ?></td><?php endif; ?>
+                    <?php if ($showAdvance): ?><td class="is-numeric" data-cell="advance_deduction"><?= e($fmt((float) $line['advance_deduction'])) ?></td><?php endif; ?>
                     <?php $adjE = (float) ($line['adj_earning'] ?? 0); $adjD = (float) ($line['adj_deduction'] ?? 0); ?>
-                    <td class="is-numeric">
+                    <?php if ($showAdjust): ?><td class="is-numeric">
                         <?php if ($adjE > 0 || $adjD > 0): ?>
                             <?php if ($adjE > 0): ?><span class="mbw-pill tone-green">+<?= e($fmt($adjE)) ?></span><?php endif; ?>
                             <?php if ($adjD > 0): ?><span class="mbw-pill tone-amber">&minus;<?= e($fmt($adjD)) ?></span><?php endif; ?>
                             <?php if ((string) ($line['adj_remark'] ?? '') !== ''): ?><small class="prx-muted" style="display:block"><?= e((string) $line['adj_remark']) ?></small><?php endif; ?>
                         <?php else: ?>&ndash;<?php endif; ?>
-                    </td>
+                    </td><?php endif; ?>
                     <td class="is-numeric pr-net" data-cell="net_pay"><strong><?= e($fmt((float) $line['net_pay'])) ?></strong></td>
                     <td onclick="event.stopPropagation()">
                         <div class="pr-actions">
-                        <?php if ((string) ($currentUser['role'] ?? '') === 'admin'): ?><a class="button secondary" target="_blank" href="<?= e(url('admin/payroll-payslip.php?line=' . (int) $line['id'])) ?>" title="Open payslip">Payslip</a><?php endif; ?>
+                        <?php if ((string) ($currentUser['role'] ?? '') === 'admin'): ?><a class="pr-act" target="_blank" href="<?= e(url('admin/payroll-payslip.php?line=' . (int) $line['id'])) ?>" title="Open payslip"><?= icon('documents') ?><span>Payslip</span></a><?php endif; ?>
                         <?php $lineComponents = $runComponentsByEmployee[$sheetEmpId] ?? []; ?>
                         <?php if ($sheetEditable): ?>
                         <details class="pr-adjust" data-pop-title="Components: <?= e($lineName) ?>">
-                            <summary class="button secondary">Components<?= $lineComponents !== [] ? ' (' . count($lineComponents) . ')' : '' ?></summary>
+                            <summary class="pr-act" title="Allowances and deductions of this month<?= $lineComponents !== [] ? ' (' . count($lineComponents) . ')' : '' ?>"><?= icon('layers') ?><span>Components</span></summary>
                             <div class="pr-adjust-form" style="width:340px;max-height:420px;overflow:auto">
                                 <?php foreach ($lineComponents as $componentRow): ?>
                                     <?php $isOverridden = (string) ($componentRow['override_reason'] ?? '') !== '' || (int) ($componentRow['updated_by'] ?? 0) > 0; ?>
@@ -1222,7 +1204,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                             </div>
                         </details>
                         <details class="pr-adjust" data-pop-title="Adjust: <?= e($lineName) ?>">
-                            <summary class="button secondary">Adjust</summary>
+                            <summary class="pr-act" title="Add or cut an amount this month"><?= icon('sliders') ?><span>Adjust</span></summary>
                             <form method="post" class="pr-adjust-form">
                                 <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
                                 <input type="hidden" name="action" value="edit_line">
@@ -1236,7 +1218,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                             </form>
                         </details>
                         <details class="pr-adjust" data-pop-title="Tax override: <?= e($lineName) ?>">
-                            <summary class="button secondary">Tax<?= ($line['tax_override'] ?? null) !== null ? ' *' : '' ?></summary>
+                            <summary class="pr-act" title="Set the tax by hand"><?= icon('scale') ?><span>Tax<?= ($line['tax_override'] ?? null) !== null ? ' *' : '' ?></span></summary>
                             <form method="post" class="pr-adjust-form">
                                 <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
                                 <input type="hidden" name="action" value="edit_tax_override">
@@ -1278,8 +1260,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <?= $totalCell('basic') ?>
                 <?php foreach ($regularColumns as $sheetComponent): ?><?= $totalComponentCell($sheetComponent) ?><?php endforeach; ?>
                 <?= $totalCell('regular_pay') ?>
-                <?= $totalCell('overtime_hours') ?>
-                <?= $totalCell('overtime') ?>
+                <?= $showOvertime ? $totalCell('overtime_hours') . $totalCell('overtime') : '' ?>
                 <?php foreach ($earnedColumns as $sheetComponent): ?><?= $totalComponentCell($sheetComponent) ?><?php endforeach; ?>
                 <?= $totalCell('gross') ?>
                 <?= $totalCell('assessable_annual', ' yr') ?>
@@ -1287,13 +1268,13 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <?= $totalCell('taxable_annual', ' yr') ?>
                 <?= $totalCell('tax_month') ?>
                 <?php foreach ($otherColumns as $sheetComponent): ?><?= $totalComponentCell($sheetComponent) ?><?php endforeach; ?>
-                <?= $totalCell('retirement_employee_month') ?>
-                <?= $totalCell('advance_deduction') ?>
-                <td class="is-numeric">
+                <?= $showRetirement ? $totalCell('retirement_employee_month') : '' ?>
+                <?= $showAdvance ? $totalCell('advance_deduction') : '' ?>
+                <?php if ($showAdjust): ?><td class="is-numeric">
                     <?php if ($sheetTotals['adj_earning'] > 0): ?><span class="mbw-pill tone-green">+<?= e($fmt($sheetTotals['adj_earning'])) ?></span><?php endif; ?>
                     <?php if ($sheetTotals['adj_deduction'] > 0): ?><span class="mbw-pill tone-amber">&minus;<?= e($fmt($sheetTotals['adj_deduction'])) ?></span><?php endif; ?>
                     <?php if ($sheetTotals['adj_earning'] <= 0 && $sheetTotals['adj_deduction'] <= 0): ?>&ndash;<?php endif; ?>
-                </td>
+                </td><?php endif; ?>
                 <?= $totalCell('net_pay', ' pr-net') ?>
                 <td></td>
             </tr>
@@ -1315,11 +1296,13 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     <?php endif; ?>
 </section>
 
+<?php endif; ?>
+
 <section class="mbw-card prx-panel" id="prx-detail" aria-label="Run details">
     <div class="prx-tabs" role="tablist" aria-label="Run details">
-        <button type="button" role="tab" id="prx-t-journal" aria-controls="prx-p-journal" aria-selected="true">Journal<?= $run['accrual_voucher_id'] ? '' : ' preview' ?></button>
-        <button type="button" role="tab" id="prx-t-tax" aria-controls="prx-p-tax" aria-selected="false" tabindex="-1">Tax calculation</button>
-        <button type="button" role="tab" id="prx-t-components" aria-controls="prx-p-components" aria-selected="false" tabindex="-1">Pay components</button>
+        <button type="button" role="tab" id="prx-t-journal" aria-controls="prx-p-journal" aria-selected="true"><?= icon('journal') ?>Journal<?= $run['accrual_voucher_id'] ? '' : ' preview' ?></button>
+        <button type="button" role="tab" id="prx-t-tax" aria-controls="prx-p-tax" aria-selected="false" tabindex="-1"><?= icon('scale') ?>Tax calculation</button>
+        <?php if ($runKind === 'regular'): ?><button type="button" role="tab" id="prx-t-components" aria-controls="prx-p-components" aria-selected="false" tabindex="-1"><?= icon('layers') ?>Pay components</button><?php endif; ?>
     </div>
 
     <div class="prx-tabpanel" role="tabpanel" id="prx-p-journal" aria-labelledby="prx-t-journal">
@@ -1565,18 +1548,41 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <input type="hidden" name="csrf_token" value="<?= e($csrf) ?>">
         <input type="hidden" name="action" value="create_run">
         <h2 id="prx-h-new">New payroll run</h2>
-        <p>This creates a run and calculates it straight away. You can still change it before approval.</p>
+        <?php
+        $newMonths = payroll_month_people($companyId, $fiscalYearId);
+        $newBs = ad_to_bs(date('Y-m-d'));
+        $newMonth = $newBs ? ((int) $newBs[1] > 3 ? (int) $newBs[1] - 3 : (int) $newBs[1] + 9) : 1;
+        ?>
         <div class="prx-grid">
-            <label>Period month<select name="period_no"><?php for ($m = 1; $m <= 12; $m++): ?><option value="<?= $m ?>"><?= e(payroll_bs_month_name($m)) ?></option><?php endfor; ?></select></label>
-            <label>Employees
-                <select data-emp-scope>
+            <label class="prx-wide">What are you paying?
+                <select name="kind" data-kind>
+                    <option value="regular">Monthly salary</option>
+                    <?php if (payroll_kinds_ready()): ?>
+                    <option value="extra">Bonus, arrears or other extra pay</option>
+                    <option value="part">Part of this month's salary, paid early</option>
+                    <?php endif; ?>
+                </select>
+            </label>
+            <p class="prx-wide prx-kind-note" data-kind-note></p>
+            <label>Month<select name="period_no" data-month><?php for ($m = 1; $m <= 12; $m++): ?><option value="<?= $m ?>"<?= $m === $newMonth ? ' selected' : '' ?>><?= e(payroll_bs_month_name($m)) ?></option><?php endfor; ?></select></label>
+            <label data-regular>Employees
+                <select name="emp_scope" data-emp-scope>
                     <option value="all">All employees</option>
+                    <option value="remaining">All remaining employees</option>
                     <option value="some">Choose employees</option>
                 </select>
             </label>
+            <div data-extra hidden class="prx-fillrow">
+                <span>Fill in for everyone ticked</span>
+                <div><input type="number" min="0" step="0.01" data-fill-value aria-label="Amount or percent"><select data-fill-how aria-label="How to fill"><option value="percent">% of basic</option><option value="amount">each</option></select><button type="button" class="button secondary" data-fill>Fill</button></div>
+            </div>
             <div class="prx-wide prx-pickemp" data-emp-list hidden>
                 <?php foreach ($rosterForRun as $rosterEmp): ?>
-                    <label><input type="checkbox" name="employee_ids[]" value="<?= (int) $rosterEmp['id'] ?>"><?= e($rosterEmp['employee_code'] . ' — ' . ($rosterEmp['person_name'] ?? $rosterEmp['name'] ?? '')) ?></label>
+                    <div class="prx-person" data-person="<?= (int) $rosterEmp['id'] ?>" data-basic="<?= e(number_format((float) $rosterEmp['basic_salary'], 2, '.', '')) ?>">
+                        <label><input type="checkbox" name="employee_ids[]" value="<?= (int) $rosterEmp['id'] ?>"><?= e($rosterEmp['person_name'] . ' (' . $rosterEmp['employee_code'] . ')') ?></label>
+                        <small data-why></small>
+                        <input type="number" min="0" step="0.01" name="amounts[<?= (int) $rosterEmp['id'] ?>]" placeholder="Amount" aria-label="Amount for <?= e($rosterEmp['person_name']) ?>" hidden disabled>
+                    </div>
                 <?php endforeach; ?>
                 <?php if ($rosterForRun === []): ?><p>No employees enrolled yet.</p><?php endif; ?>
             </div>
@@ -1594,7 +1600,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <?php endif; ?>
             <label>Pay date<input type="date" name="pay_date" value="<?= e(date('Y-m-d')) ?>"></label>
             <label><span>Voucher date <i>optional</i></span><input type="date" name="voucher_date" title="Accounting date for the payroll postings. Leave blank to use the pay date."></label>
-            <label class="prx-wide"><span>Label <i>optional, defaults to the month name</i></span><input type="text" name="period_label" maxlength="60" placeholder="For example, Dashain bonus"></label>
+            <label class="prx-wide"><span>Name of this run <i>optional</i></span><input type="text" name="period_label" maxlength="60" data-label></label>
         </div>
         <div class="prx-dlg-foot">
             <button type="button" class="button secondary" data-close>Close</button>
@@ -1665,13 +1671,64 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         document.addEventListener('keydown', function (event) { if (event.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); } });
     }
 
-    var scope = document.querySelector('[data-emp-scope]');
-    var empList = document.querySelector('[data-emp-list]');
-    if (scope && empList) {
-        scope.addEventListener('change', function () {
-            empList.hidden = scope.value !== 'some';
-            if (empList.hidden) { all('input[type=checkbox]', empList).forEach(function (c) { c.checked = false; }); }
+    // New run: who is free this month, and which boxes the chosen payment needs.
+    // The server checks all of it again.
+    var newRun = document.getElementById('prx-new');
+    if (newRun) {
+        var months = <?= json_encode($newMonths, JSON_FORCE_OBJECT | JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
+        var one = function (selector) { return newRun.querySelector(selector); };
+        var kind = one('[data-kind]'), month = one('[data-month]'), scope = one('[data-emp-scope]'), empList = one('[data-emp-list]');
+        var people = all('.prx-person', newRun);
+        var notes = {
+            extra: 'Paid on top of the salary. Only the typed amounts are paid, and only the tax they add to the year is taken.',
+            part: 'Paid as an advance, with no tax now. The salary run of the same month takes it back and works out the tax on the whole salary.'
+        };
+        var refresh = function (monthChanged) {
+            var extra = kind.value !== 'regular';
+            var info = months[month.value] || {runs: 0, open_all: '', people: {}, done: {}};
+            var name = month.options[month.selectedIndex].text;
+            var left = people.filter(function (p) { return !info.people[p.dataset.person]; }).length;
+            all('[data-extra]', newRun).forEach(function (b) { b.hidden = !extra; });
+            all('[data-regular]', newRun).forEach(function (b) { b.hidden = extra; });
+            scope.options[0].disabled = info.runs > 0;
+            scope.options[1].disabled = info.runs === 0 || left === 0 || info.open_all !== '';
+            scope.options[1].text = 'All remaining employees' + (info.runs > 0 ? ' (' + left + ')' : '');
+            if (monthChanged) { scope.value = info.runs > 0 ? (left > 0 && !info.open_all ? 'remaining' : 'some') : 'all'; }
+            var note = extra ? notes[kind.value] : '';
+            if (!extra && info.open_all) { note = info.open_all + ' already takes every employee. Open that run and press Recalculate to include people added later.'; }
+            else if (!extra && left === 0 && people.length) { note = 'Everyone is already on a run for ' + name + '. For a second payment, choose extra pay above.'; }
+            else if (!extra && info.runs > 0) { note = (people.length - left) + ' of ' + people.length + ' employees are already on a run for ' + name + '. ' + left + (left === 1 ? ' is' : ' are') + ' left.'; }
+            one('[data-kind-note]').textContent = note;
+            one('[data-kind-note]').hidden = note === '';
+            empList.hidden = !extra && scope.value === 'all';
+            people.forEach(function (p) {
+                var box = p.querySelector('input[type=checkbox]'), amount = p.querySelector('input[type=number]');
+                var on = info.people[p.dataset.person] || '';
+                var why = extra ? (kind.value === 'part' && info.done[p.dataset.person] ? 'salary already approved' : '') : (on ? 'already in ' + on : '');
+                p.querySelector('[data-why]').textContent = why;
+                box.disabled = why !== '' || (!extra && scope.value === 'remaining');
+                if (!extra && scope.value === 'remaining') { box.checked = why === ''; } else if (why !== '' || monthChanged) { box.checked = false; }
+                amount.hidden = !extra || why !== '';
+                amount.disabled = amount.hidden || !box.checked;
+                amount.required = !amount.disabled;
+            });
+            one('[data-label]').placeholder = kind.value === 'extra' ? 'For example, Dashain bonus' : (kind.value === 'part' ? name + ' part salary' : name + (scope.value === 'all' ? '' : ' lot ' + (info.runs + 1)));
+        };
+        kind.addEventListener('change', function () { refresh(true); });
+        month.addEventListener('change', function () { refresh(true); });
+        scope.addEventListener('change', function () { all('input[type=checkbox]', empList).forEach(function (c) { c.checked = false; }); refresh(false); });
+        empList.addEventListener('change', function () { refresh(false); });
+        one('[data-fill]').addEventListener('click', function () {
+            var value = parseFloat(one('[data-fill-value]').value);
+            if (!(value > 0)) { one('[data-fill-value]').focus(); return; }
+            var free = people.filter(function (p) { return !p.querySelector('input[type=checkbox]').disabled; });
+            if (!free.some(function (p) { return p.querySelector('input[type=checkbox]').checked; })) { free.forEach(function (p) { p.querySelector('input[type=checkbox]').checked = true; }); refresh(false); }
+            free.forEach(function (p) {
+                if (!p.querySelector('input[type=checkbox]').checked) { return; }
+                p.querySelector('input[type=number]').value = (one('[data-fill-how]').value === 'percent' ? Number(p.dataset.basic) * value / 100 : value).toFixed(2);
+            });
         });
+        refresh(true);
     }
 
     var yearly = document.querySelector('[data-yearly]');

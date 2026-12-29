@@ -583,13 +583,14 @@ $pageSubtitle = 'Add employees for payroll — with or without a user ID — set
 $pageHero = ['icon' => 'users'];
 $bodyClass = 'admin-layout accounting-module-page payroll-page';
 include __DIR__ . '/../../app/views/partials/admin_header.php';
+$payrollTab = 'employees';
+include __DIR__ . '/../../app/views/partials/_payroll_tabs.php';
 ?>
 <section class="mbw-card" <?= $editEmployee ? 'data-collapsible' : 'data-form-popup data-popup-label="Add employee" data-popup-open="' . ($enrolUserId > 0 ? '1' : '0') . '" data-popup-home="' . e(url('admin/payroll-employees.php')) . '"' ?> aria-label="Enrol employee">
     <div class="mbw-card-head">
         <h2><?= $editEmployee ? 'Edit payroll profile' : 'Add employee to payroll' ?></h2>
         <div class="mbw-card-tools">
             <?php if ($editEmployee): ?><a class="mbw-view-all" href="<?= e(url('admin/payroll-employees.php')) ?>">Cancel edit</a><?php endif; ?>
-            <a class="mbw-view-all" href="<?= e(url('admin/payroll.php')) ?>">Payroll Processing &#8594;</a>
         </div>
     </div>
     <form method="post" class="workspace-form-grid">
@@ -923,7 +924,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <div class="form-end workspace-span-2"><button type="submit"><?= icon('plus') ?>Record Advance</button></div>
     </form>
 </section>
-<section class="mbw-card" data-collapsible aria-label="Advances and loans">
+<section class="mbw-card" style="margin-top:var(--space-4)" data-collapsible aria-label="Advances and loans">
     <div class="mbw-card-head"><h2>Advances and loans</h2></div>
     <div style="overflow-x:auto">
     <table>

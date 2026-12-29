@@ -21,6 +21,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/payroll_overtime.php';
 require_once __DIR__ . '/payroll_service_charge.php';
 require_once __DIR__ . '/payroll_tax_projection.php';
+require_once __DIR__ . '/payroll_lots.php';
 
 function payroll_settings(int $companyId): array
 {
@@ -568,14 +569,16 @@ function payroll_component_snapshot_row(array $component, array $values): array
  * later runs' tax would pollute this run's year-to-date base and silently
  * under-withhold (or zero) the corrected period's TDS.
  */
-function payroll_tax_withheld_ytd(int $employeeId, int $fiscalYearId, int $excludeRunId = 0, int $beforePeriodNo = 13): float
+function payroll_tax_withheld_ytd(int $employeeId, int $fiscalYearId, int $excludeRunId = 0, int $beforePeriodNo = 13, string $sameMonth = ''): float
 {
+    $before = payroll_before_sql($sameMonth);
     $stmt = db()->prepare("SELECT COALESCE(SUM(l.tax_month), 0)
         FROM payroll_run_lines l INNER JOIN payroll_runs r ON r.id = l.run_id
         WHERE l.payroll_employee_id = :pe AND r.fiscal_year_id = :fy
           AND r.status IN ('approved', 'posted', 'paid') AND r.id <> :run
-          AND r.period_no < :period");
-    $stmt->execute(['pe' => $employeeId, 'fy' => $fiscalYearId, 'run' => $excludeRunId, 'period' => $beforePeriodNo]);
+          AND $before");
+    $stmt->execute(['pe' => $employeeId, 'fy' => $fiscalYearId, 'run' => $excludeRunId, 'period' => $beforePeriodNo]
+        + (str_contains($before, ':same_period') ? ['same_period' => $beforePeriodNo] : []));
     return (float) $stmt->fetchColumn();
 }
 
@@ -584,14 +587,16 @@ function payroll_tax_withheld_ytd(int $employeeId, int $fiscalYearId, int $exclu
  * EARLIER periods. Its own head, its own running balance - see the SST split in
  * payroll_calculate_line().
  */
-function payroll_sst_withheld_ytd(int $employeeId, int $fiscalYearId, int $excludeRunId = 0, int $beforePeriodNo = 13): float
+function payroll_sst_withheld_ytd(int $employeeId, int $fiscalYearId, int $excludeRunId = 0, int $beforePeriodNo = 13, string $sameMonth = ''): float
 {
+    $before = payroll_before_sql($sameMonth);
     $stmt = db()->prepare("SELECT COALESCE(SUM(l.sst_month), 0)
         FROM payroll_run_lines l INNER JOIN payroll_runs r ON r.id = l.run_id
         WHERE l.payroll_employee_id = :pe AND r.fiscal_year_id = :fy
           AND r.status IN ('approved', 'posted', 'paid') AND r.id <> :run
-          AND r.period_no < :period");
-    $stmt->execute(['pe' => $employeeId, 'fy' => $fiscalYearId, 'run' => $excludeRunId, 'period' => $beforePeriodNo]);
+          AND $before");
+    $stmt->execute(['pe' => $employeeId, 'fy' => $fiscalYearId, 'run' => $excludeRunId, 'period' => $beforePeriodNo]
+        + (str_contains($before, ':same_period') ? ['same_period' => $beforePeriodNo] : []));
 
     return (float) $stmt->fetchColumn();
 }
@@ -768,6 +773,20 @@ function payroll_line_taxable_month(array $line): float
 
 function payroll_calculate_line(array $employee, array $run, array $taxVersion, array $adjustments = [], ?array $runComponents = null, array $inputs = []): array
 {
+    // An extra or part-salary run pays the typed amount and nothing else: no
+    // basic, no standing components, no attendance, no advance recovery.
+    $kind = payroll_run_kind($run);
+    $masterBasic = round((float) $employee['basic_salary'], 2);
+    $partPaid = 0.0;
+    if ($kind !== 'regular') {
+        $employee['basic_salary'] = 0;
+        $runComponents = [];
+        $inputs = [];
+        if ($kind === 'part') {
+            $partPaid = max(0.0, round((float) ($adjustments['earning'] ?? 0), 2));
+            $adjustments = ['remark' => $adjustments['remark'] ?? ''];
+        }
+    }
     $basic = round((float) $employee['basic_salary'], 2);
     $originalBasic = $basic;
 
@@ -778,7 +797,7 @@ function payroll_calculate_line(array $employee, array $run, array $taxVersion, 
     $unpaidLeaveDays = 0.0;
     $unpaidLeaveDeduction = 0.0;
     $payrollSettings = payroll_settings((int) $run['company_id']);
-    if ((int) ($payrollSettings['deduct_unpaid_leave'] ?? 1) === 1
+    if ($kind === 'regular' && (int) ($payrollSettings['deduct_unpaid_leave'] ?? 1) === 1
         && (int) ($employee['user_id'] ?? 0) > 0
         && table_exists('leave_requests') && table_exists('leave_types')
         && column_exists('leave_types', 'deduct_salary')) {
@@ -1013,10 +1032,23 @@ function payroll_calculate_line(array $employee, array $run, array $taxVersion, 
     // employment month divides by 1 and settles the whole balance.
     $remainingPeriods = max(1, $endPeriod - $periodNo + 1);
 
+    // Pay already approved in this same month counts too. A salary run looks at
+    // the month's extra payments; an extra payment looks at everything, and when
+    // the month's salary is not approved yet it still expects that salary.
+    $sameMonth = $kind === 'regular' ? 'extra' : 'all';
+    $projectAfter = $periodNo;
+    $projectEmployee = $employee;
+    if ($kind !== 'regular') {
+        $projectEmployee['basic_salary'] = $masterBasic;
+        if (!str_contains(implode(' ', $warnings), 'after the employment end') && !payroll_salary_approved((int) $employee['id'], (int) $run['fiscal_year_id'], $periodNo)) {
+            $projectAfter = $periodNo - 1;
+        }
+    }
+
     [$actualRegularToDate, $actualIrregularToDate, $retEmpToDate, $retErToDate] =
-        payroll_actuals_to_date((int) $employee['id'], (int) $run['fiscal_year_id'], (int) ($run['id'] ?? 0), $periodNo);
+        payroll_actuals_to_date((int) $employee['id'], (int) $run['fiscal_year_id'], (int) ($run['id'] ?? 0), $periodNo, $sameMonth);
     [$projectedFutureRegular, $retEmpFuture, $retErFuture, $projectionPerPeriod] =
-        payroll_projected_future_regular($employee, $run, $periodNo, $endPeriod);
+        payroll_projected_future_regular($projectEmployee, $run, $projectAfter, $endPeriod);
     [$manualProjected, $manualProjectionDetail] =
         payroll_manual_projected_income((int) $employee['id'], (int) $run['fiscal_year_id'], $periodNo, $endPeriod);
     $taxProfile = payroll_tax_profile((int) $employee['id'], (int) $run['fiscal_year_id']);
@@ -1063,14 +1095,32 @@ function payroll_calculate_line(array $employee, array $run, array $taxVersion, 
     // Remaining balance spread over the remaining EMPLOYMENT periods; the
     // final period takes the whole remainder. Excess withholding is surfaced,
     // never silently zeroed away.
-    $taxYtdBefore = payroll_tax_withheld_ytd((int) $employee['id'], (int) $run['fiscal_year_id'], (int) ($run['id'] ?? 0), $periodNo);
+    $taxYtdBefore = payroll_tax_withheld_ytd((int) $employee['id'], (int) $run['fiscal_year_id'], (int) ($run['id'] ?? 0), $periodNo, $sameMonth);
     $totalWithheldBefore = round($taxYtdBefore + $priorEmployerTax, 2);
     $remainingTax = round($annualTax - $totalWithheldBefore, 2);
     $rounding = (string) $taxVersion['rounding'];
     $systemTax = $remainingPeriods <= 1
         ? max(0.0, round($remainingTax, 2))
         : max(0.0, payroll_round($remainingTax / $remainingPeriods, $rounding));
-    $excessTax = max(0.0, round(-$remainingTax, 2));
+    // The tax on extra pay is what that pay adds to the year's tax, taken now, so
+    // the monthly tax on the salary stays as it was. When no salary is left to
+    // come this year, the payment settles the whole balance.
+    $sstOfExtra = null;
+    if ($kind !== 'regular') {
+        $settles = $kind === 'extra' && $projectedFutureRegular + $manualProjected <= 0;
+        $remainingPeriods = $settles ? 1 : count($projectionPerPeriod) + 1;
+        $withoutIncome = round($assessableAnnual - $currentAssessable, 2);
+        $withoutRetirement = (string) $employee['retirement_scheme'] === 'none' ? 0.0
+            : min($retirementAnnualContribution, round($withoutIncome * (float) $taxVersion['retirement_limit_pct'] / 100, 2), $limitCap);
+        [$withoutTax, $withoutSlabs] = payroll_slab_tax(max(0.0, round($withoutIncome - $withoutRetirement, 2)), $slabs, $firstSlabExempt);
+        $addedTax = $settles ? $remainingTax : min(payroll_round($annualTax - $withoutTax, $rounding), $remainingTax);
+        $systemTax = $kind === 'part' ? 0.0 : max(0.0, round(min($addedTax, $gross), 2));
+        if ($kind === 'extra' && $addedTax - $systemTax > 0.05) {
+            $warnings[] = 'Tax of ' . number_format($addedTax - $systemTax, 2) . ' for the year is more than this payment and is still to be collected.';
+        }
+        $sstOfExtra = $settles ? null : payroll_round($sstAnnual - round((float) ($withoutSlabs[0]['tax'] ?? 0), 2), $rounding);
+    }
+    $excessTax = $kind === 'part' ? 0.0 : max(0.0, round(-$remainingTax, 2));
     // An approver may override the current period's tax (audited); the system
     // figure stays stored beside it.
     $taxOverride = array_key_exists('tax_override', $adjustments) && $adjustments['tax_override'] !== null && $adjustments['tax_override'] !== ''
@@ -1080,9 +1130,7 @@ function payroll_calculate_line(array $employee, array $run, array $taxVersion, 
     // Advance/loan recovery: active loans, installment capped by balance.
     $advanceDeduction = 0.0;
     $loanPlan = [];
-    $loanStmt = db()->prepare("SELECT * FROM payroll_loans WHERE payroll_employee_id = :pe AND status = 'active' AND balance > 0");
-    $loanStmt->execute(['pe' => (int) $employee['id']]);
-    foreach ($loanStmt->fetchAll() as $loan) {
+    foreach ($kind === 'regular' ? payroll_loans_to_recover((int) $employee['id'], $run) : [] as $loan) {
         $recover = min((float) $loan['monthly_installment'], (float) $loan['balance']);
         if ($recover <= 0) {
             continue;
@@ -1090,7 +1138,13 @@ function payroll_calculate_line(array $employee, array $run, array $taxVersion, 
         $advanceDeduction += $recover;
         $loanPlan[] = ['loan_id' => (int) $loan['id'], 'title' => (string) $loan['title'], 'amount' => round($recover, 2), 'balance_before' => (float) $loan['balance']];
     }
-    $advanceDeduction = round($advanceDeduction, 2);
+    // Part salary paid early is the opposite of a recovery: an advance GIVEN. The
+    // salary run of the month shows the same amount as a plus, so the two add up
+    // to one normal salary.
+    $advanceDeduction = round($advanceDeduction - $partPaid, 2);
+    if ($partPaid > $masterBasic && $masterBasic > 0) {
+        $warnings[] = 'More than one month of basic salary is paid early.';
+    }
 
     // Social Security Tax is a revenue head of its OWN, posted to its own payable
     // ledger, so it is settled on its own remaining balance exactly the way the
@@ -1098,11 +1152,14 @@ function payroll_calculate_line(array $employee, array $run, array $taxVersion, 
     // line apportioned this month's total in the ANNUAL ratio instead, which
     // agrees only while every month withholds the same mix and drifts the moment
     // one does not - and the drift lands in a payable ledger, not in a rounding.
-    $sstYtdBefore = payroll_sst_withheld_ytd((int) $employee['id'], (int) $run['fiscal_year_id'], (int) ($run['id'] ?? 0), $periodNo);
+    $sstYtdBefore = payroll_sst_withheld_ytd((int) $employee['id'], (int) $run['fiscal_year_id'], (int) ($run['id'] ?? 0), $periodNo, $sameMonth);
     $sstRemaining = round($sstAnnual - $sstYtdBefore, 2);
     $sstMonth = $remainingPeriods <= 1
         ? max(0.0, $sstRemaining)
         : max(0.0, payroll_round($sstRemaining / $remainingPeriods, $rounding));
+    if ($sstOfExtra !== null) {
+        $sstMonth = max(0.0, min($sstOfExtra, $sstRemaining));
+    }
     // Never more than the tax actually withheld this month: the remainder of the
     // withholding is remuneration tax, and an approved override can cut the total
     // below what the two heads would otherwise ask for.
@@ -1207,7 +1264,8 @@ function payroll_calculate_line(array $employee, array $run, array $taxVersion, 
             'first_slab_exempt' => $firstSlabExempt,
             'unpaid_leave' => ['days' => round($unpaidLeaveDays, 2), 'deduction' => round($unpaidLeaveDeduction, 2), 'original_basic' => $originalBasic],
             'withholding' => [
-                'method' => $remainingPeriods <= 1 ? 'final-period settlement' : 'remaining balance / remaining employment periods',
+                'method' => $kind === 'part' ? 'none now: taxed with the salary of the month'
+                    : ($remainingPeriods <= 1 ? 'final-period settlement' : ($kind === 'extra' ? 'the tax this payment adds to the year' : 'remaining balance / remaining employment periods')),
                 'period_no' => $periodNo,
                 'months_remaining' => $remainingPeriods,
                 'ytd_withheld' => round($taxYtdBefore, 2),
@@ -1225,7 +1283,7 @@ function payroll_calculate_line(array $employee, array $run, array $taxVersion, 
             ],
             'loans' => $loanPlan,
             'adjustment' => ['earning' => $adjEarning, 'deduction' => $adjDeduction, 'remark' => $adjRemark],
-        ],
+        ] + ($kind === 'regular' ? [] : ['kind' => $kind]),
     ];
 }
 
@@ -1247,8 +1305,8 @@ function payroll_run_scope_ids(array $run): array
     return array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
 }
 
-/** (Re)calculate every line of a draft/calculated run inside a transaction. */
-function payroll_calculate_run(int $runId): array
+/** (Re)calculate every line of a draft/calculated run inside a transaction. $amounts: what an extra run pays each employee. */
+function payroll_calculate_run(int $runId, array $amounts = []): array
 {
     $run = payroll_run($runId);
     if (!$run || !in_array((string) $run['status'], ['draft', 'calculated'], true)) {
@@ -1265,9 +1323,11 @@ function payroll_calculate_run(int $runId): array
     // A scoped run (single staff or a selected subset) calculates ONLY the
     // employees stored on the run — the scope survives every recalculation.
     $scopeIds = payroll_run_scope_ids($run);
-    if ($scopeIds !== []) {
-        $employees = array_values(array_filter($employees, static fn (array $e): bool => in_array((int) $e['id'], $scopeIds, true)));
-        if ($employees === []) {
+    $employees = payroll_run_employees($run);
+    if ($employees === []) {
+        if ($scopeIds === []) {
+            return ['ok' => false, 'error' => 'Every employee is already on another run of this month.'];
+        } else {
             return ['ok' => false, 'error' => 'None of this run\'s selected employees are active any more. Edit the roster or delete the run.'];
         }
     }
@@ -1278,17 +1338,21 @@ function payroll_calculate_run(int $runId): array
     // already entered on this run's lines, so recalculating from the employee
     // master never wipes them.
     $existingAdj = [];
-    $adjStmt = $pdo->prepare('SELECT payroll_employee_id, adj_earning, adj_deduction, adj_remark, tax_override, tax_override_reason, tax_override_by FROM payroll_run_lines WHERE run_id = :run');
+    $adjStmt = $pdo->prepare('SELECT payroll_employee_id, adj_earning, advance_deduction, adj_deduction, adj_remark, tax_override, tax_override_reason, tax_override_by FROM payroll_run_lines WHERE run_id = :run');
     $adjStmt->execute(['run' => $runId]);
     foreach ($adjStmt->fetchAll(PDO::FETCH_ASSOC) as $adjRow) {
         $existingAdj[(int) $adjRow['payroll_employee_id']] = [
-            'earning' => (float) $adjRow['adj_earning'],
+            'earning' => payroll_line_typed_amount($run, $adjRow),
             'deduction' => (float) $adjRow['adj_deduction'],
             'remark' => (string) ($adjRow['adj_remark'] ?? ''),
             'tax_override' => $adjRow['tax_override'],
             'tax_override_reason' => (string) ($adjRow['tax_override_reason'] ?? ''),
             'tax_override_by' => (int) ($adjRow['tax_override_by'] ?? 0),
         ];
+    }
+
+    foreach ($amounts as $amountFor => $amount) {
+        $existingAdj[(int) $amountFor] = ['earning' => (float) $amount] + ($existingAdj[(int) $amountFor] ?? []);
     }
 
     // Worked days and overtime hours are typed facts that must survive the
@@ -1544,6 +1608,9 @@ function payroll_set_run_component(int $runId, int $employeeId, int $componentId
     $compStmt = db()->prepare('SELECT * FROM payroll_components WHERE id = :id AND company_id = :cid LIMIT 1');
     $compStmt->execute(['id' => $componentId, 'cid' => (int) $run['company_id']]);
     $component = $compStmt->fetch();
+    if (payroll_run_kind($run) !== 'regular') {
+        return ['ok' => false, 'error' => 'An extra payment has no pay components. Change its amount instead.'];
+    }
     if (!$component) {
         return ['ok' => false, 'error' => 'Component not found for this company.'];
     }
@@ -1625,7 +1692,7 @@ function payroll_recalculate_employee_line(int $runId, int $employeeId): array
     if (!$run) {
         return ['ok' => false, 'error' => 'Run not found.'];
     }
-    $lineStmt = db()->prepare('SELECT id, adj_earning, adj_deduction, adj_remark FROM payroll_run_lines WHERE run_id = :run AND payroll_employee_id = :pe LIMIT 1');
+    $lineStmt = db()->prepare('SELECT id, adj_earning, advance_deduction, adj_deduction, adj_remark FROM payroll_run_lines WHERE run_id = :run AND payroll_employee_id = :pe LIMIT 1');
     $lineStmt->execute(['run' => $runId, 'pe' => $employeeId]);
     $line = $lineStmt->fetch();
     if (!$line) {
@@ -1633,7 +1700,7 @@ function payroll_recalculate_employee_line(int $runId, int $employeeId): array
         $calc = payroll_calculate_run($runId);
         return $calc['ok'] ? ['ok' => true] : $calc;
     }
-    return payroll_set_line_adjustment($runId, (int) $line['id'], (float) $line['adj_earning'], (float) $line['adj_deduction'], (string) ($line['adj_remark'] ?? ''));
+    return payroll_set_line_adjustment($runId, (int) $line['id'], payroll_line_typed_amount($run, $line), (float) $line['adj_deduction'], (string) ($line['adj_remark'] ?? ''));
 }
 
 function payroll_run(int $runId): ?array
@@ -1810,13 +1877,14 @@ function payroll_validate_run(array $run, array $settings, int $approverId): arr
         if ((float) $line['retirement_employee_month'] > 0 || (float) $line['retirement_employer_month'] > 0) {
             $needRetLedger = true;
         }
-        if ((float) $line['advance_deduction'] > 0) {
+        if (abs((float) $line['advance_deduction']) > 0) {
             $needAdvanceLedger = true;
         }
         if ((string) ($line['warnings'] ?? '') !== '') {
             $warnings[] = $line['employee_code'] . ': ' . $line['warnings'];
         }
     }
+    $errors = array_merge($errors, payroll_lots_errors($run, $lines));
     if ($needRetLedger && (int) ($settings['retirement_payable_ledger_id'] ?? 0) <= 0) {
         $errors[] = 'Retirement fund payable ledger is not mapped (employees have retirement contributions).';
     }
@@ -1824,7 +1892,7 @@ function payroll_validate_run(array $run, array $settings, int $approverId): arr
         $errors[] = 'Employer contribution expense ledger is not mapped.';
     }
     if ($needAdvanceLedger && (int) ($settings['advance_ledger_id'] ?? 0) <= 0) {
-        $errors[] = 'Employee advance ledger is not mapped (advance recoveries in this run).';
+        $errors[] = 'Employee advance ledger is not mapped in Payroll Settings (this run gives or takes back advances).';
     }
     if ((int) ($settings['enforce_sod'] ?? 0) === 1 && (int) $run['created_by'] === $approverId) {
         $errors[] = 'Segregation of duties: the preparer of this run cannot approve it.';
@@ -2103,8 +2171,9 @@ function payroll_accrual_entries(array $run, array $settings): array
     if ($retEmployee + $retEmployer > 0) {
         $entries[] = ['ledger_id' => (int) $settings['retirement_payable_ledger_id'], 'entry_type' => 'credit', 'amount' => round($retEmployee + $retEmployer, 2), 'memo' => 'Retirement fund payable (employee + employer)'];
     }
-    if ($advance > 0) {
-        $entries[] = ['ledger_id' => (int) $settings['advance_ledger_id'], 'entry_type' => 'credit', 'amount' => $advance, 'memo' => 'Employee advance recovered'];
+    if (abs($advance) > 0.004) {
+        // Negative when part salary is paid early: the line below turns it into a debit.
+        $entries[] = ['ledger_id' => (int) $settings['advance_ledger_id'], 'entry_type' => 'credit', 'amount' => $advance, 'memo' => $advance > 0 ? 'Employee advance recovered' : 'Part of salary paid early'];
     }
     foreach ($plan['ded_credits'] as $ledgerId => $amount) {
         $entries[] = ['ledger_id' => (int) $ledgerId, 'entry_type' => 'credit', 'amount' => $amount, 'memo' => $memoFor((int) $ledgerId, 'Component deduction withheld')];
@@ -2238,6 +2307,10 @@ function payroll_approve_and_post(int $runId, int $approverId): array
                         'notes' => 'Recovered in payroll ' . $run['period_label'],
                     ]);
             }
+        }
+
+        if (payroll_run_kind($run) === 'part') {
+            payroll_part_open_advances($run, $voucherId);
         }
 
         $pdo->prepare("UPDATE payroll_runs SET status = :status, approved_by = :by, approved_at = NOW(),
@@ -2426,6 +2499,12 @@ function payroll_reopen_run(int $runId, int $userId, string $reason): array
         return ['ok' => false, 'error' => 'Give a correction reason of at least 10 characters — it is kept in the audit trail.'];
     }
     $companyId = (int) $run['company_id'];
+    $given = payroll_run_kind($run) === 'part' ? payroll_part_advances($runId) : [];
+    foreach ($given as $advance) {
+        if ((int) $advance['taken_back'] > 0) {
+            return ['ok' => false, 'error' => 'The salary run of this month has already taken this payment back. Reopen that salary run first, then this one.'];
+        }
+    }
 
     // Gather the vouchers this run posted (payment first, then accrual) and run
     // every one through the shared mutation guard BEFORE touching anything, so a
@@ -2496,6 +2575,12 @@ function payroll_reopen_run(int $runId, int $userId, string $reason): array
         }
         $pdo->prepare("DELETE FROM payroll_loan_txns WHERE run_id = :run AND txn_type = 'recovery'")
             ->execute(['run' => $runId]);
+
+        // Part salary: the advance it gave goes away with it.
+        foreach ($given as $advance) {
+            $pdo->prepare('DELETE FROM payroll_loan_txns WHERE loan_id = ?')->execute([(int) $advance['id']]);
+            $pdo->prepare('DELETE FROM payroll_loans WHERE id = ?')->execute([(int) $advance['id']]);
+        }
 
         // 2. Delete the run's vouchers (entries cascade; frees the source-unique
         //    and voucher_no keys for a clean corrected re-post).

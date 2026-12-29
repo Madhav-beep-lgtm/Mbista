@@ -74,12 +74,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $runsStmt = db()->prepare("SELECT id, period_no, period_label, status FROM payroll_runs
-    WHERE company_id = :cid AND fiscal_year_id = :fy AND status <> 'cancelled' ORDER BY period_no DESC, id DESC LIMIT 30");
+    WHERE company_id = :cid AND fiscal_year_id = :fy AND status <> 'cancelled'" . payroll_regular_sql() . " ORDER BY period_no DESC, id DESC LIMIT 30");
 $runsStmt->execute(['cid' => $companyId, 'fy' => $fiscalYearId]);
 $runs = $runsStmt->fetchAll();
 $selectedRunId = (int) ($_GET['run'] ?? 0);
 $run = $selectedRunId > 0 ? payroll_run($selectedRunId) : null;
-if ($run && (int) $run['company_id'] !== $companyId) {
+if ($run && ((int) $run['company_id'] !== $companyId || payroll_run_kind($run) !== 'regular')) {
     $run = null;
 }
 if (!$run && $runs !== []) {
@@ -95,11 +95,7 @@ $canPrepare = user_can_do('payroll', 'create');
 $canApprove = user_can_do('payroll', 'post');
 
 // Eligible roster (scoped runs restrict further) + attendance days for review.
-$roster = $run ? payroll_company_employees($companyId) : [];
-$scopeIds = $run ? payroll_run_scope_ids($run) : [];
-if ($scopeIds !== []) {
-    $roster = array_values(array_filter($roster, static fn (array $e): bool => in_array((int) $e['id'], $scopeIds, true)));
-}
+$roster = $run ? payroll_run_employees($run) : [];
 $eligibleRoster = array_values(array_filter($roster, static fn (array $e): bool => (int) ($e['sc_eligible'] ?? 1) === 1));
 $daysByEmployee = $run && $eligibleRoster !== []
     ? payroll_sc_eligible_days($run, array_map(static fn (array $e): int => (int) $e['id'], $eligibleRoster))
@@ -114,12 +110,13 @@ $pageSubtitle = 'Employer-declared service charge: ' . number_format($employeePc
 $pageHero = ['icon' => 'wallet'];
 $bodyClass = 'admin-layout accounting-module-page payroll-page';
 include __DIR__ . '/../../app/views/partials/admin_header.php';
+$payrollTab = 'service';
+include __DIR__ . '/../../app/views/partials/_payroll_tabs.php';
 ?>
 <section class="mbw-card" aria-label="Service charge run">
     <div class="mbw-card-head">
         <h2>Payroll Period</h2>
         <div class="mbw-card-tools">
-            <a class="mbw-view-all" href="<?= e(url('admin/payroll.php' . ($run ? '?run=' . (int) $run['id'] : ''))) ?>">Payroll Processing &#8594;</a>
             <a class="mbw-view-all" href="<?= e(url('admin/payroll-settings.php#otsc')) ?>">Service Charge Settings &#8594;</a>
         </div>
     </div>
@@ -129,7 +126,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <?php if ($runs === []): ?><option value="">No runs yet — create one in Payroll Processing</option><?php endif; ?>
                 <?php foreach ($runs as $runOption): ?>
                     <option value="<?= e((int) $runOption['id']) ?>" <?= $run && (int) $runOption['id'] === (int) $run['id'] ? 'selected' : '' ?>>
-                        <?= e(payroll_bs_month_name((int) $runOption['period_no']) . ' — ' . ucfirst((string) $runOption['status'])) ?>
+                        <?= e(payroll_run_name($runOption) . ' — ' . ucfirst((string) $runOption['status'])) ?>
                     </option>
                 <?php endforeach; ?>
             </select>

@@ -136,14 +136,16 @@ function payroll_tax_profile(int $employeeId, int $fiscalYearId): ?array
  * Legacy lines calculated before v2 fall back to assessable_annual / 12 as
  * regular income — the best available actual figure for those months.
  */
-function payroll_actuals_to_date(int $employeeId, int $fiscalYearId, int $excludeRunId, int $beforePeriod): array
+function payroll_actuals_to_date(int $employeeId, int $fiscalYearId, int $excludeRunId, int $beforePeriod, string $sameMonth = ''): array
 {
+    $before = payroll_before_sql($sameMonth);
     $stmt = db()->prepare("SELECT l.assessable_month, l.regular_month, l.irregular_month, l.assessable_annual,
             l.gross, l.retirement_employee_month, l.retirement_employer_month
         FROM payroll_run_lines l INNER JOIN payroll_runs r ON r.id = l.run_id
         WHERE l.payroll_employee_id = :pe AND r.fiscal_year_id = :fy
-          AND r.status IN ('approved', 'posted', 'paid') AND r.id <> :run AND r.period_no < :period");
-    $stmt->execute(['pe' => $employeeId, 'fy' => $fiscalYearId, 'run' => $excludeRunId, 'period' => $beforePeriod]);
+          AND r.status IN ('approved', 'posted', 'paid') AND r.id <> :run AND $before");
+    $stmt->execute(['pe' => $employeeId, 'fy' => $fiscalYearId, 'run' => $excludeRunId, 'period' => $beforePeriod]
+        + (str_contains($before, ':same_period') ? ['same_period' => $beforePeriod] : []));
     $regular = 0.0;
     $irregular = 0.0;
     $retEmp = 0.0;
@@ -241,7 +243,8 @@ function payroll_manual_projected_income(int $employeeId, int $fiscalYearId, int
 /** Persist the immutable per-line tax calculation snapshot. */
 function payroll_store_tax_snapshot(array $run, array $employee, array $calc, int $userId = 0): void
 {
-    if (!table_exists('payroll_tax_calculations')) {
+    // Part salary paid early is not taxed, so it is not a new estimate either.
+    if (($calc['trace']['kind'] ?? '') === 'part' || !table_exists('payroll_tax_calculations')) {
         return;
     }
     $projection = (array) ($calc['trace']['projection'] ?? []);
