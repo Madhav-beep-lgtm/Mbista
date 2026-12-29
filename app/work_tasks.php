@@ -156,7 +156,7 @@ function work_task_donut(array $parts, string $noun): string
         $at += $share;
     }
 
-    return '<div class="tk-donut"><svg viewBox="0 0 42 42" role="img" aria-label="' . $all . ' ' . e($noun) . ' by status"><circle cx="21" cy="21" r="15.9155" fill="none" stroke="#e8eef3" stroke-width="6"/>' . $arcs
+    return '<div class="tk-donut"><svg viewBox="0 0 42 42" role="img" aria-label="' . $all . ' ' . e($noun) . ' by status"><circle cx="21" cy="21" r="15.9155" fill="none" style="stroke:var(--tone-100)" stroke-width="6"/>' . $arcs
         . '<text x="21" y="21.6" text-anchor="middle" dominant-baseline="middle">' . $all . '</text></svg><ul>' . ($list !== '' ? $list : '<li>No ' . e($noun) . ' yet</li>') . '</ul></div>';
 }
 

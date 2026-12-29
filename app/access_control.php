@@ -826,17 +826,18 @@ function deny_access(string $reason, ?int $companyId = null): never
     }
 
     $home = function_exists('role_home_path') ? role_home_path() : 'login.php';
+    $dark = theme_dark_color();
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<title>403 — Access denied</title>'
         . '<link rel="icon" type="image/svg+xml" href="' . e(url('assets/img/favicon.svg')) . '">'
         . '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
-        . 'font-family:Inter,-apple-system,"Segoe UI",sans-serif;background:#0b1c36;color:#eaf1ff;padding:24px}'
-        . '.box{max-width:460px;text-align:center}.mark{width:56px;height:56px;border-radius:14px;background:#0b1c36;'
+        . 'font-family:Inter,-apple-system,"Segoe UI",sans-serif;background:' . $dark . ';color:#fff;padding:24px}'
+        . '.box{max-width:460px;text-align:center}.mark{width:56px;height:56px;border-radius:14px;'
         . 'border:3px solid #d9a33a;display:flex;align-items:center;justify-content:center;margin:0 auto 20px;'
         . 'font-family:Georgia,serif;font-weight:700;font-size:22px}h1{font-size:20px;margin:0 0 10px}'
-        . 'p{color:#9fb2cc;line-height:1.6;margin:0 0 22px;font-size:14px}'
-        . 'a{display:inline-block;background:#d9a33a;color:#0b1c36;text-decoration:none;font-weight:700;'
+        . 'p{color:rgba(255,255,255,.75);line-height:1.6;margin:0 0 22px;font-size:14px}'
+        . 'a{display:inline-block;background:#d9a33a;color:#1b1b1b;text-decoration:none;font-weight:700;'
         . 'padding:11px 20px;border-radius:9px;font-size:14px}</style></head><body><div class="box">'
         . '<div class="mark">MB</div><h1>Access denied</h1>'
         . '<p>You are not authorized to view this record or organization. This attempt has been logged.</p>'

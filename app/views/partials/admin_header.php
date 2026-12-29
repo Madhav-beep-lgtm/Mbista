@@ -270,14 +270,15 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
         }
     }
 }
+remember_theme_here(current_theme());
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="en"<?= theme_attribute() ?>>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($pageTitle) ?> | <?= e(app_name()) ?></title>
-    <meta name="theme-color" content="#F6F9FC">
+    <meta name="theme-color" content="<?= e(theme_bar_color()) ?>">
     <?php // Readable on any host without a login: view source and search for
           // mbw-build. Two hosts with the same value are running the same code. ?>
     <meta name="mbw-build" content="<?= e(app_build_stamp()) ?>">
@@ -300,7 +301,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                 <?php endif; ?>
                 <span class="company-shell-name"><?= e($headerCompanyDisplayName) ?></span>
             <?php else: ?>
-                <?= brand_logo('dark', 'mbw-logo mbw-logo-sidebar') ?>
+                <?= sidebar_logo() ?>
             <?php endif; ?>
         </a>
         <?php // The platform is above any one company, so naming a "current
@@ -652,6 +653,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                     </button>
                 </form>
 
+                <?php include __DIR__ . '/theme_picker.php'; ?>
                 <?php // Company switching posts to accounting: not offered on the work portal. ?>
                 <?php if (!$headerIsCustomer && empty($platformShell) && current_site() !== 'work'): ?>
                 <?php if ($headerAltioraCompany): ?>

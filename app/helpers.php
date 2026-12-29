@@ -382,6 +382,12 @@ function app_build_stamp(): string
 }
 function icon(string $name): string
 {
+    // The chosen look (app/themes.php) may bring its own drawing of this icon.
+    $themed = theme_icons()[$name] ?? null;
+    if ($themed !== null) {
+        return theme_icon_svg($name, $themed);
+    }
+
     $icons = [
         'home' => [
             'viewBox' => '0 0 24 24',
@@ -739,6 +745,10 @@ function icon(string $name): string
             'viewBox' => '0 0 24 24',
             'paths' => ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18', 'M3.6 9h16.8', 'M3.6 15h16.8', 'M12 3a15 15 0 0 1 0 18', 'M12 3a15 15 0 0 0 0 18'],
         ],
+        'palette' => [
+            'viewBox' => '0 0 24 24',
+            'paths' => ['M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.300-.8-1.700-.8-2.800 0-1 .8-1.700 1.900-1.700H18a3 3 0 0 0 3-3C21 6.500 17 3 12 3', 'M7.500 11h.01', 'M10 7h.01', 'M15 7h.01'],
+        ],
         'calendar-range' => [
             'viewBox' => '0 0 24 24',
             'paths' => ['M8 2v4', 'M16 2v4', 'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M3 10h18', 'M7 14h5', 'M14 18h3'],
@@ -977,6 +987,7 @@ function site_for_path(string $path): string
         'reset-password.php' => true,
         'change-password.php' => true,
         'set-date-mode.php' => true,
+        'set-theme.php' => true,
         'i18n-dict.php' => true,
         'my-profile.php' => true,
         'my-payslips.php' => true,
@@ -2509,7 +2520,8 @@ function current_user_uncached(): ?array
     $passwordChangeSelect = column_exists('users', 'must_change_password') ? ', must_change_password' : '';
     $accessLevelSelect = column_exists('users', 'access_level') ? ', access_level' : '';
     $sessionsValidSelect = column_exists('users', 'sessions_valid_from') ? ', sessions_valid_from' : '';
-    $stmt = db()->prepare('SELECT id, name, email, role, status, company_id, phone, company, created_at' . $passwordChangeSelect . $accessLevelSelect . $sessionsValidSelect . ' FROM users WHERE id = :id LIMIT 1');
+    $themeSelect = column_exists('users', 'theme') ? ', theme' : '';
+    $stmt = db()->prepare('SELECT id, name, email, role, status, company_id, phone, company, created_at' . $passwordChangeSelect . $accessLevelSelect . $sessionsValidSelect . $themeSelect . ' FROM users WHERE id = :id LIMIT 1');
     $stmt->execute(['id' => (int) $_SESSION['user_id']]);
 
     $user = $stmt->fetch();

@@ -31,7 +31,7 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
 </div>
 
 <section class="mbw-card tk-hero is-<?= $tkStatusColour ?>">
-    <svg class="tk-ring" viewBox="0 0 42 42" role="img" aria-label="<?= $tkProgress ?>% done"><circle cx="21" cy="21" r="15.9155" fill="none" stroke="#e8eef3" stroke-width="5"/><circle class="tk-arc is-<?= $tkProgress >= 100 ? 'green' : ($tkProgress >= 50 ? 'blue' : 'amber') ?>" cx="21" cy="21" r="15.9155" fill="none" stroke-width="5" stroke-dasharray="<?= $tkProgress ?> <?= 100 - $tkProgress ?>" stroke-dashoffset="25"/><text x="21" y="21.6" text-anchor="middle" dominant-baseline="middle"><?= $tkProgress ?>%</text></svg>
+    <svg class="tk-ring" viewBox="0 0 42 42" role="img" aria-label="<?= $tkProgress ?>% done"><circle cx="21" cy="21" r="15.9155" fill="none" style="stroke:var(--tone-100)" stroke-width="5"/><circle class="tk-arc is-<?= $tkProgress >= 100 ? 'green' : ($tkProgress >= 50 ? 'blue' : 'amber') ?>" cx="21" cy="21" r="15.9155" fill="none" stroke-width="5" stroke-dasharray="<?= $tkProgress ?> <?= 100 - $tkProgress ?>" stroke-dashoffset="25"/><text x="21" y="21.6" text-anchor="middle" dominant-baseline="middle"><?= $tkProgress ?>%</text></svg>
     <div>
         <h2><?= e((string) $tkTask['title']) ?></h2>
         <p><?= e((string) $tkTask['organization_name']) ?></p>

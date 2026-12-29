@@ -7,14 +7,15 @@ $headerClientProfile = $headerClientProfile ?? null;
 $headerCompany = $headerClientProfile && !empty($headerClientProfile['company_id'])
     ? company_by_id((int) $headerClientProfile['company_id'])
     : null;
+remember_theme_here(current_theme());
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="en"<?= theme_attribute() ?>>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($pageTitle) ?> | <?= e(app_name()) ?></title>
-    <meta name="theme-color" content="#F6F9FC">
+    <meta name="theme-color" content="<?= e(theme_bar_color()) ?>">
     <?php require __DIR__ . '/pwa_head.php'; ?>
     <link rel="icon" type="image/svg+xml" href="/assets/img/favicon.svg">
     <link rel="apple-touch-icon" href="/assets/img/favicon.svg">
@@ -26,7 +27,7 @@ $headerCompany = $headerClientProfile && !empty($headerClientProfile['company_id
 <div class="admin-shell">
     <aside class="admin-sidebar" id="adminSidebar">
         <a class="brand brand-admin" href="<?= e(url('dashboard.php')) ?>">
-            <?= brand_logo('dark', 'mbw-logo mbw-logo-sidebar') ?>
+            <?= sidebar_logo() ?>
         </a>
         <?php if ($headerClientProfile): ?>
             <div class="admin-sidebar-context">
@@ -84,6 +85,7 @@ $headerCompany = $headerClientProfile && !empty($headerClientProfile['company_id
                     </select>
                 </form>
 
+                <?php include __DIR__ . '/theme_picker.php'; ?>
                 <?php include __DIR__ . '/attention_bell.php'; ?>
             </div>
         </header>

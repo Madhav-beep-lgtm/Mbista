@@ -1,1 +1,106 @@
-/* Reserved for token-only brand variants. The application ships one light theme. */
+/* The looks people can choose (app/themes.php). Each block below is one look:
+   its colours, font and corner sizes. The rules after them are shared by all
+   three. The classic blue look has no data-theme and is not touched here.
+   Screen only: printed pages stay the same for everybody. */
+@font-face { font-family: "IBM Plex Sans"; src: url("../fonts/ibm-plex-sans-latin-wght-normal.woff2") format("woff2-variations"); font-weight: 100 700; font-display: swap; }
+@font-face { font-family: "Figtree"; src: url("../fonts/figtree-latin-wght-normal.woff2") format("woff2-variations"); font-weight: 300 900; font-display: swap; }
+@font-face { font-family: "Public Sans"; src: url("../fonts/public-sans-latin-wght-normal.woff2") format("woff2-variations"); font-weight: 100 900; font-display: swap; }
+
+/* Icons drawn as filled shapes instead of lines. */
+svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
+
+@media screen {
+  /* Pine and Marigold: dark green menu, marigold active item, IBM Plex Sans, two-tone icons. */
+  html[data-theme="pine"] {
+    --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", "Noto Sans Devanagari", sans-serif;
+    --color-primary: #17594A; --color-primary-hover: #0F4237; --color-primary-soft: #E7F0EC;
+    --color-bg: #F2F5F3; --color-surface-muted: #F5F8F6; --color-text: #1B2A25; --color-text-muted: #566760; --color-border: #D9E2DD;
+    --tone-950: #1B2A25; --tone-900: #1B2A25; --tone-800: #1B2A25; --tone-700: #33443E; --tone-600: #475A52; --tone-500: #566760;
+    --tone-400: #82958D; --tone-300: #C4D1CA; --tone-200: #D9E2DD; --tone-100: #E7F0EC; --tone-50: #F5F8F6;
+    --brand-deep: #17594A; --brand-bright: #2F8A74;
+    --radius-control: 6px; --radius-panel: 8px; --theme-button-radius: 6px; --theme-menu-radius: 6px; --shadow-panel: none;
+    --menu-bg: #12372F; --menu-box: #1B473D; --menu-text: #DCE8E2; --menu-muted: #8FB0A4; --menu-line: #1F4A40; --menu-hover: #1B473D;
+    --menu-on: #F0B03C; --menu-on-text: #1B2A25; --menu-icon: #F0C46C; --menu-on-icon: #1B2A25;
+    --chip-bg: #FBF0D9; --chip-icon: #935C03; --thead-bg: #E7F0EC; --thead-text: #17493D; --thead-line: #D9E2DD;
+  }
+  /* Plum: aubergine menu, white active item, rounder corners, Figtree, solid icons. */
+  html[data-theme="plum"] {
+    --font-sans: "Figtree", system-ui, -apple-system, "Segoe UI", "Noto Sans Devanagari", sans-serif;
+    --color-primary: #6B2D67; --color-primary-hover: #53204F; --color-primary-soft: #F4EAF3;
+    --color-bg: #F6F4F7; --color-surface-muted: #FAF7FA; --color-text: #2B2130; --color-text-muted: #6A5F70; --color-border: #E4DCE6;
+    --tone-950: #2B2130; --tone-900: #2B2130; --tone-800: #2B2130; --tone-700: #463A4C; --tone-600: #5A4D60; --tone-500: #6A5F70;
+    --tone-400: #988B9D; --tone-300: #D2C6D5; --tone-200: #E4DCE6; --tone-100: #F4EAF3; --tone-50: #FAF7FA;
+    --brand-deep: #6B2D67; --brand-bright: #96508F;
+    --radius-control: 9px; --radius-panel: 14px; --theme-button-radius: 999px; --theme-menu-radius: 12px; --shadow-panel: 0 1px 2px rgba(58, 33, 64, .06);
+    --menu-bg: #351D3A; --menu-box: #46294C; --menu-text: #E9DDEB; --menu-muted: #B59ABA; --menu-line: #4A2D50; --menu-hover: #46294C;
+    --menu-on: #FFFFFF; --menu-on-text: #4E1F4B; --menu-icon: #C9A3CC; --menu-on-icon: #6B2D67;
+    --chip-bg: #6B2D67; --chip-icon: #FFFFFF; --thead-bg: #F4EAF3; --thead-text: #53204F; --thead-line: #E4DCE6;
+  }
+  /* Graphite and Copper: white pages, light grey menu, copper icons, square corners, Public Sans, thin icons. */
+  html[data-theme="graphite"] {
+    --font-sans: "Public Sans", system-ui, -apple-system, "Segoe UI", "Noto Sans Devanagari", sans-serif;
+    --color-primary: #2A2D31; --color-primary-hover: #000000; --color-primary-soft: #EEF0F1;
+    --color-bg: #FFFFFF; --color-surface-muted: #F7F8F8; --color-text: #1F2225; --color-text-muted: #5F656B; --color-border: #DDE0E2;
+    --tone-950: #1F2225; --tone-900: #1F2225; --tone-800: #1F2225; --tone-700: #3A3F44; --tone-600: #4C5257; --tone-500: #5F656B;
+    --tone-400: #8D9399; --tone-300: #C3C8CB; --tone-200: #DDE0E2; --tone-100: #EEF0F1; --tone-50: #F7F8F8;
+    --brand-deep: #2A2D31; --brand-bright: #5A6066;
+    --radius-control: 3px; --radius-panel: 3px; --theme-button-radius: 3px; --theme-menu-radius: 3px; --shadow-panel: none;
+    --menu-bg: #ECEEF0; --menu-box: #FFFFFF; --menu-text: #33383D; --menu-muted: #5F666C; --menu-line: #DDE0E2; --menu-hover: #E0E3E6;
+    --menu-on: #2A2D31; --menu-on-text: #FFFFFF; --menu-icon: #9C4A1C; --menu-on-icon: #F0A878;
+    --chip-bg: #FFFFFF; --chip-icon: #9C4A1C; --thead-bg: #FFFFFF; --thead-text: #1F2225; --thead-line: #2A2D31;
+  }
+
+  /* ---------- Shared by the three looks ---------- */
+  html[data-theme] {
+    --color-focus: var(--color-primary); --color-action: var(--color-primary); --color-action-hover: var(--color-primary-hover);
+    --color-info: var(--color-primary); --color-info-soft: var(--color-primary-soft);
+    --mbw-sidebar: var(--tone-800);
+    --pill-border: var(--tone-300); --pill-disabled-bg: var(--tone-200); --pill-disabled-text: var(--tone-500);
+    --d3-shine: 0 0 transparent; --d3-lift: 0 6px 16px -10px rgba(0, 0, 0, .3);
+    --shadow-menu: 0 12px 30px rgba(0, 0, 0, .14);
+  }
+  html[data-theme] body { font-variant-numeric: tabular-nums; }
+
+  /* Menu */
+  html[data-theme] .admin-sidebar { border-right-color: var(--menu-line); background: var(--menu-bg); color: var(--menu-text); box-shadow: none; scrollbar-color: var(--menu-line) transparent; }
+  html[data-theme] .admin-sidebar .brand-admin { border-color: var(--menu-line); background: transparent; color: var(--menu-text); }
+  html[data-theme] .admin-sidebar .has-plate { width: auto; padding: 5px 8px; border-radius: var(--radius-control); background: var(--color-surface); }
+  html[data-theme] .admin-sidebar .company-shell-logo { padding: 2px; background: var(--color-surface); }
+  html[data-theme] .admin-sidebar .company-shell-mark { border-color: var(--menu-line); background: var(--menu-box); color: var(--menu-text); }
+  html[data-theme] .admin-sidebar .company-shell-name { color: var(--menu-text); }
+  html[data-theme] .admin-sidebar :is(.admin-sidebar-context, .admin-portal-card) { border-color: var(--menu-line); background: var(--menu-box); color: var(--menu-text); box-shadow: none; }
+  html[data-theme] .admin-sidebar .admin-sidebar-context > strong { color: var(--menu-text); }
+  html[data-theme] .admin-sidebar .admin-sidebar-context > :is(span, small) { color: var(--menu-muted); }
+  html[data-theme] .admin-sidebar .admin-nav-group { color: var(--menu-muted); }
+  html[data-theme] :is(.admin-nav > a, .mbw-nav-parent > a, .mbw-subnav a) { border-color: transparent; border-radius: var(--theme-menu-radius); background: none; color: var(--menu-text); box-shadow: none; }
+  html[data-theme] :is(.admin-nav > a, .mbw-nav-parent > a, .mbw-nav-parent.is-open > a[data-nav-toggle], .mbw-subnav a):hover { background: var(--menu-hover); color: var(--menu-text); box-shadow: none; }
+  html[data-theme] .mbw-nav-parent.is-open > a[data-nav-toggle] { background: none; color: var(--menu-text); }
+  html[data-theme] .admin-sidebar :is(.admin-nav a.is-active, .mbw-nav-parent > a[data-nav-toggle].is-active) { border-color: transparent; background: var(--menu-on); color: var(--menu-on-text); box-shadow: none; }
+  html[data-theme] :is(.admin-nav a > .ui-icon, .mbw-nav-parent > a > .ui-icon, .mbw-subnav a > .ui-icon) { width: 21px; height: 21px; padding: 0; border-radius: 0; background: none; color: var(--menu-icon); box-shadow: none; }
+  html[data-theme] .admin-sidebar .admin-nav a.is-active > .ui-icon { color: var(--menu-on-icon); }
+  html[data-theme] body.sidebar-collapsed :is(.admin-nav a > .ui-icon, .mbw-nav-parent > a > .ui-icon) { width: 23px; height: 23px; padding: 0; }
+
+  /* Top bar, cards and headings: flat */
+  html[data-theme] .admin-topbar { box-shadow: none; }
+  html[data-theme] :is(.mbw-card-head, .frm-section-head, .jw-card-head, .stc-head, .ov-card-head) { background: none; box-shadow: none; }
+  html[data-theme] :is(.mbw-kpi, .mbw-stat, .mbw-qa, .cr-kpi, .ov-kpi) { background: var(--color-surface); }
+  html[data-theme] :is(.mbw-pill, .badge, .status-badge, .notice, .alert, .mbw-info, .mbw-note) { box-shadow: none; }
+  html[data-theme] :is(input:not([type="checkbox"], [type="radio"], [type="submit"], [type="button"]), select, textarea) { border-color: var(--tone-300); box-shadow: none; }
+
+  /* Icon tiles */
+  html[data-theme] :is(.mbw-chip, .stat-icon, .mbw-kpi-icon, .portal-icon-shell, .tk-page .tk-kpi > .ui-icon) { border-radius: var(--radius-control); background: var(--chip-bg); color: var(--chip-icon); box-shadow: none; }
+  html[data-theme] :is(.mbw-chip, .stat-icon, .mbw-kpi-icon, .portal-icon-shell) .ui-icon { color: inherit; }
+  html[data-theme] .ov-empty-state .ui-icon { border-radius: var(--radius-panel); background: var(--chip-bg); color: var(--chip-icon); box-shadow: none; }
+  html[data-theme="graphite"] :is(.mbw-chip, .stat-icon, .mbw-kpi-icon, .portal-icon-shell, .tk-page .tk-kpi > .ui-icon, .ov-empty-state .ui-icon) { box-shadow: inset 0 0 0 1px var(--color-border); }
+
+  /* Tables */
+  html[data-theme] .admin-main thead th { border-bottom-color: var(--thead-line); background: var(--thead-bg); color: var(--thead-text); }
+  html[data-theme="graphite"] .admin-main thead tr:last-child th { box-shadow: inset 0 -2px 0 var(--thead-line); }
+
+  /* Buttons take the corner size of the look; round icon buttons stay round. */
+  html[data-theme] :is(.button, .btn, button.button, input[type="submit"], input[type="button"], .admin-content button:not([class]),
+    .reference-link, .mbw-view-all, .nav-button, .auth3-submit, .row-menu-toggle, .topbar-segment, .topbar-bs-date, .chart-accounts-page .coa-action,
+    .reports-center-page :is(.rc2-apply, .rc2-reset, .rc2-export-btn, .rc2-collapse)):not(.is-icon, .is-square) { border-radius: var(--theme-button-radius); }
+  html[data-theme] input[type="file"]::file-selector-button { border-radius: var(--theme-button-radius); }
+  html[data-theme="graphite"] .admin-icon-button { border-radius: var(--theme-button-radius); }
+}

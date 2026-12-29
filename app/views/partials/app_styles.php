@@ -5,3 +5,4 @@
  */
 ?>
 <link rel="stylesheet" href="<?= e(asset_url('assets/css/app.css')) ?>">
+<?= theme_script_icons() ?>

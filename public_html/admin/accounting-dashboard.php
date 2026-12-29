@@ -11,7 +11,7 @@ $repairErrors = accounting_module_repair_database();
 function accounting_dashboard_aging(array $lines): array
 {
     $buckets = [
-        ['key' => 'current', 'label' => 'Not due yet', 'color' => '#2b7de9'],
+        ['key' => 'current', 'label' => 'Not due yet', 'color' => 'var(--brand-bright)'],
         ['key' => 'b30', 'label' => '1 - 30 Days late', 'color' => '#22a861'],
         ['key' => 'b60', 'label' => '31 - 60 Days late', 'color' => '#f2b705'],
         ['key' => 'b90', 'label' => '61 - 90 Days late', 'color' => '#f57520'],

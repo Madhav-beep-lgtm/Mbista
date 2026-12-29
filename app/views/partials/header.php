@@ -30,13 +30,13 @@ if ($navSection === '') {
 }
 ?>
 <!doctype html>
-<html lang="en">
+<html lang="en"<?= theme_attribute() ?>>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($pageTitle) ?> | <?= e(app_name()) ?></title>
     <meta name="description" content="<?= e(setting('site_meta_description', 'M.Bista & Associates, Chartered Accountants — audit, taxation, accounting, and advisory services in Nepal with a secure client portal.')) ?>">
-    <meta name="theme-color" content="#F6F9FC">
+    <meta name="theme-color" content="<?= e(theme_bar_color()) ?>">
     <?php require __DIR__ . '/pwa_head.php'; ?>
     <meta property="og:site_name" content="<?= e(app_name()) ?>">
     <meta property="og:title" content="<?= e($pageTitle) ?> | <?= e(app_name()) ?>">
