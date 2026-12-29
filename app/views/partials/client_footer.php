@@ -6,6 +6,7 @@
     </section>
 </div>
 <script src="<?= e(asset_url('assets/js/mbw-charts.js')) ?>"></script>
+<?= office_calendar_script() ?>
 <script src="<?= e(asset_url('assets/js/nepali-date.js')) ?>"></script>
 <script src="<?= e(asset_url('assets/js/main.js')) ?>"></script>
 <script src="<?= e(asset_url('assets/js/searchable-select.js')) ?>"></script>

@@ -1221,15 +1221,6 @@ body:has(.ov-kpis) .admin-content { display: grid; gap: var(--space-4); }
 .bs-date-control > input { padding-right:36px !important; width:100%; min-width:0; }
 .bs-date-open { position:absolute; right:2px; top:2px; bottom:2px; width:32px; border:0; background:transparent; color:inherit; cursor:pointer; }
 .bs-date-calendar { position:fixed; inset:auto; margin:0; width:310px; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow:auto; padding:12px; border:1px solid var(--color-border); border-radius:10px; background:var(--color-surface,#fff); color:var(--color-text,#16263e); box-shadow:0 8px 30px #0003; }
-.bs-date-nav { display:grid; grid-template-columns:28px 1fr 78px 28px; gap:4px; }
-.bs-date-nav select { min-width:0; min-height:32px; padding:2px; font-size:12px; }
-.bs-date-days { display:grid; grid-template-columns:repeat(7,1fr); gap:3px; margin-top:10px; text-align:center; }
-.bs-date-days strong { font-size:11px; }
-.bs-date-calendar button { border:1px solid transparent; background:transparent; color:inherit; min-height:30px; border-radius:4px; cursor:pointer; }
-.bs-date-calendar button:hover, .bs-date-calendar button:focus-visible { border-color:var(--color-primary); background:var(--color-primary-soft); }
-.bs-date-calendar button[aria-current] { border-color:var(--color-primary); font-weight:bold; }
-.bs-date-calendar button:disabled { opacity:.35; cursor:default; }
-.bs-date-footer { display:flex; justify-content:space-between; margin-top:8px; }
 .voucher-register-filters > label { flex:0 1 155px; min-width:0; font-size:12px; }
 .voucher-register-filters > label.voucher-search-label { flex-basis:210px; }
 .voucher-register-filters > .button, .voucher-register-filters > .actions { align-self:flex-end; }
@@ -1568,16 +1559,6 @@ body:has(.ov-kpis) .admin-content { display: grid; gap: var(--space-4); }
 .topbar-bs-calendar-panel { position: absolute; top: calc(100% + 8px); left: 0; right: auto; z-index: 100; min-width: 300px; padding: 12px; border: 1px solid var(--color-border); border-radius: var(--radius-panel); background: var(--color-surface); box-shadow: var(--shadow-menu); }
 /* The top-bar Nepali calendar (nepali-date.js fills the panel): a month grid. */
 .topbar-bs-calendar-panel[hidden] { display: none !important; }
-.bs-calendar-head { display: grid; grid-template-columns: 32px 1fr 32px; align-items: center; gap: 8px; margin-bottom: 10px; }
-.bs-calendar-head strong { text-align: center; color: var(--color-text); font-size: var(--font-size-sm); }
-.bs-calendar-head button, .bs-calendar-today { display: grid; place-items: center; min-height: 32px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface-muted); color: var(--color-text); cursor: pointer; }
-.bs-calendar-head button:hover, .bs-calendar-today:hover { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary); }
-.bs-calendar-week, .bs-calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
-.bs-calendar-week { margin-bottom: 6px; color: var(--color-text-muted); font-size: 10px; font-weight: 700; text-transform: uppercase; }
-.bs-calendar-grid span { display: grid; place-items: center; min-height: 30px; border-radius: 7px; color: var(--color-text); font-size: 12px; }
-.bs-calendar-grid .is-today { background: var(--color-primary); color: var(--color-surface); font-weight: 800; }
-.bs-calendar-grid .is-empty { visibility: hidden; }
-.bs-calendar-today { width: 100%; margin-top: 10px; font-size: 12px; font-weight: 700; }
 .admin-content { width: 100%; max-width: var(--content-max); margin-inline: auto; padding: 22px 24px 32px; }
 .admin-breadcrumb { display: flex; margin-bottom: var(--space-2); align-items: center; flex-wrap: wrap; gap: 6px; color: var(--color-text-muted); font-size: var(--font-size-sm); }
 .cr-head { display: flex; margin-bottom: var(--space-4); align-items: center; gap: 12px; }
@@ -2477,6 +2458,40 @@ body.sidebar-collapsed .admin-nav a .ui-icon { width: 18px; height: 18px; }
     .cal-day b { font-size: 10px; }
     .leave-type-form { grid-template-columns: 1fr 80px; }
   }
+}
+
+/* ---- Nepali calendars: the date box and the one in the top bar ---- */
+@media screen {
+  .np-cal { box-sizing: border-box; width: 348px; max-width: calc(100vw - 16px); padding: 14px; overflow: hidden auto; border: 1px solid #cfdce6; border-radius: 14px; background: #fff; color: #1d2b3a; font-size: 14px; font-weight: 400; line-height: 1.3; text-align: center; white-space: normal; box-shadow: 0 18px 40px -16px rgba(12, 74, 110, .45); }
+  .np-nav { display: grid; grid-template-columns: 34px minmax(0, 1fr) 96px 34px; gap: 6px; align-items: center; }
+  .np-cal .np-nav select { width: 100%; min-width: 0; height: 34px; min-height: 0 !important; margin: 0; padding: 0 4px 0 10px !important; border: 1px solid #cfdce6; border-radius: 9px; background-color: #fff; font-size: 14px; font-weight: 600; }
+  .np-head { display: grid; grid-template-columns: 34px 1fr 34px; align-items: center; margin-bottom: 8px; }
+  .np-head strong { display: block; font-size: 15px; }
+  .np-head small, .np-ad { margin: 0; color: #5a6b7c; font-size: 12px; font-weight: 500; }
+  .np-ad { padding: 6px 0 4px; }
+  .np-cal .np-arrow { display: grid; place-items: center; width: 34px; height: 34px; min-height: 0 !important; padding: 0 0 2px; border: 1px solid #cfdce6; border-radius: 9px; background: #fff; color: #0c4a6e; font-size: 20px; line-height: 1; cursor: pointer; }
+  .np-cal .np-arrow:hover { background: #e6f0f7; }
+  .np-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+  .np-week { padding: 4px 0 6px; color: #5a6b7c; font-size: 12px; font-weight: 600; }
+  .np-cal .np-day { position: relative; display: block; width: 100%; height: 42px; min-height: 0 !important; margin: 0; padding: 0; border: 1px solid transparent; border-radius: 9px; background: none; box-shadow: none; color: #1d2b3a; font: inherit; text-align: center; }
+  .np-day b { display: block; padding-top: 5px; font-size: 16px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .np-day small { display: block; color: #6a7a89; font-size: 10.5px; line-height: 1; font-variant-numeric: tabular-nums; }
+  .np-week.is-off, .np-cal .np-day.is-off, .np-day.is-off small { color: #c4281b; }
+  .np-cal .np-day.is-holiday { background: #fdeae8; }
+  .np-cal button.np-day { cursor: pointer; }
+  .np-cal button.np-day:hover { border-color: #1676a3; background: #e6f0f7; }
+  .np-cal .np-day.is-today { border-color: #1676a3; }
+  .np-cal .np-day[aria-current] { border-color: #0c4a6e; background: #0c4a6e; color: #fff; }
+  .np-cal .np-day[aria-current] small { color: #d5e6f1; }
+  .np-cal .np-day:disabled { opacity: .35; cursor: default; }
+  .np-cal :is(button, select):focus-visible { outline: 2px solid #1676a3; outline-offset: 1px; }
+  .np-names { max-height: 84px; margin: 8px 0 0; padding: 8px 2px 0; overflow-y: auto; border-top: 1px solid #e3ebf1; color: #c4281b; font-size: 12.5px; line-height: 1.55; text-align: left; list-style: none; }
+  .np-names b { display: inline-block; min-width: 20px; font-variant-numeric: tabular-nums; }
+  .np-names .is-open { color: #15693a; }
+  .np-foot { display: flex; justify-content: space-between; margin-top: 8px; padding-top: 6px; border-top: 1px solid #e3ebf1; }
+  .np-cal .np-link { min-height: 34px !important; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: #0c5f86; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+  .np-cal .np-link:hover { background: #e6f0f7; }
+  .np-cal .np-wide { width: 100%; margin-top: 8px; }
 }
 
 /* SOURCE: print.css */

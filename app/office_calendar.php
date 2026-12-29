@@ -254,3 +254,30 @@ function office_calendar_tell_staff(string $kind, string $name, string $reason, 
 
     return [$sent, $failed];
 }
+
+/**
+ * The holidays for the calendars on the page (assets/js/nepali-date.js).
+ * Holidays the office declared for itself are shown to the firm's own people
+ * only: clients see the weekly, public and festival ones.
+ */
+function office_calendar_script(): string
+{
+    $calendar = ['weekly' => [6], 'days' => []];
+    try {
+        $user = current_user();
+        if ($user && office_calendar_ready()) {
+            $own = user_is_super_admin($user) || attendance_app_user((int) $user['id']) !== null;
+            $calendar['weekly'] = $own ? office_weekly_off() : [6];
+            foreach (office_calendar_rows(date('Y-m-d', strtotime('-3 years')), date('Y-m-d', strtotime('+2 years'))) as $date => $row) {
+                if ($own || in_array($row['kind'], ['public', 'festival'], true)) {
+                    $calendar['days'][$date] = [(string) $row['name'], (string) $row['kind']];
+                }
+            }
+        }
+    } catch (Throwable $exception) {
+        error_log('office calendar script: ' . $exception->getMessage());
+    }
+    $calendar['days'] = (object) $calendar['days'];
+
+    return '<script>window.mbwHolidays=' . json_encode($calendar, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) . ';</script>';
+}

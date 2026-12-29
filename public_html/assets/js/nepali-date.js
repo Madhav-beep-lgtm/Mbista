@@ -68,6 +68,38 @@
 
   window.NepaliDate = { adToBs: adToBs, bsToAd: bsToAd, months: MONTHS, firstYear: FIRST_YEAR, years: DATA.length, monthDays: monthDays };
 
+  var AD_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  // The office calendar, put on the page by office_calendar_script(): weekly
+  // holidays, and date => [name, kind]. Without it only Saturday is red.
+  function holidays() { return window.mbwHolidays || { weekly: [6], days: {} }; }
+  function esc(text) { return String(text).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  function todayAd() { var n = new Date(); return n.getFullYear() + '-' + pad(n.getMonth() + 1) + '-' + pad(n.getDate()); }
+
+  // One Nepali month as a wall calendar: the BS day large, the AD day small,
+  // Saturdays and holidays red, and the holidays named underneath.
+  // day(d, ad, label) returns the opening tag's name and attributes for a day.
+  function monthHtml(year, month, day) {
+    var off = holidays(), length = monthDays(year, month), first = bsToAd(year, month, 1);
+    var lead = new Date(first + 'T00:00:00Z').getUTCDay(), cells = '', names = '', now = todayAd();
+    for (var blank = 0; blank < lead; blank++) { cells += '<span class="np-empty"></span>'; }
+    for (var d = 1; d <= length; d++) {
+      var ad = bsToAd(year, month, d), saved = off.days[ad], open = saved && saved[1] === 'working';
+      var red = saved ? !open : off.weekly.indexOf((lead + d - 1) % 7) >= 0;
+      var cls = 'np-day' + (red ? ' is-off' : '') + (saved && !open ? ' is-holiday' : '') + (ad === now ? ' is-today' : '');
+      var tag = day(d, ad, d + ' ' + MONTHS[month - 1] + ' ' + year + ' BS' + (saved ? ', ' + saved[0] : ''));
+      cells += '<' + tag.name + ' class="' + cls + '"' + tag.attrs + (saved ? ' title="' + esc(saved[0]) + '"' : '') + '><b>' + d + '</b><small>' + Number(ad.slice(8)) + '</small></' + tag.name + '>';
+      if (saved) { names += '<li' + (open ? ' class="is-open"' : '') + '><b>' + d + '</b> ' + esc(saved[0]) + (open ? ' (office open)' : '') + '</li>'; }
+    }
+    return '<div class="np-grid">' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(function (name, i) {
+      return '<span class="np-week' + (off.weekly.indexOf(i) >= 0 ? ' is-off' : '') + '">' + name + '</span>';
+    }).join('') + cells + '</div>' + (names ? '<ul class="np-names">' + names + '</ul>' : '');
+  }
+  // "Jan / Feb 2027" for a Nepali month.
+  function adSpan(year, month) {
+    var a = bsToAd(year, month, 1).split('-'), b = bsToAd(year, month, monthDays(year, month)).split('-');
+    return AD_MONTHS[a[1] - 1] + (a[0] !== b[0] ? ' ' + a[0] : '') + ' / ' + AD_MONTHS[b[1] - 1] + ' ' + b[0];
+  }
+
   // Build a BS Y/M/D picker bound to a native (AD) date input.
   function buildBsPicker(input) {
     var picker = document.createElement('input');
@@ -123,7 +155,7 @@
     toggle.disabled = input.disabled || input.readOnly;
     wrap.appendChild(toggle);
     var calendar = document.createElement('div');
-    calendar.className = 'bs-date-calendar';
+    calendar.className = 'bs-date-calendar np-cal';
     calendar.setAttribute('popover', 'auto');
     calendar.setAttribute('role', 'dialog');
     calendar.setAttribute('aria-label', 'Select Nepali date');
@@ -131,24 +163,25 @@
     var shownYear, shownMonth;
     function closeCalendar() { calendar.hidePopover(); toggle.focus(); }
     function render() {
-      var years = '', months = '', days = '';
+      var years = '', months = '';
       for (var y = FIRST_YEAR; y < FIRST_YEAR + DATA.length; y++) {
         years += '<option value="' + y + '"' + (y === shownYear ? ' selected' : '') + '>' + y + '</option>';
       }
       MONTHS.forEach(function (name, i) { months += '<option value="' + (i + 1) + '"' + (i + 1 === shownMonth ? ' selected' : '') + '>' + name + '</option>'; });
-      var first = bsToAd(shownYear, shownMonth, 1);
-      var offset = new Date(first + 'T00:00:00Z').getUTCDay();
-      for (var blank = 0; blank < offset; blank++) { days += '<span></span>'; }
-      for (var d = 1; d <= monthDays(shownYear, shownMonth); d++) {
-        var ad = bsToAd(shownYear, shownMonth, d);
+      var days = monthHtml(shownYear, shownMonth, function (d, ad, label) {
         var disabled = (minimum && ad < minimum) || (maximum && ad > maximum);
-        days += '<button type="button" data-day="' + d + '" aria-label="' + d + ' ' + MONTHS[shownMonth - 1] + ' ' + shownYear + ' BS"' + (disabled ? ' disabled' : '') + (ad === input.value ? ' aria-current="date"' : '') + '>' + d + '</button>';
-      }
-      calendar.innerHTML = '<div class="bs-date-nav"><button type="button" data-prev aria-label="Previous month">‹</button><select data-month aria-label="Nepali month">' + months + '</select><select data-year aria-label="Nepali year">' + years + '</select><button type="button" data-next aria-label="Next month">›</button></div><div class="bs-date-days">' + ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(function (day) { return '<strong>' + day + '</strong>'; }).join('') + days + '</div><div class="bs-date-footer"><button type="button" data-clear>Clear</button><button type="button" data-close>Close</button></div>';
+        return { name: 'button', attrs: ' type="button" data-day="' + d + '" aria-label="' + esc(label) + '"' + (disabled ? ' disabled' : '') + (ad === input.value ? ' aria-current="date"' : '') };
+      });
+      // Every button carries a class: the page styles buttons without one as large action buttons.
+      calendar.innerHTML = '<div class="np-nav no-search"><button type="button" class="np-arrow" data-prev aria-label="Previous month">‹</button><select data-month aria-label="Nepali month">' + months + '</select><select data-year aria-label="Nepali year">' + years + '</select><button type="button" class="np-arrow" data-next aria-label="Next month">›</button></div><p class="np-ad">' + adSpan(shownYear, shownMonth) + '</p>' + days + '<div class="np-foot"><button type="button" class="np-link" data-today>Today</button><button type="button" class="np-link" data-clear>Clear</button><button type="button" class="np-link" data-close>Close</button></div>';
     }
     toggle.addEventListener('click', function () {
       if (calendar.matches(':popover-open')) { closeCalendar(); return; }
-      var seed = adToBs(input.value || minimum || new Date().toISOString().slice(0, 10)) || {y:FIRST_YEAR, m:1};
+      // An empty box opens on today, or on the nearest date it accepts.
+      var start = todayAd();
+      if (minimum && start < minimum) { start = minimum; }
+      if (maximum && start > maximum) { start = maximum; }
+      var seed = adToBs(input.value || start) || {y:FIRST_YEAR, m:1};
       shownYear = seed.y; shownMonth = seed.m;
       render();
       calendar.showPopover();
@@ -175,7 +208,11 @@
     calendar.addEventListener('click', function (event) {
       var button = event.target.closest('button');
       if (!button) { return; }
-      if (button.hasAttribute('data-day') || button.hasAttribute('data-clear')) {
+      if (button.hasAttribute('data-today')) {
+        var now = adToBs(todayAd());
+        shownYear = now.y; shownMonth = now.m; render();
+        calendar.querySelector('.is-today').focus();
+      } else if (button.hasAttribute('data-day') || button.hasAttribute('data-clear')) {
         input.value = button.hasAttribute('data-clear') ? '' : bsToAd(shownYear, shownMonth, Number(button.dataset.day));
         input.dispatchEvent(new Event('input', {bubbles:true}));
         input.dispatchEvent(new Event('change', {bubbles:true}));
@@ -195,22 +232,14 @@
       var panel = toggle.parentElement.querySelector('[data-bs-calendar-panel]');
       var today = adToBs(toggle.getAttribute('data-ad-today'));
       if (!panel || !today) { return; }
+      panel.classList.add('np-cal');
       var shownYear = today.y;
       var shownMonth = today.m;
 
       function renderCalendar() {
-        var firstAd = bsToAd(shownYear, shownMonth, 1);
-        var startDay = firstAd ? new Date(firstAd + 'T00:00:00Z').getUTCDay() : 0;
-        var cells = '';
-        for (var blank = 0; blank < startDay; blank++) { cells += '<span class="is-empty"></span>'; }
-        for (var day = 1; day <= monthDays(shownYear, shownMonth); day++) {
-          var current = shownYear === today.y && shownMonth === today.m && day === today.d;
-          cells += '<span' + (current ? ' class="is-today"' : '') + '>' + day + '</span>';
-        }
-        panel.innerHTML = '<div class="bs-calendar-head"><button type="button" data-bs-prev aria-label="Previous Nepali month">‹</button><strong>' + MONTHS[shownMonth - 1] + ' ' + shownYear + '</strong><button type="button" data-bs-next aria-label="Next Nepali month">›</button></div>' +
-          '<div class="bs-calendar-week"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>' +
-          '<div class="bs-calendar-grid">' + cells + '</div>' +
-          '<button type="button" class="bs-calendar-today" data-bs-today>Today · ' + today.str + '</button>';
+        panel.innerHTML = '<div class="np-head"><button type="button" class="np-arrow" data-bs-prev aria-label="Previous Nepali month">‹</button><span><strong>' + MONTHS[shownMonth - 1] + ' ' + shownYear + '</strong><small>' + adSpan(shownYear, shownMonth) + '</small></span><button type="button" class="np-arrow" data-bs-next aria-label="Next Nepali month">›</button></div>' +
+          monthHtml(shownYear, shownMonth, function (d, ad, label) { return { name: 'span', attrs: '' }; }) +
+          '<button type="button" class="np-link np-wide" data-bs-today>Today: ' + today.str + '</button>';
       }
       function shiftMonth(delta) {
         shownMonth += delta;
@@ -224,7 +253,11 @@
         var open = panel.hasAttribute('hidden');
         panel.toggleAttribute('hidden', !open);
         toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-        if (open) { renderCalendar(); }
+        if (open) {
+          renderCalendar();
+          // Under the button, moved left as far as needed to stay on the screen.
+          panel.style.left = Math.min(0, document.documentElement.clientWidth - 8 - panel.offsetWidth - toggle.parentElement.getBoundingClientRect().left) + 'px';
+        }
       });
       panel.addEventListener('click', function (event) {
         if (event.target.closest('[data-bs-prev]')) { shiftMonth(-1); }
@@ -232,7 +265,8 @@
         if (event.target.closest('[data-bs-today]')) { shownYear = today.y; shownMonth = today.m; renderCalendar(); }
       });
       document.addEventListener('click', function (event) {
-        if (!toggle.parentElement.contains(event.target)) { panel.setAttribute('hidden', ''); toggle.setAttribute('aria-expanded', 'false'); }
+        // The path, not the target: an arrow is redrawn, and gone, by the time this runs.
+        if (event.composedPath().indexOf(toggle.parentElement) < 0) { panel.setAttribute('hidden', ''); toggle.setAttribute('aria-expanded', 'false'); }
       });
     });
     var mode = document.body.getAttribute('data-date-mode') || 'both';
