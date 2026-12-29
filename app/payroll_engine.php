@@ -22,6 +22,7 @@ require_once __DIR__ . '/payroll_overtime.php';
 require_once __DIR__ . '/payroll_service_charge.php';
 require_once __DIR__ . '/payroll_tax_projection.php';
 require_once __DIR__ . '/payroll_lots.php';
+require_once __DIR__ . '/payroll_salary.php';
 
 function payroll_settings(int $companyId): array
 {
@@ -694,6 +695,26 @@ function payroll_run_range(array $run): array
     return payroll_period_range((int) ($run['fiscal_year_id'] ?? 0), (int) ($run['period_no'] ?? 1));
 }
 
+/** The real Nepali month of a period, or null for a fiscal year that does not begin at Shrawan. */
+function payroll_nepali_month(int $fiscalYearId, int $periodNo): ?array
+{
+    static $months = [];
+    $periodNo = max(1, min(12, $periodNo));
+    if (array_key_exists($fiscalYearId . ':' . $periodNo, $months)) {
+        return $months[$fiscalYearId . ':' . $periodNo];
+    }
+    $year = fiscal_year_by_id($fiscalYearId);
+    $bs = $year ? ad_to_bs((string) $year['start_date']) : null;
+    $shrawan = $bs ? (string) bs_to_ad($bs[0], 4, 1) : '';
+    if ($shrawan === '' || abs(strtotime($shrawan) - strtotime((string) $year['start_date'])) > 5 * 86400) {
+        return $months[$fiscalYearId . ':' . $periodNo] = null;
+    }
+    $month = 3 + $periodNo;
+    [$start, $end] = attendance_bs_month_dates($bs[0] + ($month > 12 ? 1 : 0), $month > 12 ? $month - 12 : $month);
+
+    return $months[$fiscalYearId . ':' . $periodNo] = [$periodNo === 1 ? (string) $year['start_date'] : $start, $periodNo === 12 ? (string) $year['end_date'] : $end];
+}
+
 /**
  * The dates for a NEW run: the real Nepali month (1 Poush to the end of Poush),
  * which is not the same as counting English months from the fiscal year's start.
@@ -706,21 +727,11 @@ function payroll_run_range(array $run): array
 function payroll_new_run_dates(int $companyId, int $fiscalYearId, int $periodNo): array
 {
     $periodNo = max(1, min(12, $periodNo));
-    [$start, $end] = payroll_period_range($fiscalYearId, $periodNo);
-    $year = $start !== '' ? fiscal_year_by_id($fiscalYearId) : null;
-    $bs = $year ? ad_to_bs((string) $year['start_date']) : null;
-    $shrawan = $bs ? (string) bs_to_ad($bs[0], 4, 1) : '';
-    if ($shrawan === '' || abs(strtotime($shrawan) - strtotime((string) $year['start_date'])) > 5 * 86400) {
-        return [$start, $end];
+    $month = payroll_nepali_month($fiscalYearId, $periodNo);
+    if ($month === null) {
+        return payroll_period_range($fiscalYearId, $periodNo);
     }
-    $month = 3 + $periodNo;
-    [$start, $end] = attendance_bs_month_dates($bs[0] + ($month > 12 ? 1 : 0), $month > 12 ? $month - 12 : $month);
-    if ($periodNo === 1) {
-        $start = (string) $year['start_date'];
-    }
-    if ($periodNo === 12) {
-        $end = (string) $year['end_date'];
-    }
+    [$start, $end] = $month;
     $near = db()->prepare("SELECT * FROM payroll_runs WHERE company_id = ? AND fiscal_year_id = ? AND period_no IN (?, ?) AND status <> 'cancelled'");
     $near->execute([$companyId, $fiscalYearId, $periodNo - 1, $periodNo + 1]);
     $newStart = $start;
@@ -776,6 +787,10 @@ function payroll_calculate_line(array $employee, array $run, array $taxVersion, 
     // An extra or part-salary run pays the typed amount and nothing else: no
     // basic, no standing components, no attendance, no advance recovery.
     $kind = payroll_run_kind($run);
+    // The salary of THIS month: dated changes decide it, split by days when one
+    // starts inside the month. Percent allowances and retirement follow it.
+    $monthSalary = payroll_run_basic($employee, $run);
+    $employee['basic_salary'] = $monthSalary['basic'];
     $masterBasic = round((float) $employee['basic_salary'], 2);
     $partPaid = 0.0;
     if ($kind !== 'regular') {
@@ -894,7 +909,14 @@ function payroll_calculate_line(array $employee, array $run, array $taxVersion, 
         ? 'Basic Salary (' . rtrim(rtrim(number_format($workedDays, 2, '.', ''), '0'), '.')
             . ' of ' . rtrim(rtrim(number_format($periodDays, 2, '.', ''), '0'), '.') . ' days)'
         : 'Basic Salary';
-    $traceComponents = [['label' => $basicLabel, 'category' => 'basic', 'amount' => $basic, 'taxable' => true, 'projection' => 'regular']];
+    $salarySplit = $kind === 'regular' ? $monthSalary['split'] : [];
+    $splitText = static fn (array $part): string => $part['days'] . ($part['days'] === 1 ? ' day' : ' days') . ' at ' . number_format($part['basic'], 2);
+    if ($salarySplit !== [] && $basic === $originalBasic) {
+        // Each rate on its own line, so the payslip shows how the month adds up.
+        $traceComponents = array_map(static fn (array $part): array => ['label' => 'Basic Salary (' . $splitText($part) . ')', 'category' => 'basic', 'amount' => $part['amount'], 'taxable' => true, 'projection' => 'regular'], $salarySplit);
+    } else {
+        $traceComponents = [['label' => $basicLabel . ($salarySplit !== [] ? ', ' . implode(' and ', array_map($splitText, $salarySplit)) : ''), 'category' => 'basic', 'amount' => $basic, 'taxable' => true, 'projection' => 'regular']];
+    }
 
     foreach ($runComponents as $row) {
         // Typed hours are the whole overtime answer for this employee, so the
@@ -1283,7 +1305,7 @@ function payroll_calculate_line(array $employee, array $run, array $taxVersion, 
             ],
             'loans' => $loanPlan,
             'adjustment' => ['earning' => $adjEarning, 'deduction' => $adjDeduction, 'remark' => $adjRemark],
-        ] + ($kind === 'regular' ? [] : ['kind' => $kind]),
+        ] + ($kind === 'regular' ? [] : ['kind' => $kind]) + ($salarySplit === [] ? [] : ['salary_split' => $salarySplit]),
     ];
 }
 

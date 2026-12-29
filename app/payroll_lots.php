@@ -291,8 +291,13 @@ function payroll_lots_errors(array $run, array $lines): array
             }
             continue;
         }
+        $trace = json_decode((string) $line['trace'], true) ?: [];
+        $changes = payroll_salary_changes($employeeId);
+        if ($changes !== [] && abs(payroll_run_basic(['id' => $employeeId], $run, $changes)['basic'] - (float) ($trace['unpaid_leave']['original_basic'] ?? 0)) > 0.004) {
+            $errors[] = $who . ': the salary was changed after this sheet was worked out. Press Recalculate first.';
+        }
         // The sheet was worked out before a part salary was paid or taken back.
-        $planned = array_map(static fn (array $loan): int => (int) ($loan['loan_id'] ?? 0), (array) ((json_decode((string) $line['trace'], true) ?: [])['loans'] ?? []));
+        $planned = array_map(static fn (array $loan): int => (int) ($loan['loan_id'] ?? 0), (array) ($trace['loans'] ?? []));
         foreach (payroll_kinds_ready() ? payroll_loans_to_recover($employeeId, $run) : [] as $loan) {
             if (str_starts_with((string) $loan['title'], 'Part salary paid early') && !in_array((int) $loan['id'], $planned, true)) {
                 $errors[] = $who . ': a part of the salary was paid early after this sheet was worked out. Press Recalculate first.';

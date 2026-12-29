@@ -41,6 +41,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $loginPassword = (string) ($_POST['login_password'] ?? '');
         $code = strtoupper(trim((string) ($_POST['employee_code'] ?? '')));
         $basic = max(0.0, round((float) ($_POST['basic_salary'] ?? 0), 2));
+        // A salary with dated changes moves only through Salary change, never by overtyping.
+        $salaryDated = $employeeId > 0 ? payroll_salary_changes($employeeId) : [];
+        if ($salaryDated !== []) {
+            $basic = payroll_salary_on($salaryDated, date('Y-m-d'), $basic);
+        }
         $marital = in_array((string) ($_POST['marital_status'] ?? ''), ['individual', 'couple'], true) ? (string) $_POST['marital_status'] : 'individual';
         $scheme = in_array((string) ($_POST['retirement_scheme'] ?? ''), ['none', 'ssf', 'pf', 'cit'], true) ? (string) $_POST['retirement_scheme'] : 'none';
         $status = (string) ($_POST['status'] ?? 'active') === 'inactive' ? 'inactive' : 'active';
@@ -281,41 +286,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'add_salary_revision') {
         if (!$isAdmin) {
-            flash('error', 'Only an administrator can record salary revisions.');
+            flash('error', 'Only an administrator can change a salary.');
             redirect('admin/payroll-employees.php');
         }
         $employeeId = (int) ($_POST['employee_id'] ?? 0);
-        $effectiveFrom = trim((string) ($_POST['revision_effective_from'] ?? ''));
         $newBasic = round((float) ($_POST['revision_basic'] ?? 0), 2);
-        $empCheck = db()->prepare('SELECT id FROM payroll_employees WHERE id = :id AND company_id = :cid');
-        $empCheck->execute(['id' => $employeeId, 'cid' => $companyId]);
-        if (!$empCheck->fetchColumn() || $effectiveFrom === '' || $newBasic <= 0) {
-            flash('error', 'A valid employee, effective date, and new basic salary are required.');
-            redirect('admin/payroll-employees.php' . ($employeeId > 0 ? '?edit=' . $employeeId : ''));
+        $from = trim((string) ($_POST['revision_effective_from'] ?? ''));
+        $result = payroll_salary_change($companyId, $employeeId, $from, $newBasic, (float) ($_POST['revision_old_basic'] ?? 0), trim((string) ($_POST['revision_reason'] ?? '')), $userId);
+        if (!$result['ok']) {
+            flash('error', $result['error']);
+            redirect('admin/payroll-employees.php');
         }
-        db()->prepare('INSERT INTO payroll_salary_revisions (company_id, payroll_employee_id, effective_from, basic_salary, reason, created_by)
-                VALUES (:cid, :pe, :ef, :basic, :reason, :by)
-                ON DUPLICATE KEY UPDATE basic_salary = VALUES(basic_salary), reason = VALUES(reason), created_by = VALUES(created_by)')
-            ->execute(['cid' => $companyId, 'pe' => $employeeId, 'ef' => $effectiveFrom, 'basic' => $newBasic,
-                'reason' => trim((string) ($_POST['revision_reason'] ?? '')) ?: null, 'by' => $userId]);
-        log_activity('payroll_employee', $employeeId, 'salary_revision', 'Salary revision to ' . number_format($newBasic, 2) . ' effective ' . $effectiveFrom . '.', $userId);
-        flash('success', 'Salary revision recorded — future tax projection uses it from its effective date.');
-        redirect('admin/payroll-employees.php?edit=' . $employeeId . '#taxprofile');
+        $arrears = payroll_arrears_due($companyId)[$employeeId] ?? null;
+        flash('success', 'Salary changed from ' . number_format($result['before'], 2) . ' to ' . number_format($newBasic, 2) . ', starting ' . app_date($from) . '.'
+            . ($arrears ? ' Arrears of ' . money_text($arrears['total'], $sym) . ' are due for months already approved. See below.' : '')
+            . ' If a run for that month is still open, press Recalculate on it.');
+        redirect('admin/payroll-employees.php#' . ($arrears ? 'arrears' : 'salary-changes'));
     }
 
     if ($action === 'delete_salary_revision') {
         if (!$isAdmin) {
-            flash('error', 'Only an administrator can remove salary revisions.');
+            flash('error', 'Only an administrator can remove salary changes.');
             redirect('admin/payroll-employees.php');
         }
-        $revisionId = (int) ($_POST['revision_id'] ?? 0);
-        $employeeId = (int) ($_POST['employee_id'] ?? 0);
-        db()->prepare('DELETE FROM payroll_salary_revisions WHERE id = :id AND company_id = :cid')
-            ->execute(['id' => $revisionId, 'cid' => $companyId]);
-        flash('success', 'Salary revision removed.');
-        redirect('admin/payroll-employees.php?edit=' . $employeeId . '#taxprofile');
+        payroll_salary_change_delete($companyId, (int) ($_POST['revision_id'] ?? 0), $userId);
+        flash('success', 'Salary change removed. Approved runs stay as they are.');
+        redirect('admin/payroll-employees.php#salary-changes');
     }
 
+    if ($action === 'pay_arrears') {
+        require_permission('payroll', 'create');
+        $result = payroll_pay_arrears($companyId, (int) $fiscalYear['id'], $userId);
+        flash($result['ok'] ? 'success' : 'error', $result['ok'] ? 'Arrears run created. Check it, then approve and pay it like any other run.' : $result['error']);
+        redirect($result['ok'] ? 'admin/payroll.php?run=' . (int) $result['run_id'] : 'admin/payroll-employees.php');
+    }
     if ($action === 'add_manual_projection') {
         // An explicit, audited estimate of future irregular income — never
         // created automatically (spec: uncertain income is actual-only).
@@ -521,7 +525,6 @@ if ($editId > 0) {
 }
 // Tax profile, salary revisions and manual projections for the edited employee.
 $editTaxProfile = null;
-$editRevisions = [];
 $editProjections = [];
 if ($editEmployee ?? null) {
     if (table_exists('payroll_employee_tax_profiles')) {
@@ -530,11 +533,6 @@ if ($editEmployee ?? null) {
             WHERE p.payroll_employee_id = :pe AND p.fiscal_year_id = :fy LIMIT 1');
         $tpStmt->execute(['pe' => (int) $editEmployee['id'], 'fy' => (int) $fiscalYear['id']]);
         $editTaxProfile = $tpStmt->fetch() ?: null;
-    }
-    if (table_exists('payroll_salary_revisions')) {
-        $revStmt = db()->prepare('SELECT * FROM payroll_salary_revisions WHERE payroll_employee_id = :pe ORDER BY effective_from ASC');
-        $revStmt->execute(['pe' => (int) $editEmployee['id']]);
-        $editRevisions = $revStmt->fetchAll();
     }
     if (table_exists('payroll_manual_projections')) {
         $mpStmt = db()->prepare('SELECT * FROM payroll_manual_projections WHERE payroll_employee_id = :pe AND fiscal_year_id = :fy ORDER BY period_from ASC');
@@ -564,7 +562,16 @@ $eligibleUsersStmt = db()->prepare("SELECT u.id, u.name, u.email, u.role, c.name
 $eligibleUsersStmt->execute(['cid' => $companyId]);
 $eligibleUsers = $eligibleUsersStmt->fetchAll();
 
+payroll_salary_sync($companyId);
 $employees = payroll_company_employees($companyId, false);
+$salaryChanges = [];
+if (table_exists('payroll_salary_revisions')) {
+    $changeStmt = db()->prepare("SELECT s.*, pe.employee_code, COALESCE(u.name, pe.full_name, pe.employee_code) AS person_name FROM payroll_salary_revisions s
+        INNER JOIN payroll_employees pe ON pe.id = s.payroll_employee_id LEFT JOIN users u ON u.id = pe.user_id WHERE s.company_id = ? ORDER BY s.effective_from DESC, s.id DESC");
+    $changeStmt->execute([$companyId]);
+    $salaryChanges = $changeStmt->fetchAll();
+}
+$arrearsDue = payroll_arrears_due($companyId);
 $components = db()->prepare('SELECT * FROM payroll_components WHERE company_id = :cid AND active = 1 ORDER BY sort_order ASC, code ASC');
 $components->execute(['cid' => $companyId]);
 $components = $components->fetchAll();
@@ -637,7 +644,7 @@ include __DIR__ . '/../../app/views/partials/_payroll_tabs.php';
         <label>Employee code<input type="text" name="employee_code" maxlength="40" value="<?= e($editEmployee['employee_code'] ?? '') ?>" required placeholder="E001"></label>
         <label>Department<input type="text" name="department" maxlength="120" value="<?= e($editEmployee['department'] ?? '') ?>"></label>
         <label>Designation<input type="text" name="designation" maxlength="120" value="<?= e($editEmployee['designation'] ?? '') ?>"></label>
-        <label>Basic salary (monthly)<input type="number" step="0.01" min="0" name="basic_salary" value="<?= e(number_format((float) ($editEmployee['basic_salary'] ?? 0), 2, '.', '')) ?>" required></label>
+        <label>Basic salary (monthly)<input type="number" step="0.01" min="0" name="basic_salary" value="<?= e(number_format((float) ($editEmployee['basic_salary'] ?? 0), 2, '.', '')) ?>" required<?= $editEmployee && payroll_salary_changes((int) $editEmployee['id']) !== [] ? ' readonly' : '' ?>><?php if ($editEmployee): ?><small>For an increase from a date, use the Salary change button on the employee list.</small><?php endif; ?></label>
         <label>Tax category
             <select name="marital_status">
                 <option value="individual" <?= ($editEmployee['marital_status'] ?? '') === 'individual' ? 'selected' : '' ?>>Individual</option>
@@ -762,39 +769,6 @@ include __DIR__ . '/../../app/views/partials/_payroll_tabs.php';
             <?php endif; ?>
         </div>
         <div>
-            <strong style="font-size:13px;color:var(--mbw-heading)">Future salary revisions (effective-dated projection)</strong>
-            <form method="post" style="display:grid;gap:8px;margin-top:8px">
-                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                <input type="hidden" name="action" value="add_salary_revision">
-                <input type="hidden" name="employee_id" value="<?= e((int) $editEmployee['id']) ?>">
-                <label>Effective from<input type="date" name="revision_effective_from" required></label>
-                <label>New basic salary<input type="number" step="0.01" min="0.01" name="revision_basic" required></label>
-                <label>Reason<input type="text" name="revision_reason" maxlength="255" placeholder="Promotion, contract change…"></label>
-                <button type="submit">Add revision</button>
-            </form>
-            <?php if ($editRevisions !== []): ?>
-                <table style="margin-top:8px">
-                    <thead><tr><th>Effective</th><th class="is-numeric">Basic</th><th>Reason</th><th></th></tr></thead>
-                    <tbody>
-                        <?php foreach ($editRevisions as $revision): ?>
-                            <tr>
-                                <td><?= e(app_date((string) $revision['effective_from'])) ?></td>
-                                <td class="is-numeric"><?= e(number_format((float) $revision['basic_salary'], 2)) ?></td>
-                                <td><small><?= e($revision['reason'] ?? '') ?></small></td>
-                                <td>
-                                    <form method="post" style="display:inline" data-confirm="Remove this salary revision?">
-                                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                        <input type="hidden" name="action" value="delete_salary_revision">
-                                        <input type="hidden" name="revision_id" value="<?= e((int) $revision['id']) ?>">
-                                        <input type="hidden" name="employee_id" value="<?= e((int) $editEmployee['id']) ?>">
-                                        <button type="submit" class="button secondary danger-text" aria-label="Delete this salary revision" title="Delete this salary revision"><?= icon('trash') ?></button>
-                                    </form>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            <?php endif; ?>
             <strong style="font-size:13px;color:var(--mbw-heading);display:block;margin-top:14px">Manual irregular-income projections</strong>
             <form method="post" style="display:grid;gap:8px;margin-top:8px">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -862,6 +836,35 @@ include __DIR__ . '/../../app/views/partials/_payroll_tabs.php';
     <div class="pe-not-added"><?php foreach ($peNotAdded as $person): ?><a class="button secondary" href="<?= e(url('admin/payroll-employees.php?enrol=' . (int) $person['id'])) ?>"><?= icon('plus') ?><?= e($person['name']) ?></a><?php endforeach; ?></div>
 </section>
 <?php endif; ?>
+<?php if ($arrearsDue !== []): ?>
+<section class="mbw-card" id="arrears" aria-label="Salary arrears due" style="margin-bottom:var(--space-4)">
+    <div class="mbw-card-head"><h2>Salary arrears due</h2></div>
+    <p>These months were approved at the old salary. The difference includes allowances set as a percent of basic.</p>
+    <div style="overflow-x:auto">
+    <table>
+        <thead><tr><th>Employee</th><th>Month</th><th class="is-numeric">Paid at</th><th class="is-numeric">Should be</th><th class="is-numeric">Arrears (<?= e($sym) ?>)</th></tr></thead>
+        <tbody>
+            <?php foreach ($arrearsDue as $person): foreach ($person['months'] as $monthIndex => $month): ?>
+                <tr>
+                    <td><?= $monthIndex === 0 ? e($person['code'] . ' — ' . $person['name']) : '' ?></td>
+                    <td><?= e(payroll_bs_month_name($month['period_no'])) ?></td>
+                    <td class="is-numeric"><?= e(number_format($month['paid_basic'], 2)) ?></td>
+                    <td class="is-numeric"><?= e(number_format($month['should_basic'], 2)) ?></td>
+                    <td class="is-numeric"><strong><?= e(number_format($month['amount'], 2)) ?></strong></td>
+                </tr>
+            <?php endforeach; endforeach; ?>
+        </tbody>
+        <tfoot><tr><td colspan="4"><strong>Total</strong></td><td class="is-numeric"><strong><?= e(number_format(array_sum(array_column($arrearsDue, 'total')), 2)) ?></strong></td></tr></tfoot>
+    </table>
+    </div>
+    <?php if (in_array(true, array_column($arrearsDue, 'retirement'), true)): ?><p>The retirement fund contribution on arrears is not included in this payment. To include it, reopen the month and recalculate it instead of paying arrears.</p><?php endif; ?>
+    <form method="post" style="margin-top:var(--space-3)">
+        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+        <input type="hidden" name="action" value="pay_arrears">
+        <button type="submit"><?= icon('coins') ?>Create the arrears run</button>
+    </form>
+</section>
+<?php endif; ?>
 <section class="mbw-card" data-collapsible aria-label="Enrolled employees">
     <div class="mbw-card-head"><h2>Enrolled Employees (<?= count($employees) ?>)</h2></div>
     <div style="overflow-x:auto">
@@ -904,6 +907,59 @@ include __DIR__ . '/../../app/views/partials/_payroll_tabs.php';
 .pr-adjust-form label{display:grid;gap:3px;font-size:12px;font-weight:600}
 .pr-adjust-form input{min-height:34px}.pr-adjust-form small{color:var(--mbw-muted,#5b6b64);font-weight:400;font-size:11px}
 </style>
+<?php if ($isAdmin && payroll_salary_ready()): ?>
+<section class="mbw-card" data-form-popup data-popup-label="Salary change" aria-label="Salary change">
+    <div class="mbw-card-head"><h2>Salary change from a date</h2></div>
+    <form method="post" class="workspace-form-grid">
+        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+        <input type="hidden" name="action" value="add_salary_revision">
+        <label>Employee
+            <select name="employee_id" required>
+                <option value="">Select...</option>
+                <?php foreach ($employees as $employee): if ($employee['status'] !== 'active') { continue; } ?>
+                    <option value="<?= (int) $employee['id'] ?>"><?= e($employee['person_name'] . ', now ' . number_format((float) $employee['basic_salary'], 2)) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+        <label>New salary starts on<input type="date" name="revision_effective_from" required></label>
+        <label>New basic salary (monthly)<input type="number" step="0.01" min="0.01" name="revision_basic" required></label>
+        <label>Reason<input type="text" name="revision_reason" maxlength="255" placeholder="Promotion, yearly increase"></label>
+        <label class="workspace-span-2">Old basic salary<input type="number" step="0.01" min="0" name="revision_old_basic" placeholder="Leave empty"><small>Only if you already changed the salary on the employee before coming here.</small></label>
+        <p class="workspace-span-2" style="margin:0">If the date is inside a month, that month is split by days: old rate before the date, new rate from it.</p>
+        <div class="form-end workspace-span-2"><button type="submit"><?= icon('save') ?>Save salary change</button></div>
+    </form>
+</section>
+<?php endif; ?>
+<?php if ($salaryChanges !== []): ?>
+<section class="mbw-card" id="salary-changes" style="margin-top:var(--space-4)" data-collapsible aria-label="Salary changes">
+    <div class="mbw-card-head"><h2>Salary changes</h2></div>
+    <div style="overflow-x:auto">
+    <table>
+        <thead><tr><th>Employee</th><th>Starts on</th><th class="is-numeric">Old basic</th><th class="is-numeric">New basic</th><th>Reason</th><th>Status</th><?php if ($isAdmin): ?><th></th><?php endif; ?></tr></thead>
+        <tbody>
+            <?php foreach ($salaryChanges as $change): $changePays = ($change['previous_basic'] ?? null) !== null; ?>
+                <tr>
+                    <td><?= e($change['employee_code'] . ' — ' . $change['person_name']) ?></td>
+                    <td><?= e(app_date((string) $change['effective_from'])) ?></td>
+                    <td class="is-numeric"><?= $changePays ? e(number_format((float) $change['previous_basic'], 2)) : '–' ?></td>
+                    <td class="is-numeric"><?= e(number_format((float) $change['basic_salary'], 2)) ?></td>
+                    <td><?= e((string) ($change['reason'] ?? '')) ?></td>
+                    <td><?php if (!$changePays): ?><span class="mbw-pill tone-gray" title="Entered before salary changes were automatic. It does not change the pay.">Tax estimate only</span><?php elseif ((string) $change['effective_from'] > date('Y-m-d')): ?><span class="mbw-pill tone-blue">Starts later</span><?php else: ?><span class="mbw-pill tone-green">Started</span><?php endif; ?></td>
+                    <?php if ($isAdmin): ?><td>
+                        <form method="post" style="display:inline" data-confirm="Remove this salary change? Approved runs stay as they are. Later runs go back to the old salary.">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="delete_salary_revision">
+                            <input type="hidden" name="revision_id" value="<?= (int) $change['id'] ?>">
+                            <button type="submit" class="button secondary danger-text" aria-label="Remove this salary change" title="Remove this salary change"><?= icon('trash') ?></button>
+                        </form>
+                    </td><?php endif; ?>
+                </tr>
+            <?php endforeach; ?>
+        </tbody>
+    </table>
+    </div>
+</section>
+<?php endif; ?>
 <section class="mbw-card" data-form-popup data-popup-label="New advance" aria-label="New advance">
     <div class="mbw-card-head"><h2>New advance or loan</h2></div>
     <form method="post" class="workspace-form-grid">

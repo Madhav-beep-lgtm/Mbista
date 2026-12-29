@@ -355,7 +355,9 @@ $runsStmt = db()->prepare('SELECT r.*, fy.label AS fy_label FROM payroll_runs r
 $runsStmt->execute(['cid' => $companyId, 'fy' => $fiscalYearId]);
 $runs = $runsStmt->fetchAll();
 
+payroll_salary_sync($companyId);
 $rosterForRun = payroll_company_employees($companyId);
+$arrearsDue = payroll_arrears_due($companyId);
 $selectedRunId = (int) ($_GET['run'] ?? 0);
 $run = $selectedRunId > 0 ? payroll_run($selectedRunId) : null;
 if ($run && (int) $run['company_id'] !== $companyId) {
@@ -810,6 +812,12 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     <button type="button" data-open="prx-new"><?= icon('plus') ?>New run</button>
 </div>
 
+<?php if ($arrearsDue !== []): ?>
+    <section class="prx-alert is-warn" role="status" style="margin:0 0 var(--space-4)">
+        <span class="prx-alert-icon"><?= icon('trend-up') ?></span>
+        <div><h2>Salary arrears are due</h2><p><?= e(money_text(array_sum(array_column($arrearsDue, 'total')), $sym)) ?> for <?= count($arrearsDue) === 1 ? '1 employee' : count($arrearsDue) . ' employees' ?>, because a salary change starts inside months already approved. <a href="<?= e(url('admin/payroll-employees.php#arrears')) ?>">See and pay</a></p></div>
+    </section>
+<?php endif; ?>
 <section class="mbw-card prx-run" aria-label="Selected payroll run">
     <div class="prx-pick">
         <form method="get">
@@ -1105,7 +1113,8 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                             <?= $line['worked_days'] === null ? '&ndash;' : e(number_format((float) $line['worked_days'], 2)) ?>
                         <?php endif; ?>
                     </td>
-                    <td class="is-numeric" data-cell="basic"><?= e($fmt((float) $line['basic'])) ?></td>
+                    <?php $lineSplit = (array) ((json_decode((string) $line['trace'], true) ?: [])['salary_split'] ?? []); ?>
+                    <td class="is-numeric" data-cell="basic"><strong style="font-weight:inherit"><?= e($fmt((float) $line['basic'])) ?></strong><?php foreach ($lineSplit as $splitPart): ?><small class="prx-muted" style="display:block"><?= (int) $splitPart['days'] ?> d at <?= e($fmt((float) $splitPart['basic'])) ?></small><?php endforeach; ?></td>
                     <?php foreach ($regularColumns as $sheetComponent): ?>
                         <?php $sheetValue = $sheetAmounts[$sheetEmpId][$sheetComponent['code']] ?? null; ?>
                         <td class="is-numeric" data-comp="<?= e($sheetComponent['code']) ?>"><?= $sheetValue === null ? '&ndash;' : e($fmt((float) $sheetValue)) ?></td>

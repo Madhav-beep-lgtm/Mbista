@@ -1321,6 +1321,24 @@ function accounting_module_repair_database(): array
                 CONSTRAINT `fk_salary_revisions_employee` FOREIGN KEY (`payroll_employee_id`) REFERENCES `payroll_employees` (`id`) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         }
+        // Migration 140: a revision with previous_basic changes the pay from its date.
+        accounting_repair_add_column('payroll_salary_revisions', 'previous_basic', '`previous_basic` DECIMAL(14,2) DEFAULT NULL AFTER `basic_salary`');
+        if (!accounting_repair_table_exists('payroll_salary_arrears')) {
+            db()->exec("CREATE TABLE IF NOT EXISTS `payroll_salary_arrears` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `company_id` INT UNSIGNED NOT NULL,
+                `payroll_employee_id` INT UNSIGNED NOT NULL,
+                `run_id` INT UNSIGNED NOT NULL,
+                `fiscal_year_id` INT UNSIGNED NOT NULL,
+                `period_no` TINYINT UNSIGNED NOT NULL,
+                `paid_basic` DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                `amount` DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                PRIMARY KEY (`id`),
+                KEY `idx_salary_arrears_month` (`payroll_employee_id`, `fiscal_year_id`, `period_no`),
+                CONSTRAINT `fk_salary_arrears_employee` FOREIGN KEY (`payroll_employee_id`) REFERENCES `payroll_employees` (`id`) ON DELETE CASCADE,
+                CONSTRAINT `fk_salary_arrears_run` FOREIGN KEY (`run_id`) REFERENCES `payroll_runs` (`id`) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        }
         if (!accounting_repair_table_exists('payroll_manual_projections')) {
             db()->exec("CREATE TABLE IF NOT EXISTS `payroll_manual_projections` (
                 `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,

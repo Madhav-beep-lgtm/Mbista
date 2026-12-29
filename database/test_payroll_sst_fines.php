@@ -114,7 +114,8 @@ $calc2b = payroll_calculate_run($scopedRunId);
 ok(!empty($calc2b['ok']) && count(payroll_run_lines($scopedRunId)) === 1, 'Scope survives recalculation');
 ok(payroll_run_scope_ids(['employee_scope' => 'not-json']) === [] && payroll_run_scope_ids(['employee_scope' => null]) === [], 'Malformed/empty scope means full company');
 $pageSrc = (string) file_get_contents(__DIR__ . '/../public_html/admin/payroll.php');
-ok(str_contains($pageSrc, 'employee_ids') && str_contains($pageSrc, 'full-company run would pay those employees twice'),
+$lotsSrc = (string) file_get_contents(__DIR__ . '/../app/payroll_lots.php');
+ok(str_contains($pageSrc, 'employee_ids') && str_contains($lotsSrc, 'so nobody is paid twice'),
     'UI: create-run has the employee picker and the double-pay overlap guard');
 
 echo "\nGovernment fines — BS month counting\n";

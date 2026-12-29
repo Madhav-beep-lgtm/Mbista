@@ -166,7 +166,10 @@ function payroll_ot_recalc_week(array $employee, array $settings, string $weekSt
     $threshold = max(0.0, (float) ($settings['ot_weekly_threshold'] ?? 40));
     $daily = payroll_ot_attendance_hours($companyId, $staffUserId, $weekStart, $weekEnd);
     $split = payroll_ot_split_week($daily, $threshold);
-    $rate = payroll_ot_employee_rate($employee, $settings);
+    // Overtime of a day is priced at the salary of that day.
+    $changes = payroll_salary_changes($employeeId);
+    $rateOn = static fn (string $date): float => payroll_ot_employee_rate(['basic_salary' => payroll_salary_on($changes, $date, (float) $employee['basic_salary'])] + $employee, $settings);
+    $rate = $rateOn($weekEnd);
     $multiplier = max(0.0, (float) ($settings['ot_multiplier'] ?? 1.5));
 
     $pdo = db();
@@ -181,7 +184,7 @@ function payroll_ot_recalc_week(array $employee, array $settings, string $weekSt
         if ($day['overtime'] <= 0) {
             continue;
         }
-        $amount = round($day['overtime'] * $rate, 2);
+        $amount = round($day['overtime'] * $rateOn((string) $date), 2);
         $calculated = round($calculated + $amount, 2);
         $insert->execute(['cid' => $companyId, 'pe' => $employeeId, 'ws' => $weekStart, 'dt' => $date, 'hours' => $day['overtime'], 'amount' => $amount]);
     }

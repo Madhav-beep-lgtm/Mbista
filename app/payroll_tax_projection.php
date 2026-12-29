@@ -106,6 +106,10 @@ function payroll_basic_for_period(array $employee, int $fiscalYearId, int $perio
     if (!table_exists('payroll_salary_revisions')) {
         return $basic;
     }
+    $changes = payroll_salary_changes((int) ($employee['id'] ?? 0));
+    if ($changes !== []) {
+        return payroll_salary_between($changes, ...[...payroll_salary_month(['fiscal_year_id' => $fiscalYearId, 'period_no' => $periodNo]), $basic])['basic'];
+    }
     [$periodStart] = payroll_period_range($fiscalYearId, $periodNo);
     if ($periodStart === '') {
         return $basic;
