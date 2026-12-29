@@ -74,6 +74,7 @@ $mineField = static fn(string $action, int $taskId): string => '<input type="hid
             <div class="tk-row"><?= work_task_pill($statusColour, $statusLabel, $statusIcon) ?><?= work_task_pill($priorityColour, $priorityLabel . ' priority') ?><?= $due ? work_task_pill($due[0], $due[1], 'calendar') : '' ?></div>
             <h2><?php if ($mineOne): ?><?= e((string) $task['title']) ?><?php else: ?><a href="<?= e($mineUrl($mineId)) ?>"><?= e((string) $task['title']) ?></a><?php endif; ?></h2>
             <p><?= e((string) $task['organization_name']) ?><?= $task['contract_no'] ? ', contract ' . e((string) $task['contract_no']) : '' ?></p>
+            <?php if ($repeats = work_repeat_of((int) ($task['repeat_id'] ?? 0))): ?><p><small><?= e($repeats['words']) ?>. Next one due <?= e(app_date($repeats['next_due'] ?: $repeats['next_on'])) ?>.</small></p><?php endif; ?>
             <?php if (trim((string) ($task['description'] ?? '')) !== ''): ?><p class="tk-text"><?= nl2br(e((string) $task['description'])) ?></p><?php endif; ?>
             <?php if ($people !== []): ?><div class="tk-row"><span class="tk-faces"><?php foreach ($people as $person): ?><?= work_task_avatar((int) $person['user_id'], (string) $person['name'], !empty($person['is_lead'])) ?><?php endforeach; ?></span><small><?= e(implode(', ', array_column($people, 'name'))) ?></small></div><?php endif; ?>
             <?php if ($isOpen && $hasProgressColumn): ?>

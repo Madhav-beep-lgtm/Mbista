@@ -33,6 +33,12 @@ if ($invoiceId > 0) {
         $q=db()->prepare('SELECT name,billing_address AS address,pan_no AS pan FROM accounting_parties WHERE id=? AND company_id=?');
         $q->execute([$invoice['party_id'],$companyId]); $documentParty=$q->fetch() ?: $documentParty;
     }
+    if (voucher_billing_group($companyId)) {
+        header('Cache-Control: no-store');
+        echo export_invoice_html(['client_name'=>$documentParty['name'],'client_address'=>$documentParty['address'] ?? '','client_pan'=>$documentParty['pan'] ?? '',
+            'links'=>[['Journal entries',url('admin/voucher-view.php?id='.$sourceId)],['Invoice list',url('admin/invoice.php')]]] + $invoice);
+        exit;
+    }
     $lines=$invoice['line_items'];
     if (!$lines) $lines=[['description'=>$invoice['description'] ?: $invoice['task_title'],'quantity'=>1,'rate'=>$invoice['taxable_amount'] ?: $invoice['amount'],'taxable_amount'=>$invoice['taxable_amount'] ?: $invoice['amount'],'vat_rate'=>$invoice['vat_rate'],'vat_amount'=>$invoice['vat_amount'],'total_amount'=>$invoice['total_amount'] ?: $invoice['amount']]];
     $documentLines=['values'=>[],'tax_mode'=>'exclusive','tax_rate'=>0];

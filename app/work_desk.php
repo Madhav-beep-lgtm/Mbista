@@ -10,6 +10,7 @@ declare(strict_types=1);
 /** repeat every ... months => words */
 const WORK_REPEAT_EVERY = [1 => 'Every month', 2 => 'Every 2 months', 3 => 'Every 3 months', 4 => 'Every 4 months', 6 => 'Every 6 months', 12 => 'Every year'];
 const WORK_REPEAT_MONTH = ['none' => 'Leave the title as it is', 'this' => 'Add the month it is made in', 'previous' => 'Add the month before it'];
+const WORK_WEEK_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /** New tables and two new empty columns. Nothing that exists is changed. */
 function work_desk_ensure_schema(): void
@@ -85,6 +86,11 @@ function work_desk_ensure_schema(): void
         db()->exec('ALTER TABLE `client_tasks` ADD COLUMN `repeat_id` INT UNSIGNED DEFAULT NULL, ADD COLUMN `repeat_on` DATE DEFAULT NULL,
             ADD UNIQUE KEY `uq_client_task_repeat` (`repeat_id`, `repeat_on`)');
     }
+    // Daily and weekly work, and a deadline on a day of the month.
+    if (!column_exists('work_task_repeats', 'every_unit')) {
+        db()->exec("ALTER TABLE `work_task_repeats` ADD COLUMN `every_unit` VARCHAR(6) NOT NULL DEFAULT 'month' AFTER `steps`,
+            ADD COLUMN `week_days` VARCHAR(20) NOT NULL DEFAULT '' AFTER `every_unit`, ADD COLUMN `due_day` TINYINT UNSIGNED DEFAULT NULL AFTER `due_after_days`");
+    }
 
     // A few lists to start from. They can be changed or removed.
     $firmId = attendance_firm_id();
@@ -105,7 +111,7 @@ function work_desk_ready(): bool
 {
     static $ready = null;
 
-    return $ready ??= table_exists('work_task_repeats') && table_exists('work_timers') && column_exists('client_tasks', 'repeat_id');
+    return $ready ??= table_exists('work_task_repeats') && table_exists('work_timers') && column_exists('client_tasks', 'repeat_id') && column_exists('work_task_repeats', 'every_unit');
 }
 
 // ---------------------------------------------------------------------------
@@ -233,7 +239,7 @@ function work_task_staff_post(string $action, array $post, array $files, int $us
             work_timer_stop($userId);
         }
 
-        return ['success', 'Task marked completed.', 0];
+        return ['success', 'Task marked completed.' . work_repeat_note($taskId), 0];
     }
     if ($action === 'hold_task') {
         $reason = trim((string) ($post['body'] ?? ''));
@@ -406,32 +412,150 @@ function work_step_lists(int $companyId): array
 // Repeating tasks
 // ---------------------------------------------------------------------------
 
-/** The date $months Nepali months after $from, on day $anchorDay (or the month's last day). */
-function work_repeat_next(string $from, int $months, int $anchorDay): string
+/** The first date after $from on which this repeating task comes again. */
+function work_repeat_next(string $from, array $repeat): string
 {
+    $unit = $repeat['every_unit'] ?? 'month';
+    if ($unit === 'day' || $unit === 'week') {
+        $days = array_filter(explode(',', (string) ($repeat['week_days'] ?? '')), 'strlen');
+        for ($step = 1; $step <= 60; $step++) {
+            $date = date('Y-m-d', strtotime($from . ' +' . $step . ' days'));
+            if ($unit === 'day' ? office_day($date) === null : in_array(date('w', strtotime($date)), $days, true)) {
+                return $date;
+            }
+        }
+
+        return date('Y-m-d', strtotime($from . ($unit === 'day' ? ' +1 day' : ' +7 days')));
+    }
+    $months = (int) $repeat['every_months'];
     $bs = ad_to_bs($from);
     if ($bs !== null) {
         $n = $bs[0] * 12 + $bs[1] - 1 + $months;
-        [$year, $month] = [intdiv($n, 12), $n % 12 + 1];
-        $next = bs_to_ad($year, $month, min(max(1, $anchorDay), bs_month_days($year, $month)));
-        if ($next !== null) {
-            return $next;
-        }
+
+        return work_repeat_month_day($n, (int) $repeat['anchor_day']) ?? date('Y-m-d', strtotime($from . ' +' . $months . ' months'));
     }
 
     return date('Y-m-d', strtotime($from . ' +' . $months . ' months'));
 }
 
-/** The title of the task made on $date: "VAT return" => "VAT return - Mangsir 2083". */
-function work_repeat_title(string $title, string $monthRule, string $date): string
+/** Day $day of a Nepali month (counted as year * 12 + month - 1), or the month's last day when it is shorter. */
+function work_repeat_month_day(int $n, int $day): ?string
+{
+    [$year, $month] = [intdiv($n, 12), $n % 12 + 1];
+
+    return bs_to_ad($year, $month, min(max(1, $day), bs_month_days($year, $month)));
+}
+
+/** The first date it can be made, on or after $start. */
+function work_repeat_first(string $start, array $repeat): string
+{
+    if (($repeat['every_unit'] ?? 'month') !== 'month') {
+        return work_repeat_next(date('Y-m-d', strtotime($start . ' -1 day')), $repeat);
+    }
+    $bs = ad_to_bs($start);
+    if ($bs === null) {
+        return $start;
+    }
+    $n = $bs[0] * 12 + $bs[1] - 1;
+    $date = work_repeat_month_day($n, (int) $repeat['anchor_day']);
+
+    return $date !== null && $date < $start ? (work_repeat_month_day($n + 1, (int) $repeat['anchor_day']) ?? $start) : ($date ?? $start);
+}
+
+/** The deadline of the task made on $on, or null when it has none. */
+function work_repeat_due(string $on, array $repeat): ?string
+{
+    if (!empty($repeat['due_day']) && ($bs = ad_to_bs($on)) !== null) {
+        $n = $bs[0] * 12 + $bs[1] - 1;
+        $date = work_repeat_month_day($n, (int) $repeat['due_day']);
+
+        return $date !== null && $date < $on ? work_repeat_month_day($n + 1, (int) $repeat['due_day']) : $date;
+    }
+
+    return ($repeat['due_after_days'] ?? null) !== null ? date('Y-m-d', strtotime($on . ' +' . (int) $repeat['due_after_days'] . ' days')) : null;
+}
+
+/** "Every week: Sunday, Wednesday" or "Every month on day 1". */
+function work_repeat_words(array $repeat): string
+{
+    return match ($repeat['every_unit'] ?? 'month') {
+        'day' => 'Every working day',
+        'week' => 'Every week: ' . implode(', ', array_map(static fn(string $day): string => WORK_WEEK_DAYS[(int) $day] ?? '', array_filter(explode(',', (string) $repeat['week_days']), 'strlen'))),
+        default => (WORK_REPEAT_EVERY[(int) $repeat['every_months']] ?? '') . ' on ' . ((int) $repeat['anchor_day'] >= 32 ? 'the last day' : 'day ' . (int) $repeat['anchor_day']),
+    };
+}
+
+/** "Finish by day 25", or '' without a deadline. */
+function work_repeat_due_words(array $repeat): string
+{
+    if (!empty($repeat['due_day'])) {
+        return 'Finish by ' . ((int) $repeat['due_day'] >= 32 ? 'the last day' : 'day ' . (int) $repeat['due_day']);
+    }
+    $days = $repeat['due_after_days'] ?? null;
+
+    return match (true) {
+        $days === null => '',
+        (int) $days === 0 => 'Finish the same day',
+        default => 'Finish in ' . (int) $days . ((int) $days === 1 ? ' day' : ' days'),
+    };
+}
+
+/** What a task's page says about its repeating: words, next date and next deadline. Null when it does not repeat. */
+function work_repeat_of(?int $repeatId): ?array
+{
+    static $all = null;
+    if (!$repeatId || !work_desk_ready()) {
+        return null;
+    }
+    $all ??= db()->query('SELECT r.* FROM work_task_repeats r INNER JOIN client_profiles cp ON cp.id = r.client_id AND cp.is_active = 1 WHERE r.is_active = 1')->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+    $repeat = $all[$repeatId] ?? null;
+
+    return $repeat === null ? null : ['words' => work_repeat_words($repeat), 'next_on' => (string) $repeat['next_on'], 'next_due' => work_repeat_due((string) $repeat['next_on'], $repeat)];
+}
+
+/** " The next one starts on ..., due ..." after a repeating task is finished, or ''. */
+function work_repeat_note(int $taskId): string
+{
+    if (!work_desk_ready()) {
+        return '';
+    }
+    $stmt = db()->prepare('SELECT repeat_id FROM client_tasks WHERE id = ?');
+    $stmt->execute([$taskId]);
+    $next = work_repeat_of((int) $stmt->fetchColumn());
+
+    return $next === null ? '' : ' The next one starts on ' . app_date($next['next_on']) . ($next['next_due'] ? ' and is due on ' . app_date($next['next_due']) : '') . '.';
+}
+
+/** Each time a repeating task was made, newest first. */
+function work_repeat_times(int $repeatId, int $limit = 24): array
+{
+    $stmt = db()->prepare('SELECT t.id, t.title, t.status, t.repeat_on, t.due_date, t.completed_at, u.name AS staff_name FROM client_tasks t LEFT JOIN users u ON u.id = t.assigned_staff_user_id WHERE t.repeat_id = ? ORDER BY t.repeat_on DESC LIMIT ' . $limit);
+    $stmt->execute([$repeatId]);
+
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/** The latest task of every repeating task and how many are finished: repeat id => row. */
+function work_repeat_latest(int $companyId): array
+{
+    $stmt = db()->prepare("SELECT m.repeat_id, m.made, m.done, t.id, t.title, t.status, t.due_date, t.completed_at
+        FROM (SELECT repeat_id, COUNT(*) AS made, SUM(status = 'completed') AS done, MAX(repeat_on) AS last_on FROM client_tasks WHERE company_id = ? AND repeat_id IS NOT NULL GROUP BY repeat_id) m
+        INNER JOIN client_tasks t ON t.repeat_id = m.repeat_id AND t.repeat_on = m.last_on");
+    $stmt->execute([$companyId]);
+
+    return array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'repeat_id');
+}
+
+/** The title of the task made on $date: "VAT return" => "VAT return - Mangsir 2083"; daily and weekly work gets the date. */
+function work_repeat_title(string $title, string $monthRule, string $date, string $unit = 'month'): string
 {
     $bs = $monthRule === 'none' ? null : ad_to_bs($date);
     if ($bs === null) {
         return $title;
     }
-    $n = $bs[0] * 12 + $bs[1] - 1 - ($monthRule === 'previous' ? 1 : 0);
+    $n = $bs[0] * 12 + $bs[1] - 1 - ($monthRule === 'previous' && $unit === 'month' ? 1 : 0);
 
-    return mb_substr($title . ' - ' . BS_MONTHS[$n % 12] . ' ' . intdiv($n, 12), 0, 190);
+    return mb_substr($title . ' - ' . ($unit === 'month' ? '' : $bs[2] . ' ') . BS_MONTHS[$n % 12] . ' ' . intdiv($n, 12), 0, 190);
 }
 
 /**
@@ -483,7 +607,7 @@ function work_repeat_make(int $repeatId, string $today): ?int
     }
     $on = (string) $repeat['next_on'];
     $companyId = (int) $repeat['company_id'];
-    db()->prepare('UPDATE work_task_repeats SET next_on = ? WHERE id = ?')->execute([work_repeat_next($on, (int) $repeat['every_months'], (int) $repeat['anchor_day']), $repeatId]);
+    db()->prepare('UPDATE work_task_repeats SET next_on = ? WHERE id = ?')->execute([work_repeat_next($on, $repeat), $repeatId]);
 
     $stmt = db()->prepare('SELECT is_active FROM client_profiles WHERE id = ? AND company_id = ?');
     $stmt->execute([(int) $repeat['client_id'], $companyId]);
@@ -516,9 +640,9 @@ function work_repeat_make(int $repeatId, string $today): ?int
     db()->prepare("INSERT INTO client_tasks (company_id, client_id, service_provider_entity_id, contract_id, team_id, assigned_staff_user_id, title, description, quoted_fee, status, priority, start_date, due_date, created_by, repeat_id, repeat_on)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?, ?)")->execute([
         $companyId, (int) $repeat['client_id'], $providers[0] ?? null, $still('service_contracts', (int) $repeat['contract_id']), $still('teams', (int) $repeat['team_id']), $staff[0] ?? null,
-        work_repeat_title((string) $repeat['title'], (string) $repeat['title_month'], $on), $repeat['description'], $repeat['quoted_fee'],
+        work_repeat_title((string) $repeat['title'], (string) $repeat['title_month'], $on, (string) $repeat['every_unit']), $repeat['description'], $repeat['quoted_fee'],
         isset(WORK_TASK_PRIORITY[$repeat['priority']]) ? $repeat['priority'] : 'normal', $on,
-        $repeat['due_after_days'] !== null ? date('Y-m-d', strtotime($on . ' +' . (int) $repeat['due_after_days'] . ' days')) : null,
+        work_repeat_due($on, $repeat),
         $repeat['created_by'], $repeatId, $on,
     ]);
     $taskId = (int) db()->lastInsertId();
@@ -586,7 +710,7 @@ function work_repeat_post(string $action, array $post, int $companyId, int $admi
         // Started again: carry on from the next date, not from the months that were missed.
         $next = (string) $repeat['next_on'];
         while ($on && $next < date('Y-m-d')) {
-            $next = work_repeat_next($next, (int) $repeat['every_months'], (int) $repeat['anchor_day']);
+            $next = work_repeat_next($next, $repeat);
         }
         db()->prepare('UPDATE work_task_repeats SET is_active = ?, next_on = ? WHERE id = ?')->execute([$on ? 1 : 0, $next, (int) $repeat['id']]);
 
@@ -599,19 +723,19 @@ function work_repeat_post(string $action, array $post, int $companyId, int $admi
     $id = (int) ($post['repeat_id'] ?? 0);
     $form = $page . ($id > 0 ? '&repeat_id=' . $id : '&mode=new');
     $title = mb_substr(trim((string) ($post['title'] ?? '')), 0, 160);
-    $next = (string) ($post['next_on'] ?? '');
+    $start = (string) ($post['start_on'] ?? '');
     $clientIds = array_values(array_unique(array_filter(array_map('intval', (array) ($post['client_ids'] ?? [])))));
     $stmt = db()->prepare('SELECT id FROM client_profiles WHERE company_id = ?');
     $stmt->execute([$companyId]);
     $clientIds = array_values(array_intersect($clientIds, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN))));
-    if ($title === '' || $next === '' || $clientIds === [] && $id === 0) {
-        return ['error', 'Choose at least one client, and write the title and the date of the next task.', $form];
+    if ($title === '' || $start === '' || $clientIds === [] && $id === 0) {
+        return ['error', 'Choose at least one client, and write the title and the start date.', $form];
     }
-    if ($problem = work_task_dates_problem($next, '')) {
+    if ($problem = work_task_dates_problem($start, '')) {
         return ['error', $problem, $form];
     }
-    if ($next < date('Y-m-d')) {
-        return ['error', 'The next date cannot be in the past.', $form];
+    if ($start < date('Y-m-d')) {
+        return ['error', 'The start date cannot be in the past.', $form];
     }
     $stmt = db()->prepare("SELECT id FROM users WHERE company_id = ? AND role IN ('staff', 'admin') AND status = 'active'");
     $stmt->execute([$companyId]);
@@ -623,10 +747,31 @@ function work_repeat_post(string $action, array $post, int $companyId, int $admi
     $teamId = (int) ($post['team_id'] ?? 0);
     $stmt = db()->prepare('SELECT 1 FROM teams WHERE id = ? AND company_id = ?');
     $stmt->execute([$teamId, $companyId]);
+    $teamId = $stmt->fetchColumn() ? $teamId : 0;
+    if ($staff === [] && $teamId === 0) {
+        return ['error', 'Choose who will do it, so that each new task is given to them by itself.', $form];
+    }
+    // When: every working day, on chosen week days, or on a day of the Nepali month.
+    $every = (string) ($post['every'] ?? 'm1');
+    $unit = ['day' => 'day', 'week' => 'week'][$every] ?? 'month';
+    $months = $unit === 'month' ? (int) substr($every, 1) : 1;
+    $weekDays = array_values(array_intersect(['0', '1', '2', '3', '4', '5', '6'], array_map('strval', array_filter((array) ($post['week_days'] ?? []), 'is_scalar'))));
+    if ($unit === 'week' && $weekDays === []) {
+        return ['error', 'Tick at least one day of the week.', $form];
+    }
+    $when = [
+        'every_unit' => $unit,
+        'week_days' => $unit === 'week' ? implode(',', $weekDays) : '',
+        'every_months' => isset(WORK_REPEAT_EVERY[$months]) ? $months : 1,
+        'anchor_day' => $unit === 'month' ? min(32, max(1, (int) ($post['month_day'] ?? 1))) : 1,
+    ];
+    $dueKind = (string) ($post['due_kind'] ?? 'none');
     $dueDays = trim((string) ($post['due_after_days'] ?? ''));
-    $bs = ad_to_bs($next);
+    if ($dueKind === 'days' && !ctype_digit($dueDays)) {
+        return ['error', 'Write how many days there are to finish it.', $form];
+    }
     $values = [
-        'team_id' => $stmt->fetchColumn() ? $teamId : null,
+        'team_id' => $teamId ?: null,
         'title' => $title,
         'title_month' => isset(WORK_REPEAT_MONTH[$post['title_month'] ?? '']) ? $post['title_month'] : 'none',
         'description' => trim((string) ($post['description'] ?? '')) ?: null,
@@ -634,11 +779,10 @@ function work_repeat_post(string $action, array $post, int $companyId, int $admi
         'priority' => isset(WORK_TASK_PRIORITY[$post['priority'] ?? '']) ? $post['priority'] : 'normal',
         'staff_ids' => implode(',', array_slice($staff, 0, 20)),
         'steps' => json_encode(work_steps_from_post($post), JSON_UNESCAPED_UNICODE),
-        'every_months' => isset(WORK_REPEAT_EVERY[(int) ($post['every_months'] ?? 1)]) ? (int) $post['every_months'] : 1,
-        'anchor_day' => $bs[2] ?? (int) substr($next, 8, 2),
-        'next_on' => $next,
-        'due_after_days' => ctype_digit($dueDays) ? min(366, (int) $dueDays) : null,
-    ];
+        'next_on' => work_repeat_first($start, $when),
+        'due_after_days' => match ($dueKind) { 'same' => 0, 'days' => min(366, (int) $dueDays), default => null },
+        'due_day' => $dueKind === 'day' && $unit === 'month' ? min(32, max(1, (int) ($post['due_day'] ?? 25))) : null,
+    ] + $when;
     if ($id > 0) {
         $stmt = db()->prepare('UPDATE work_task_repeats SET ' . implode(' = ?, ', array_keys($values)) . ' = ? WHERE id = ? AND company_id = ?');
         $stmt->execute([...array_values($values), $id, $companyId]);

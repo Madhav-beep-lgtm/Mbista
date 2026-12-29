@@ -6937,10 +6937,13 @@ function export_invoice_html(array $invoice): string
     $exciseAmount = (float) ($invoice['excise_amount'] ?? 0);
     $vatAmount = (float) ($invoice['vat_amount'] ?? 0);
     $vatBase = $taxableAmount + $exciseAmount;
-    if ($vatAmount <= 0 && $vatBase > 0) {
+    $totalAmount = (float) ($invoice['total_amount'] ?? 0);
+    // A total already stored without VAT is a bill without VAT, not one to add it to.
+    if ($vatAmount <= 0 && $totalAmount > 0) {
+        $vatRate = 0.0;
+    } elseif ($vatAmount <= 0 && $vatBase > 0) {
         $vatAmount = round($vatBase * ($vatRate / 100), 2);
     }
-    $totalAmount = (float) ($invoice['total_amount'] ?? 0);
     if ($totalAmount <= 0) {
         $totalAmount = round($taxableAmount + $exciseAmount + $vatAmount, 2);
     }
@@ -7003,10 +7006,18 @@ function export_invoice_html(array $invoice): string
     $docBadge = $isTax
         ? '<span class="doc-badge is-valid">VALID TAX DOCUMENT — VAT ACT 2052</span>'
         : '<span class="doc-badge">NOT A VALID TAX DOCUMENT</span>';
+    if ($isTax && $vatAmount <= 0) {
+        // Billed without VAT: an invoice, but not a VAT document.
+        [$docTitle, $docSubtitle, $docBadge] = ['INVOICE', 'बिजक (Invoice)', ''];
+    }
+    $dueOn = (string) ($invoice['due_on'] ?? '');
     $footerSetting = trim((string) setting($isTax ? 'tax_invoice_footer' : 'proforma_invoice_footer', ''));
     $footNote = $footerSetting !== '' ? $footerSetting : ($isTax
         ? 'TAX INVOICE — Issued in accordance with the Nepal Value Added Tax Act, 2052 and VAT Rules, 2053. Please retain this document for your records.'
         : 'PROFORMA INVOICE — This is an estimate only and NOT a valid tax document. A formal Tax Invoice will be issued upon confirmation.');
+    if ($isTax && $vatAmount <= 0) {
+        $footNote = 'Thank you for your business.';
+    }
     $invoiceNoteSetting = trim((string) setting($isTax ? 'tax_invoice_note' : 'proforma_invoice_note', ''));
     $invoiceTermsSetting = trim((string) setting($isTax ? 'tax_invoice_terms' : 'proforma_invoice_terms', ''));
     $taxLabelSetting = trim((string) setting('tax_invoice_tax_label', 'VAT'));
@@ -7083,13 +7094,17 @@ function export_invoice_html(array $invoice): string
         .sign-img { max-height: 46px; display: block; margin: 0 auto 2px; }
         .stamp-img { max-height: 56px; display: block; margin: 4px auto 0; opacity: 0.9; }
         .foot { margin-top: 34px; padding-top: 12px; border-top: 1px solid #e8edf3; color: #8a97a5; font-size: 10.5px; text-align: center; }
+        .doc-links { margin: 16px auto 30px; text-align: center; }
+        .doc-links a { margin: 0 10px; color: #16325d; font-size: 13px; }
         .print-button { display: block; margin: 16px auto 30px; padding: 10px 22px; background: #16325d; color: #fff; border: 0; border-radius: 6px; font-size: 13px; cursor: pointer; }
         @media print {
             body { background: #fff; }
+            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            tr, .words, .signs, .box { break-inside: avoid; }
             .sheet { margin: 0; padding: 8mm 6mm; box-shadow: none; max-width: none; }
-            .print-button { display: none; }
+            .print-button, .doc-links { display: none; }
         }
-    </style>' . report_print_styles() . '
+    </style>
 </head>
 <body>
     <div class="sheet">
@@ -7111,9 +7126,10 @@ function export_invoice_html(array $invoice): string
                 <div class="np">' . e($docSubtitle) . '</div>
                 ' . $docBadge . '
                 <div class="nums">
-                    <strong>Invoice No:</strong> ' . e($invoiceNo) . '<br>
+                    <strong>' . ($isTax ? 'Invoice No' : 'Proforma No') . ':</strong> ' . e($invoiceNo) . '<br>
                     <strong>Date:</strong> ' . e($issuedOnDisplay) . ($issuedOnBs !== '' ? ' | <strong>Miti:</strong> ' . e($issuedOnBs) . ' BS' : '') . '<br>
-                    ' . ($fiscalYearLabel !== '' ? '<strong>Fiscal Year:</strong> ' . e($fiscalYearLabel) : '') . '
+                    ' . ($fiscalYearLabel !== '' ? '<strong>Fiscal Year:</strong> ' . e($fiscalYearLabel) . '<br>' : '') . '
+                    ' . ($dueOn !== '' ? '<strong>Pay by:</strong> ' . e(date('d/m/Y', strtotime($dueOn))) . (function_exists('bs_format') ? ' | ' . e(bs_format($dueOn)) . ' BS' : '') : '') . '
                 </div>
             </div>
         </div>
@@ -7124,6 +7140,7 @@ function export_invoice_html(array $invoice): string
             <div class="box">
                 <h3>BILL TO / खरिदकर्ता</h3>
                 <div class="primary">' . e($clientName) . '</div>
+                ' . (trim((string) ($invoice['client_address'] ?? '')) !== '' ? '<p>' . e((string) $invoice['client_address']) . '</p>' : '') . '
                 ' . ($clientPan !== '' ? '<p>PAN: ' . e($clientPan) . '</p>' : '') . '
                 ' . ($clientEmail !== '' ? '<p>' . e($clientEmail) . '</p>' : '') . '
                 ' . ($clientPhone !== '' ? '<p>' . e($clientPhone) . '</p>' : '') . '
@@ -7169,13 +7186,14 @@ function export_invoice_html(array $invoice): string
 
         <table class="totals">
             ' . ($discountAmount > 0 ? '<tr class="sep"><td class="label">Discount (छुट)</td><td class="value">- ' . e(number_format($discountAmount, 2)) . '</td></tr>' : '') . '
-            <tr class="sep"><td class="label">Taxable Amount</td><td class="value">' . e(number_format($taxableAmount, 2)) . '</td></tr>
+            <tr class="sep"><td class="label">' . ($vatAmount > 0 ? 'Taxable Amount' : 'Amount') . '</td><td class="value">' . e(number_format($taxableAmount, 2)) . '</td></tr>
             ' . ($showExcise ? '<tr class="sep"><td class="label">Excise Duty @ ' . e(number_format($exciseRate, 2)) . '% (अन्तःशुल्क)</td><td class="value">' . e(number_format($exciseAmount, 2)) . '</td></tr>' : '') . '
-            <tr class="sep"><td class="label">' . e($taxLabelSetting) . ' @ ' . e(rtrim(rtrim(number_format($vatRate, 2), '0'), '.')) . '% (मूल्य अभिवृद्धि कर)</td><td class="value">' . e(number_format($vatAmount, 2)) . '</td></tr>
+            ' . ($vatAmount > 0 ? '<tr class="sep"><td class="label">' . e($taxLabelSetting) . ' @ ' . e(rtrim(rtrim(number_format($vatRate, 2), '0'), '.')) . '% (मूल्य अभिवृद्धि कर)</td><td class="value">' . e(number_format($vatAmount, 2)) . '</td></tr>' : '') . '
             <tr class="grand"><td class="label">Grand Total (जम्मा रकम)</td><td class="value">NPR ' . e(number_format($totalAmount, 2)) . '</td></tr>
         </table>
 
         <div class="words"><span class="cap">AMOUNT IN WORDS:</span><b>' . e($amountWords) . '</b></div>
+        ' . (trim((string) ($invoice['notes'] ?? '')) !== '' && isset($invoice['links']) ? '<div class="words">' . nl2br(e(trim((string) $invoice['notes']))) . '</div>' : '') . '
 
         <div class="signs">
             <div class="sign">
@@ -7194,6 +7212,7 @@ function export_invoice_html(array $invoice): string
         <div class="foot">' . e($footNote) . '</div>
     </div>
     <button class="print-button" onclick="window.print()">Print / Save as PDF</button>
+    ' . (empty($invoice['links']) ? '' : '<div class="doc-links">' . implode('', array_map(static fn (array $link): string => '<a href="' . e($link[1]) . '">' . e($link[0]) . '</a>', $invoice['links'])) . '</div>') . '
 </body>
 </html>';
 }

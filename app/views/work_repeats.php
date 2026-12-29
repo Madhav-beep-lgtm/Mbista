@@ -23,7 +23,7 @@ if ($rpMode === 'new' && (int) ($_GET['from_task'] ?? 0) > 0) {
     if ($task = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $stmt = db()->prepare('SELECT stage_name, stage_fee FROM task_stages WHERE task_id = ? ORDER BY sequence_no, id');
         $stmt->execute([(int) $task['id']]);
-        $days = $task['start_date'] && $task['due_date'] ? (int) ((strtotime($task['due_date']) - strtotime($task['start_date'])) / 86400) : null;
+        $days = $task['start_date'] && $task['due_date'] ? (int) round((strtotime($task['due_date']) - strtotime($task['start_date'])) / 86400) : null;
         $rpFrom = ['steps' => json_encode($stmt->fetchAll(PDO::FETCH_NUM), JSON_UNESCAPED_UNICODE), 'staff_ids' => implode(',', task_assignee_ids((int) $task['id'])), 'due_after_days' => $days]
             + array_intersect_key($task, array_flip(['client_id', 'team_id', 'title', 'description', 'quoted_fee', 'priority']));
     }
@@ -53,7 +53,7 @@ $rpNames = array_column($staffUsers, 'name', 'id');
                 <?php endif; ?>
                 <div class="tk-two">
                     <label class="is-wide">Task title<input type="text" name="title" maxlength="160" required value="<?= e((string) ($rpForm['title'] ?? '')) ?>" placeholder="VAT return"></label>
-                    <label class="is-wide">Month in the title<select name="title_month" class="no-search"><?php foreach (WORK_REPEAT_MONTH as $key => $label): ?><option value="<?= $key ?>" <?= ($rpForm['title_month'] ?? 'none') === $key ? 'selected' : '' ?>><?= $label ?><?= $key === 'none' ? '' : ', like "VAT return - ' . e(str_replace('x - ', '', work_repeat_title('x', $key, date('Y-m-d')))) . '"' ?></option><?php endforeach; ?></select></label>
+                    <label class="is-wide">Month or date in the title<select name="title_month" class="no-search"><?php foreach (WORK_REPEAT_MONTH as $key => $label): ?><option value="<?= $key ?>" <?= ($rpForm['title_month'] ?? 'none') === $key ? 'selected' : '' ?>><?= $label ?><?= $key === 'none' ? '' : ', like "VAT return - ' . e(str_replace('x - ', '', work_repeat_title('x', $key, date('Y-m-d')))) . '"' ?></option><?php endforeach; ?></select></label>
                     <label class="is-wide"><span>Details <i>optional</i></span><textarea name="description" rows="3"><?= e((string) ($rpForm['description'] ?? '')) ?></textarea></label>
                 </div>
             </section>
@@ -69,10 +69,25 @@ $rpNames = array_column($staffUsers, 'name', 'id');
         </div>
         <aside class="tk-form-side"><section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-amber"><?= icon('calendar') ?></span>When and how much</h2>
-            <label>Repeat<select name="every_months" class="no-search"><?php foreach (WORK_REPEAT_EVERY as $months => $label): ?><option value="<?= $months ?>" <?= (int) ($rpForm['every_months'] ?? 1) === $months ? 'selected' : '' ?>><?= $label ?></option><?php endforeach; ?></select></label>
-            <label>Next task is made on<input type="date" name="next_on" required value="<?= e((string) ($rpEdit['next_on'] ?? date('Y-m-d'))) ?>"></label>
-            <small>After that, on the same day of the Nepali month.</small>
-            <label><span>Days to finish it <i>optional</i></span><input type="number" name="due_after_days" min="0" max="366" step="1" value="<?= isset($rpForm['due_after_days']) ? (int) $rpForm['due_after_days'] : '' ?>" placeholder="25"></label>
+            <?php
+            $rpUnit = (string) ($rpForm['every_unit'] ?? 'month');
+            $rpEvery = $rpUnit === 'month' ? 'm' . (int) ($rpForm['every_months'] ?? 1) : $rpUnit;
+            $rpWeek = array_filter(explode(',', (string) ($rpForm['week_days'] ?? '')), 'strlen');
+            $rpDueKind = match (true) { !empty($rpForm['due_day']) => 'day', !isset($rpForm['due_after_days']) => $rpEdit || $rpFrom ? 'none' : 'same', (int) $rpForm['due_after_days'] === 0 => 'same', default => 'days' };
+            $rpDays = static function (int $chosen): string {
+                $out = '';
+                for ($day = 1; $day <= 32; $day++) { $out .= '<option value="' . $day . '"' . ($chosen === $day ? ' selected' : '') . '>' . ($day === 32 ? 'Last day' : $day) . '</option>'; }
+                return $out;
+            };
+            ?>
+            <label>How often<select name="every" id="rpEvery" class="no-search"><option value="day" <?= $rpEvery === 'day' ? 'selected' : '' ?>>Daily</option><option value="week" <?= $rpEvery === 'week' ? 'selected' : '' ?>>Weekly</option><?php foreach (WORK_REPEAT_EVERY as $months => $label): ?><option value="m<?= $months ?>" <?= $rpEvery === 'm' . $months ? 'selected' : '' ?>><?= $months === 1 ? 'Monthly' : $label ?></option><?php endforeach; ?></select></label>
+            <small data-when="day">On every working day. Your weekly day off and office holidays are left out.</small>
+            <fieldset class="tk-choice" data-when="week"><legend>On these days</legend><?php foreach (WORK_WEEK_DAYS as $day => $label): ?><label class="is-blue"><input type="checkbox" name="week_days[]" value="<?= $day ?>" <?= in_array((string) $day, $rpWeek, true) ? 'checked' : '' ?> aria-label="<?= $label ?>"><span><?= substr($label, 0, 3) ?></span></label><?php endforeach; ?></fieldset>
+            <label data-when="month">Start on this day of the Nepali month<select name="month_day" class="no-search"><?= $rpDays((int) ($rpForm['anchor_day'] ?? 1)) ?></select></label>
+            <label><?= $rpEdit ? 'Next one, on or after' : 'Begin from' ?><input type="date" name="start_on" required min="<?= date('Y-m-d') ?>" value="<?= e(max(date('Y-m-d'), (string) ($rpEdit['next_on'] ?? ''))) ?>"></label>
+            <label>Deadline<select name="due_kind" id="rpDue" class="no-search"><?php foreach (['same' => 'The same day', 'days' => 'Some days later', 'day' => 'On a day of the Nepali month', 'none' => 'No deadline'] as $key => $label): ?><option value="<?= $key ?>" <?= $rpDueKind === $key ? 'selected' : '' ?>><?= $label ?></option><?php endforeach; ?></select></label>
+            <label data-due="days">Days to finish it<input type="number" name="due_after_days" min="1" max="366" step="1" value="<?= (int) ($rpForm['due_after_days'] ?? 0) ?: '' ?>" placeholder="5"></label>
+            <label data-due="day">Finish by this day of the month<select name="due_day" class="no-search"><?= $rpDays((int) ($rpForm['due_day'] ?? 25)) ?></select></label>
             <fieldset class="tk-choice"><legend>Priority</legend><?php foreach (WORK_TASK_PRIORITY as $key => [$label, $colour]): ?><label class="is-<?= $colour ?>"><input type="radio" name="priority" value="<?= $key ?>" <?= ($rpForm['priority'] ?? 'normal') === $key ? 'checked' : '' ?>><span><?= $label ?></span></label><?php endforeach; ?></fieldset>
             <label>Fee each time (<?= e(trim(site_currency_symbol())) ?>)<input type="number" name="quoted_fee" min="0" step="0.01" value="<?= e((string) ($rpForm['quoted_fee'] ?? '')) ?>"></label>
             <button class="button tk-green"><?= icon('save') ?>Save</button>
@@ -82,6 +97,28 @@ $rpNames = array_column($staffUsers, 'name', 'id');
     <?php require __DIR__ . '/work_steps_script.php'; ?>
     <?php require __DIR__ . '/work_people_script.php'; ?>
     <script>
+    (function () {
+        // Only the questions that fit the chosen frequency and deadline.
+        var every = document.getElementById('rpEvery'), due = document.getElementById('rpDue'), form = every.form;
+        var show = function (attribute, value) {
+            form.querySelectorAll('[' + attribute + ']').forEach(function (part) {
+                var on = part.getAttribute(attribute) === value;
+                part.style.display = on ? '' : 'none';
+                part.querySelectorAll('input, select').forEach(function (field) { field.disabled = !on; });
+            });
+        };
+        var fit = function () {
+            var unit = every.value.charAt(0) === 'm' ? 'month' : every.value, byDay = due.querySelector('[value="day"]');
+            byDay.disabled = byDay.hidden = unit !== 'month';
+            if (unit !== 'month' && due.value === 'day') { due.value = 'same'; }
+            show('data-when', unit);
+            show('data-due', due.value);
+            form.querySelector('[name="due_after_days"]').required = due.value === 'days';
+        };
+        every.addEventListener('change', fit);
+        due.addEventListener('change', fit);
+        fit();
+    })();
     (function () {
         var box = document.getElementById('rpClients'), find = document.getElementById('rpFind'), count = document.getElementById('rpCount');
         if (!box) { return; }
@@ -93,6 +130,26 @@ $rpNames = array_column($staffUsers, 'name', 'id');
         tell();
     })();
     </script>
+    <?php if ($rpEdit): $rpTimes = work_repeat_times((int) $rpEdit['id']); ?>
+    <section class="mbw-card tk-part">
+        <h2><span class="mbw-chip tone-green"><?= icon('history') ?></span>Each time so far</h2>
+        <?php if ($rpTimes === []): ?><p>None made yet. The first one is made on <?= e(app_date((string) $rpEdit['next_on'])) ?>.</p><?php else: ?>
+        <div class="att-scroll"><table class="tk-table">
+            <thead><tr><th>Task</th><th>Started</th><th>Due</th><th>Staff</th><th>Status</th><th>Finished</th></tr></thead>
+            <tbody><?php foreach ($rpTimes as $time): [$statusLabel, $statusIcon, $statusColour] = WORK_TASK_STATUS[$time['status']]; ?>
+                <tr>
+                    <td><a href="<?= e(url('admin/workspace.php?view=tasks&task_id=' . (int) $time['id'])) ?>"><b><?= e((string) $time['title']) ?></b></a></td>
+                    <td><?= e(app_date((string) $time['repeat_on'])) ?></td>
+                    <td><?= $time['due_date'] ? e(app_date((string) $time['due_date'])) : 'No deadline' ?></td>
+                    <td><?= e((string) ($time['staff_name'] ?? 'Nobody')) ?></td>
+                    <td><?= work_task_pill($statusColour, $statusLabel, $statusIcon) ?></td>
+                    <td><?= $time['completed_at'] ? e(app_date(substr((string) $time['completed_at'], 0, 10))) : '–' ?></td>
+                </tr>
+            <?php endforeach; ?></tbody>
+        </table></div>
+        <?php endif; ?>
+    </section>
+    <?php endif; ?>
 <?php elseif ($rpMode === 'new-list' || $rpList): ?>
     <div class="tk-head"><h2><?= $rpList ? 'Change step list' : 'New step list' ?></h2></div>
     <form method="post" class="mbw-card tk-part tk-reply"><?= $rpToken ?><input type="hidden" name="action" value="save_step_list"><?php if ($rpList): ?><input type="hidden" name="list_id" value="<?= (int) $rpList['id'] ?>"><?php endif; ?>
@@ -104,16 +161,18 @@ $rpNames = array_column($staffUsers, 'name', 'id');
 <?php else: ?>
     <section class="mbw-card tk-part">
         <div class="tk-head"><h2>Repeating tasks</h2><a class="button tk-green tk-push" href="<?= e($rpUrl(['mode' => 'new'])) ?>"><?= icon('plus') ?>New repeating task</a></div>
-        <p>Work that comes back, such as VAT, TDS and payroll. The task is made by itself on its date, for each client.</p>
+        <p>Work that comes back, such as daily accounting, VAT and payroll. Each new task is made on its date and given to the same staff by itself.</p>
         <div class="att-scroll"><table class="tk-table">
-            <thead><tr><th>Task</th><th>Client</th><th>Repeats</th><th>Next one</th><th>Staff</th><th class="is-numeric">Fee</th><th></th></tr></thead>
+            <thead><tr><th>Task</th><th>Client</th><th>Repeats</th><th>Now</th><th>Next one</th><th>Staff</th><th class="is-numeric">Fee</th><th></th></tr></thead>
             <tbody>
+                <?php $rpLatest = work_repeat_latest($companyId); ?>
                 <?php foreach ($rpAll as $repeat): $on = (int) $repeat['is_active'] === 1; $people = array_filter(array_map(static fn(string $id): string => (string) ($rpNames[(int) $id] ?? ''), explode(',', (string) $repeat['staff_ids']))); ?>
                     <tr>
                         <td><a href="<?= e($rpUrl(['repeat_id' => $repeat['id']])) ?>"><b><?= e((string) $repeat['title']) ?></b></a><?php if ($steps = count(work_steps_decode($repeat['steps']))): ?><small><?= $steps ?> <?= $steps === 1 ? 'step' : 'steps' ?></small><?php endif; ?></td>
                         <td><?= e((string) $repeat['organization_name']) ?><?php if ((int) $repeat['client_active'] !== 1): ?><small>Client is not active, so none are made</small><?php endif; ?></td>
-                        <td><?= e(WORK_REPEAT_EVERY[(int) $repeat['every_months']] ?? '') ?></td>
-                        <td><?= $on ? e(app_date((string) $repeat['next_on'])) : work_task_pill('gray', 'Paused') ?></td>
+                        <td><?= e(work_repeat_words($repeat)) ?><small><?= e(work_repeat_due_words($repeat)) ?></small></td>
+                        <td><?php if ($now = $rpLatest[(int) $repeat['id']] ?? null): $nowDue = in_array($now['status'], WORK_TASK_OPEN, true) ? work_task_due($now) : null; ?><a href="<?= e(url('admin/workspace.php?view=tasks&task_id=' . (int) $now['id'])) ?>"><?= work_task_pill(WORK_TASK_STATUS[$now['status']][2], WORK_TASK_STATUS[$now['status']][0], WORK_TASK_STATUS[$now['status']][1]) ?></a><small><?= e(($nowDue ? $nowDue[1] . ', ' : '') . (int) $now['done'] . ' of ' . (int) $now['made'] . ' finished') ?></small><?php else: ?><small>Not started</small><?php endif; ?></td>
+                        <td><?php if ($on): $nextDue = work_repeat_due((string) $repeat['next_on'], $repeat); ?><?= e(app_date((string) $repeat['next_on'])) ?><?php if ($nextDue): ?><small>Due <?= e(app_date($nextDue)) ?></small><?php endif; ?><?php else: ?><?= work_task_pill('gray', 'Paused') ?><?php endif; ?></td>
                         <td><?= $people !== [] ? e(implode(', ', $people)) : '<span class="tk-nobody">Nobody</span>' ?></td>
                         <td class="is-numeric"><?= e(number_format((float) $repeat['quoted_fee'], 2)) ?></td>
                         <td><span class="tk-actions">
@@ -123,7 +182,7 @@ $rpNames = array_column($staffUsers, 'name', 'id');
                         </span></td>
                     </tr>
                 <?php endforeach; ?>
-                <?php if ($rpAll === []): ?><tr><td colspan="7" class="tk-empty">None yet. Press New repeating task.</td></tr><?php endif; ?>
+                <?php if ($rpAll === []): ?><tr><td colspan="8" class="tk-empty">None yet. Press New repeating task.</td></tr><?php endif; ?>
             </tbody>
         </table></div>
     </section>

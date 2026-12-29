@@ -152,7 +152,7 @@ $ticketPriority = static function (string $picked): void { ?>
                 <dl class="tk-sums">
                     <?php if ($ticketTarget !== ''): ?><div><dt>Task</dt><dd><?= e($ticketTarget) ?></dd></div><?php endif; ?>
                     <?php if (!empty($requestInvoice)): ?>
-                        <div><dt>Invoice</dt><dd><a href="<?= e(url('admin/invoice.php?invoice_id=' . (int) $requestInvoice['id'])) ?>"><?= e((string) $requestInvoice['invoice_no']) ?></a></dd></div>
+                        <div><dt>Invoice</dt><dd><a href="<?= e(url('admin/invoice.php?action=view&id=' . (int) $requestInvoice['id'])) ?>"><?= e((string) $requestInvoice['invoice_no']) ?></a></dd></div>
                         <div><dt>Invoice total</dt><dd><?= e($ticketMoney($requestInvoice['total_amount'])) ?></dd></div>
                         <?php if ((float) ($requestInvoice['discount_amount'] ?? 0) > 0): ?><div><dt>Discount already given</dt><dd><?= e($ticketMoney($requestInvoice['discount_amount'])) ?></dd></div><?php endif; ?>
                         <?php if (!empty($requestInvoice['due_on'])): ?><div><dt>Invoice due</dt><dd><?= e(app_date((string) $requestInvoice['due_on'])) ?></dd></div><?php endif; ?>

@@ -113,7 +113,14 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
                 <div><dt>Not invoiced yet</dt><dd><b><?= e($tkMoney((float) $tkTask['quoted_fee'] - (float) $tkTask['invoiced_total'])) ?></b></dd></div>
                 <?php if ($tkAdvance > 0): ?><div><dt>Advance received</dt><dd><?= e($tkMoney($tkAdvance)) ?></dd></div><?php endif; ?>
             </dl>
-            <?php foreach ($tkBills as $bill): ?><p><a href="<?= e(url('admin/invoice.php?invoice_id=' . (int) $bill['id'])) ?>"><?= e((string) $bill['invoice_no']) ?></a> <?= e($tkMoney((float) ($bill['total_amount'] ?: $bill['amount']))) ?>, <?= e((string) $bill['status']) ?></p><?php endforeach; ?>
+            <?php foreach ($tkBills as $bill): ?><p><a href="<?= e(url('admin/invoice.php?action=view&id=' . (int) $bill['id'])) ?>"><?= e((string) $bill['invoice_no']) ?></a> <?= e($tkMoney((float) ($bill['total_amount'] ?: $bill['amount']))) ?>, <?= e((string) $bill['status']) ?></p><?php endforeach; ?>
+            <?php $tkAsked = work_proforma_of_task($companyId, $tkId); $tkToBill = $tkTask['status'] === 'completed' ? array_values(array_filter(work_unbilled($companyId), static fn(array $l): bool => (int) $l['task_id'] === $tkId)) : []; ?>
+            <div class="tk-row">
+                <?php if ($tkToBill !== []): ?><?= work_invoice_button($tkId, (int) $tkToBill[0]['stage_id']) ?><?php endif; ?>
+                <?php if ($tkAsked): ?><a class="button tk-soft-violet" target="_blank" rel="noopener" href="<?= e(url('admin/workspace.php?view=invoices&print=1&proforma_id=' . (int) $tkAsked['id'])) ?>"><?= icon('documents') ?><?= e((string) $tkAsked['proforma_no']) ?></a>
+                <?php elseif (work_proforma_ready() && $tkBills === [] && !in_array($tkTask['status'], ['cancelled', 'terminated'], true)): ?><a class="button tk-soft-violet" href="<?= e(url('admin/workspace.php?view=invoices&mode=proforma&task_id=' . $tkId)) ?>"><?= icon('documents') ?>Proforma invoice</a><?php endif; ?>
+            </div>
+            <?php if ($tkTask['status'] === 'completed' && (float) $tkTask['quoted_fee'] <= 0 && $tkBills === []): ?><p>No fee is written on this task. Press Edit to add it, then issue the invoice.</p><?php endif; ?>
             <?php if ($tkOpen && $tkAdvance <= 0): ?><button type="button" class="button tk-soft-green" data-open="tk-advance"><?= icon('coins') ?>Record advance</button><?php endif; ?>
         </section>
         <section class="mbw-card tk-part">
@@ -133,6 +140,7 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
                 <div><dt>Task number</dt><dd>T<?= $tkId ?></dd></div>
                 <div><dt>Start</dt><dd><?= $tkTask['start_date'] ? e(app_date((string) $tkTask['start_date'])) : 'Not set' ?></dd></div>
                 <div><dt>Due</dt><dd><?= $tkTask['due_date'] ? e(app_date((string) $tkTask['due_date'])) : 'Not set' ?></dd></div>
+                <?php if ($tkRepeat = work_repeat_of((int) ($tkTask['repeat_id'] ?? 0))): ?><div><dt>Repeats</dt><dd><?= e($tkRepeat['words']) ?></dd></div><div><dt>Next one starts</dt><dd><?= e(app_date($tkRepeat['next_on'])) ?></dd></div><?php if ($tkRepeat['next_due']): ?><div><dt>Next due</dt><dd><b><?= e(app_date($tkRepeat['next_due'])) ?></b></dd></div><?php endif; ?><?php endif; ?>
                 <?php if ($tkTask['completed_at']): ?><div><dt>Completed</dt><dd><?= e(app_date(substr((string) $tkTask['completed_at'], 0, 10))) ?></dd></div><?php endif; ?>
                 <?php if ($tkTask['team_name']): ?><div><dt>Team</dt><dd><?= e((string) $tkTask['team_name']) ?></dd></div><?php endif; ?>
                 <?php if ($tkTask['contract_no']): ?><div><dt>Contract</dt><dd><?= e((string) $tkTask['contract_no']) ?></dd></div><?php endif; ?>

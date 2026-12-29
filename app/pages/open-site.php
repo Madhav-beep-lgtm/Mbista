@@ -33,6 +33,7 @@ header('Cache-Control: no-store');
 <form id="openSite" method="post" action="<?= e(site_url($site, 'site-pass.php')) ?>">
     <input type="hidden" name="pass" value="<?= e($pass) ?>">
     <input type="hidden" name="path" value="<?= e($path) ?>">
+    <?php if ((int) ($_POST['company'] ?? 0) > 0): ?><input type="hidden" name="company" value="<?= (int) $_POST['company'] ?>"><?php endif; ?>
     <p>Opening <strong><?= e(site_title($site)) ?></strong>…</p>
     <button type="submit">Continue</button>
 </form>

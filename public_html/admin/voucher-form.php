@@ -712,6 +712,16 @@ if ($editId > 0) {
 $retry = $_SESSION['voucher_retry'] ?? null;
 unset($_SESSION['voucher_retry']);
 
+// Opened with "Issue invoice" on finished work: the client, the work and the fee are filled in.
+$billingWork = null;
+if ($editId <= 0 && !is_array($retry) && ($_GET['type'] ?? '') === 'sales' && is_string($_GET['billing_task'] ?? null) && voucher_billing_group($companyId)) {
+    foreach (voucher_billing_tasks($companyId) as $work) {
+        if ($work['task_id'] . ':' . $work['stage_id'] === $_GET['billing_task']) {
+            $billingWork = $work + ['party_id' => ensure_party_for_client($companyId, (int) $work['client_id'])];
+        }
+    }
+}
+
 $type = 'journal';
 if ($editVoucher !== null && voucher_type_exists((string) $editVoucher['voucher_type'])) {
     $type = (string) $editVoucher['voucher_type'];
@@ -911,6 +921,17 @@ if (is_array($retry) && (string) ($retry['type'] ?? '') === $type) {
     $mappedTax = get_mapped_ledger($companyId, 'default_tax_payable');
     if (($spec['value_role'] ?? '') === 'income' && $mappedTax && !empty($ledgerDirectory[(int) $mappedTax['id']]['roles']['tax'])) {
         $prefill['tax_ledger_id'] = (int) $mappedTax['id'];
+    }
+    if ($billingWork !== null) {
+        $billingAsked = work_proforma_of_task($companyId, (int) $billingWork['task_id']);
+        $billingIncome = (int) (get_mapped_ledger($companyId, 'default_service_revenue')['id'] ?? 0);
+        $prefill['party_id'] = $billingWork['party_id'];
+        $prefill['trade_mode'] = 'services';
+        $prefill['values'] = [[
+            'ledger_id' => $billingIncome, 'description' => (string) $billingWork['description'], 'amount' => (float) $billingWork['fee'], 'cost_centre' => in_array('Accounting Services', $costCentres, true) ? 'Accounting Services' : '',
+            'tax_mode' => $billingAsked && (float) $billingAsked['vat_rate'] <= 0 ? 'none' : 'exclusive', 'tax_rate' => 13,
+        ]];
+        $editNarration = 'Invoice for ' . $billingWork['description'];
     }
 }
 

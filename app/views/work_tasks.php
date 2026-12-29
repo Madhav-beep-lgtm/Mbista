@@ -128,7 +128,7 @@ $tkMode = $tkTask ? 'task' : ($editTask ? 'edit' : (($_GET['mode'] ?? '') === 'n
                     <?php foreach ($tasks as $task): ?>
                         <?php $progress = work_task_progress($task, (int) $task['stage_total'], (int) $task['stage_completed']); $due = work_task_due($task); [$priorityLabel, $priorityColour] = WORK_TASK_PRIORITY[$task['priority']] ?? ['Normal', 'blue']; [$statusLabel, $statusIcon, $statusColour] = WORK_TASK_STATUS[$task['status']]; ?>
                         <tr>
-                            <td><a href="<?= e($tkUrl(['task_id' => $task['id']])) ?>"><b><?= e((string) $task['title']) ?></b></a><small>T<?= (int) $task['id'] ?></small></td>
+                            <td><a href="<?= e($tkUrl(['task_id' => $task['id']])) ?>"><b><?= e((string) $task['title']) ?></b></a><small>T<?= (int) $task['id'] ?><?php if ($repeats = work_repeat_of((int) ($task['repeat_id'] ?? 0))): ?>, repeats, next due <?= e(app_date($repeats['next_due'] ?: $repeats['next_on'])) ?><?php endif; ?></small></td>
                             <td><?= e((string) $task['organization_name']) ?></td>
                             <td><?= $tkFaces((int) $task['id']) ?></td>
                             <td><?= work_task_pill($priorityColour, $priorityLabel) ?></td>

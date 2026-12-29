@@ -2831,6 +2831,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   .tk-page .tk-tick.is-on { border-color: #12875a; background: #12875a; color: #fff; }
   .tk-page .tk-step-staff select { width: 150px; min-height: 34px; }
   .tk-add { display: grid; grid-template-columns: minmax(0, 1fr) 110px 160px auto; gap: 10px; align-items: end; margin: 0; padding-top: 12px; border-top: 1px solid var(--tk-line); }
+  .iv-line { display: grid; grid-template-columns: minmax(0, 1fr) 90px 140px 36px; gap: 10px; align-items: end; margin-bottom: 10px; }
 
   .tk-history { display: grid; gap: 11px; }
   .tk-history li { display: flex; align-items: flex-start; gap: 10px; }
@@ -2868,6 +2869,8 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 @media screen and (max-width: 640px) {
   .tk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tk-two, .tk-add, .tk-cards { grid-template-columns: minmax(0, 1fr); }
+  .iv-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px; }
+  .iv-line > label:first-of-type { grid-column: 1 / -1; }
   .tk-step-row { grid-template-columns: minmax(0, 1fr) 90px 32px; }
   .tk-steps li { flex-wrap: wrap; }
   .tk-push { margin-left: 0; }

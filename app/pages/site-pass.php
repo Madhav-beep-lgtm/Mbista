@@ -37,5 +37,11 @@ if (!$already || (int) $already['id'] !== $userId) {
 }
 
 $path = site_pass_path((string) ($_POST['path'] ?? ''));
+// A page that belongs to one company's books (Issue invoice): open those books
+// first. Who may is decided by handle_company_switch(), as everywhere else.
+$openCompany = (int) ($_POST['company'] ?? 0);
+if ($openCompany > 0 && $path !== '' && $openCompany !== (int) current_company_id()) {
+    handle_company_switch($openCompany, role_home_path($user), $path);
+}
 header('Location: ' . site_url($site, $path !== '' ? $path : role_home_path($user)));
 exit;
