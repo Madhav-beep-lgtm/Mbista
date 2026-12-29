@@ -382,6 +382,7 @@ remember_theme_here(current_theme());
             <a class="<?= $headerScript === 'insights.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/insights.php')) ?>"><?= icon('insights') ?>Website Insights</a>
             <?php $headerNewWebsiteMessages = table_exists('contacts') ? (int) db()->query("SELECT COUNT(*) FROM contacts WHERE status = 'new'")->fetchColumn() : 0; ?>
             <a class="<?= $headerScript === 'website-messages.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/website-messages.php')) ?>"><?= icon('messages') ?>Website Messages<?php if ($headerNewWebsiteMessages > 0): ?> <span class="mbw-pill tone-blue"><?= $headerNewWebsiteMessages ?></span><?php endif; ?></a>
+            <a class="<?= $headerScript === 'deleted-messages.php' ? 'is-active' : '' ?>" href="<?= e(url('platform/deleted-messages.php')) ?>"><?= icon('history') ?>Deleted Messages</a>
             <?php // Report emails are not a platform matter. A schedule belongs
                   // to the company whose figures it sends, so it lives in that
                   // company's Settings — reached by opening the company, which

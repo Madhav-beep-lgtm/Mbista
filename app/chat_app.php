@@ -230,12 +230,21 @@ function chat_message_saved(int $messageId): void
         $stmt = db()->prepare("SELECT u.id, u.name FROM message_thread_participants p INNER JOIN users u ON u.id = p.user_id WHERE p.thread_id = ? AND u.id <> ? AND u.status = 'active'");
         $stmt->execute([(int) $message['thread_id'], (int) $message['sender_id']]);
         $people = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
-        foreach (chat_mentioned_ids((string) $message['body'], $people) as $userId) {
-            db()->prepare('INSERT IGNORE INTO message_mentions (message_id, user_id) VALUES (?, ?)')->execute([$messageId, $userId]);
-        }
+        chat_mentions_save($messageId);
         chat_push_users(array_map('intval', array_keys($people)));
     } catch (Throwable $exception) {
         error_log('chat message ' . $messageId . ': ' . $exception->getMessage());
+    }
+}
+
+/** Note who is tagged in a message, out of the other people in its chat. */
+function chat_mentions_save(int $messageId): void
+{
+    $stmt = db()->prepare("SELECT u.id, u.name, m.body FROM messages m INNER JOIN message_thread_participants p ON p.thread_id = m.thread_id AND p.user_id <> m.sender_id INNER JOIN users u ON u.id = p.user_id WHERE m.id = ? AND u.status = 'active'");
+    $stmt->execute([$messageId]);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rows !== [] ? chat_mentioned_ids((string) $rows[0]['body'], array_column($rows, 'name', 'id')) : [] as $userId) {
+        db()->prepare('INSERT IGNORE INTO message_mentions (message_id, user_id) VALUES (?, ?)')->execute([$messageId, $userId]);
     }
 }
 
@@ -456,7 +465,7 @@ function chat_push_latest(int $userId): ?array
         INNER JOIN message_threads t ON t.id = m.thread_id AND t.company_id = ?
         INNER JOIN users u ON u.id = m.sender_id
         LEFT JOIN client_profiles cp ON cp.id = t.client_id
-        WHERE p.user_id = ? AND (p.last_read_at IS NULL OR m.created_at > p.last_read_at)
+        WHERE p.user_id = ? AND (p.last_read_at IS NULL OR m.created_at > p.last_read_at) AND " . chat_seen_sql('m', 'p.user_id') . "
         ORDER BY m.id DESC LIMIT 1");
     $stmt->execute([attendance_firm_id(), $userId]);
     $message = $stmt->fetch(PDO::FETCH_ASSOC);

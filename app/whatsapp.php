@@ -532,7 +532,7 @@ function wa_dispatch_messages(): int
         INNER JOIN message_threads t ON t.id = m.thread_id
         LEFT JOIN users u ON u.id = m.sender_id
         LEFT JOIN client_profiles cp ON cp.id = t.client_id
-        WHERE m.id > :after ORDER BY m.id LIMIT 100');
+        WHERE m.id > :after' . (chat_messages_ready() ? ' AND m.deleted_at IS NULL AND m.view_request_id IS NULL' : '') . ' ORDER BY m.id LIMIT 100');
     foreach ($rows as $row) {
         $body = wa_clip((string) $row['body']) . (!empty($row['attachment_name']) ? "\n[Attachment: " . $row['attachment_name'] . ']' : '');
         $who = trim((string) ($row['organization_name'] ?: $row['sender_name']));

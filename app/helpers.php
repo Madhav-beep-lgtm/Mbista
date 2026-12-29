@@ -973,6 +973,7 @@ function site_for_path(string $path): string
         'dashboard.php' => true,
         'attachment-download.php' => true,
         'message-reply.php' => true,
+        'message-permission.php' => true,
         'approve-leave.php' => true,
         'approve-attendance.php' => true,
     ];
@@ -8905,6 +8906,7 @@ function message_reply_send(array $context, string $body): ?string
         return 'Too many messages in a short time. Please wait 10 minutes, or reply in the portal.';
     }
     db()->prepare('INSERT INTO messages (thread_id, sender_id, body) VALUES (?, ?, ?)')->execute([$threadId, $userId, $body]);
+    chat_set_reply((int) db()->lastInsertId(), (int) $context['message_id']);
     db()->prepare('UPDATE message_threads SET updated_at = NOW(), is_archived = 0 WHERE id = ?')->execute([$threadId]);
     // Read up to the message they answered. Anything newer stays unread.
     db()->prepare('UPDATE message_thread_participants SET last_read_at = GREATEST(COALESCE(last_read_at, ?), ?) WHERE thread_id = ? AND user_id = ?')
@@ -8926,7 +8928,7 @@ function unread_message_thread_count(int $userId): int
         INNER JOIN messages m ON m.thread_id = mtp.thread_id
         WHERE mtp.user_id = :user_id
           AND m.sender_id <> :user_id2
-          AND (mtp.last_read_at IS NULL OR m.created_at > mtp.last_read_at)');
+          AND (mtp.last_read_at IS NULL OR m.created_at > mtp.last_read_at) AND ' . chat_seen_sql('m', 'mtp.user_id'));
     $stmt->execute(['user_id' => $userId, 'user_id2' => $userId]);
 
     return (int) $stmt->fetchColumn();

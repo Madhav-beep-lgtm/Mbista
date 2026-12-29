@@ -2,14 +2,173 @@
  * page, and @ tags a person. Used by the portal page and by the Messages app
  * (work site, /chat/). Without this file the page still works, by reloading. */
 (function () {
-    var app = document.querySelector('[data-chat-live]');
+    var app = document.querySelector('[data-chat-app]');
     if (!app || !window.fetch) { return; }
-    var url = app.getAttribute('data-chat-live');
+    var url = app.getAttribute('data-chat-live'), live = url !== null;
     var thread = Number(app.getAttribute('data-chat-thread')) || 0;
     var last = Number(app.getAttribute('data-chat-last')) || 0;
     var body = app.querySelector('[data-chat-body]');
     var composer = app.querySelector('[data-chat-composer]');
     var list = app.querySelector('.chat-list');
+
+    // ---- sent, delivered, read ---------------------------------------------
+    var receipts = {};
+    try { receipts = JSON.parse(app.getAttribute('data-chat-receipts') || '{}') || {}; } catch (e) {}
+    function paint() {
+        app.querySelectorAll('.chat-tick').forEach(function (tick) {
+            var at = tick.getAttribute('data-at');
+            var read = receipts.read && receipts.read >= at, arrived = read || (receipts.delivered && receipts.delivered >= at);
+            var word = read ? 'Read' : (arrived ? 'Delivered' : 'Sent');
+            tick.classList.toggle('is-delivered', !!arrived);
+            tick.classList.toggle('is-read', !!read);
+            tick.title = word;
+            tick.setAttribute('aria-label', word);
+        });
+    }
+    paint();
+
+    // ---- reply, edit, delete -----------------------------------------------
+    var doing = composer && composer.querySelector('[data-chat-doing]');
+    var box = composer && composer.querySelector('[data-chat-text]');
+    var field = function (name, value) {
+        var input = composer.querySelector('input[name="' + name + '"]');
+        if (!input) { input = document.createElement('input'); input.type = 'hidden'; input.name = name; composer.appendChild(input); }
+        input.value = value;
+    };
+    var editing = 0, usualAction = composer ? composer.querySelector('input[name="action"]').value : '', draft = '';
+    function start(title, words) {
+        doing.querySelector('b').textContent = title;
+        doing.querySelector('span').textContent = words;
+        doing.hidden = false;
+        box.focus({ preventScroll: true });
+    }
+    function done(keepText) {
+        if (!composer || !doing) { return; }
+        if (editing && !keepText) { box.value = draft; }
+        editing = 0;
+        composer.classList.remove('is-editing');
+        field('action', usualAction);
+        field('reply_to', '');
+        doing.hidden = true;
+        box.dispatchEvent(new Event('input'));
+    }
+    function wordsOf(row) {
+        var text = row.querySelector('.chat-text');
+        return text ? text.innerText.replace(/\s+/g, ' ').trim().slice(0, 140) : '';
+    }
+    if (doing) { doing.querySelector('button').addEventListener('click', function () { done(false); }); }
+
+    var menu = document.createElement('div');
+    menu.className = 'chat-menu';
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    app.appendChild(menu);
+    var opener = null;
+    function shut(focus) {
+        if (menu.hidden) { return; }
+        menu.hidden = true;
+        if (opener) { opener.removeAttribute('aria-expanded'); if (focus) { opener.focus(); } }
+    }
+    function remove(row, scope) {
+        var both = row.hasAttribute('data-two') ? 'both of you' : 'everyone';
+        if (!confirm(scope === 'all' ? 'Delete this message for ' + both + '?' : 'Delete this message for you only? The others will still see it.')) { return; }
+        var data = new FormData();
+        data.append('csrf_token', composer.querySelector('input[name="csrf_token"]').value);
+        data.append('action', 'delete_message');
+        data.append('message_id', row.getAttribute('data-id'));
+        data.append('scope', scope);
+        if (!live) {
+            var form = document.createElement('form');
+            form.method = 'post';
+            data.forEach(function (value, name) { var i = document.createElement('input'); i.type = 'hidden'; i.name = name; i.value = value; form.appendChild(i); });
+            document.body.appendChild(form);
+            form.submit();
+            return;
+        }
+        complain(composer, '');
+        post(composer, data).then(function () {
+            if (scope === 'me') { row.remove(); }
+            return ask().catch(function () {});
+        }).catch(function (error) { complain(composer, error.message); });
+    }
+    function info(row) {
+        var at = row.querySelector('.chat-tick').getAttribute('data-at');
+        menu.textContent = '';
+        receipts.people.forEach(function (p) {
+            var line = document.createElement('p'), state = document.createElement('small');
+            line.textContent = p.name;
+            state.textContent = p.read >= at ? 'Read' : (p.delivered >= at ? 'Delivered' : 'Not delivered yet');
+            line.appendChild(state);
+            menu.appendChild(line);
+        });
+        place();
+    }
+    function place() {
+        var b = opener.getBoundingClientRect();
+        menu.style.left = Math.max(8, Math.min(b.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+        menu.style.top = Math.max(8, b.bottom + 4 + menu.offsetHeight > window.innerHeight ? b.top - menu.offsetHeight - 4 : b.bottom + 4) + 'px';
+    }
+    if (body && composer && doing) {
+        body.addEventListener('click', function (event) {
+            var quote = event.target.closest('[data-chat-quote]');
+            if (quote) {
+                event.preventDefault();
+                var first = body.querySelector('.chat-msg[data-id="' + quote.getAttribute('data-chat-quote') + '"]');
+                if (first) { first.scrollIntoView({ block: 'center', behavior: 'smooth' }); first.classList.add('is-found'); setTimeout(function () { first.classList.remove('is-found'); }, 1600); }
+                return;
+            }
+            var button = event.target.closest('[data-chat-more]');
+            if (!button) { return; }
+            if (!menu.hidden && opener === button) { shut(); return; }
+            shut();
+            opener = button;
+            var row = button.closest('.chat-msg'), can = row.getAttribute('data-can').split(' ');
+            var actions = {
+                reply: ['Reply', function () { done(false); field('reply_to', row.getAttribute('data-id')); start('Replying to ' + row.getAttribute('data-from'), wordsOf(row)); }],
+                edit: ['Edit', function () {
+                    done(false);
+                    draft = box.value;
+                    editing = Number(row.getAttribute('data-id'));
+                    composer.classList.add('is-editing');
+                    field('action', 'edit_message');
+                    field('message_id', editing);
+                    box.value = row.getAttribute('data-text');
+                    start('Editing your message', wordsOf(row));
+                    box.setSelectionRange(box.value.length, box.value.length);
+                    box.dispatchEvent(new Event('input'));
+                }],
+                me: ['Delete for me', function () { remove(row, 'me'); }],
+                all: [row.hasAttribute('data-two') ? 'Delete for both' : 'Delete for everyone', function () { remove(row, 'all'); }]
+            };
+            menu.textContent = '';
+            var add = function (text, act, bad) {
+                var item = document.createElement('button');
+                item.type = 'button';
+                item.setAttribute('role', 'menuitem');
+                item.textContent = text;
+                if (bad) { item.className = 'is-bad'; }
+                item.addEventListener('click', act);
+                menu.appendChild(item);
+            };
+            can.forEach(function (name) { add(actions[name][0], function () { shut(); actions[name][1](); }, name === 'me' || name === 'all'); });
+            if (row.querySelector('.chat-tick') && receipts.people && receipts.people.length > 0) { add('Who has read it', function () { info(row); }); }
+            menu.hidden = false;
+            button.setAttribute('aria-expanded', 'true');
+            place();
+            menu.querySelector('button').focus({ preventScroll: true });
+        });
+        document.addEventListener('pointerdown', function (event) { if (!event.target.closest('.chat-menu, [data-chat-more]')) { shut(); } });
+        body.addEventListener('scroll', function () { shut(); });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') { if (!menu.hidden) { shut(true); } else if (!doing.hidden) { done(false); } return; }
+            if (menu.hidden || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) { return; }
+            var items = Array.prototype.slice.call(menu.querySelectorAll('button')), at = items.indexOf(document.activeElement);
+            if (items.length === 0) { return; }
+            event.preventDefault();
+            items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+        });
+    }
+    if (!live) { return; }
 
     // ---- new messages ------------------------------------------------------
     var asking = null, again = false, timer = 0, lastTouch = Date.now();
@@ -25,6 +184,23 @@
             var filter = app.querySelector('[data-chat-filter]');
             if (filter && filter.value !== '') { filter.dispatchEvent(new Event('input')); }
         }
+        if (data.receipts) { receipts = data.receipts; }
+        if (body && data.changed) {
+            var fresh = document.createElement('div');
+            fresh.innerHTML = data.changed;
+            Array.prototype.slice.call(fresh.querySelectorAll('.chat-msg')).forEach(function (row) {
+                var old = body.querySelector('.chat-msg[data-id="' + row.getAttribute('data-id') + '"]');
+                if (!old || old.outerHTML === row.outerHTML) { return; }
+                if (!old.classList.contains('is-first')) {
+                    row.classList.remove('is-first');
+                    var name = row.querySelector('.chat-sender');
+                    if (name) { name.remove(); }
+                }
+                if (opener && old.contains(opener)) { shut(); }
+                old.replaceWith(row);
+            });
+        }
+        paint();
         if (!body || !data.messages || data.last <= last) { return; }
         var stick = atBottom();
         var box = document.createElement('div');
@@ -33,12 +209,13 @@
         var waiting = body.querySelector('.chat-msg.is-waiting');
         while (box.firstElementChild) { body.insertBefore(box.firstElementChild, waiting); }
         last = data.last;
+        paint();
         if (stick) { toBottom(); }
     }
     /** Asks once; a second request while one is running is asked right after it. */
     function ask() {
         if (asking) { again = true; return asking; }
-        asking = fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 'poll=1&thread_id=' + thread + '&after=' + last, { headers: { 'X-Chat': '1' }, credentials: 'same-origin', cache: 'no-store' })
+        asking = fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 'poll=1&thread_id=' + thread + '&after=' + last + (receipts.now ? '&since=' + encodeURIComponent(receipts.now) : ''), { headers: { 'X-Chat': '1' }, credentials: 'same-origin', cache: 'no-store' })
             .then(function (r) { if (!r.ok || r.redirected) { throw new Error('signed out'); } return r.json(); })
             .then(show)
             .finally(function () {
@@ -132,6 +309,17 @@
         var text = composer.querySelector('[data-chat-text]'), file = composer.querySelector('[data-chat-file]');
         var words = text.value.trim();
         if (words === '') { return; }
+        if (editing) {
+            form.dataset.busy = '1';
+            post(composer, data).then(function () {
+                box.value = draft;
+                done(true);
+                return ask().catch(function () {});
+            }).catch(function (error) { complain(composer, error.message); }).then(function () { form.dataset.busy = ''; });
+            return;
+        }
+        var answering = data.get('reply_to') || '', quoted = [doing.querySelector('b').textContent, doing.querySelector('span').textContent];
+        done(true);
         var row = bubble(words, file && file.files[0] ? file.files[0].name : '');
         text.value = '';
         text.dispatchEvent(new Event('input'));
@@ -147,6 +335,7 @@
             complain(composer, error.message);
             // Give the words back, before anything typed since.
             text.value = words + (text.value !== '' ? '\n' + text.value : '');
+            if (answering !== '' && !editing) { field('reply_to', answering); start(quoted[0], quoted[1]); }
             text.dispatchEvent(new Event('input'));
         });
     }, true);
@@ -154,8 +343,7 @@
     // ---- tagging a person with @ -------------------------------------------
     var people = [];
     try { people = JSON.parse((composer && composer.getAttribute('data-chat-people')) || '[]'); } catch (e) {}
-    if (people.length > 0) {
-        var box = composer.querySelector('[data-chat-text]');
+    if (people.length > 0) { (function () {
         var menu = document.createElement('div');
         menu.className = 'chat-at-menu';
         menu.setAttribute('role', 'listbox');
@@ -232,7 +420,7 @@
             name = name.textContent.replace(/^@/, '').trim().toLowerCase();
             people.forEach(function (person) { if (person.toLowerCase() === name) { insert(person, box.selectionStart); } });
         });
-    }
+    })(); }
 
     // ---- the app on a phone: keep the typing box above the keyboard ----------
     if (app.closest('.chat-standalone') && window.visualViewport) {

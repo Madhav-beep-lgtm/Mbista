@@ -56,7 +56,7 @@ $emailPageBody = static function () use ($context, $sent, $error, $body, $token,
             <p>You are replying as <strong><?= e((string) $context['user_name']) ?></strong>.</p>
             <div class="reply-quote">
                 <small><?= e((string) $context['sender_name']) ?> wrote:</small>
-                <?= nl2br(e((string) $context['body'])) ?>
+                <?= trim((string) $context['body']) !== '' ? nl2br(e((string) $context['body'])) : e(MESSAGE_DELETED_TEXT) ?>
                 <?php if (!empty($context['attachment_name'])): ?><small>File attached: <?= e((string) $context['attachment_name']) ?>. Open the chat to see it.</small><?php endif; ?>
             </div>
             <?php if ($error !== null): ?><div class="reply-error" role="alert"><?= e($error) ?></div><?php endif; ?>
