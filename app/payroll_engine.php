@@ -217,6 +217,27 @@ function payroll_company_employees(int $companyId, bool $activeOnly = true): arr
     return $stmt->fetchAll();
 }
 
+/** Staff logins of the company that nobody has added to payroll yet. */
+function payroll_staff_not_added(int $companyId): array
+{
+    $stmt = db()->prepare("SELECT u.id, u.name FROM users u WHERE u.company_id = ? AND u.role = 'staff' AND u.status = 'active'
+        AND NOT EXISTS (SELECT 1 FROM payroll_employees pe WHERE pe.user_id = u.id AND pe.company_id = u.company_id) ORDER BY u.name");
+    $stmt->execute([$companyId]);
+
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/** Runs whose saved total is more than the people still on them: somebody's payroll record was deleted later. */
+function payroll_runs_missing_people(int $companyId): array
+{
+    $stmt = db()->prepare("SELECT r.id, r.period_label, fy.label AS year_label, r.total_gross - COALESCE(SUM(l.gross), 0) AS missing
+        FROM payroll_runs r INNER JOIN fiscal_years fy ON fy.id = r.fiscal_year_id LEFT JOIN payroll_run_lines l ON l.run_id = r.id
+        WHERE r.company_id = ? AND r.status <> 'cancelled' GROUP BY r.id, r.period_label, fy.label, r.total_gross HAVING missing > 0.05 ORDER BY r.id");
+    $stmt->execute([$companyId]);
+
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
 /** All pay components of a company with their accounting mappings. */
 function payroll_component_catalog(int $companyId, bool $activeOnly = true): array
 {

@@ -187,7 +187,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     </td>
                     <td>
                         <?php if ($canApprove && (int) $week['consumed_days'] === 0 && (string) $week['status'] !== 'approved'): ?>
-                            <details class="pr-adjust" style="position:relative;display:inline-block">
+                            <details class="pr-adjust" data-pop="Approve overtime" style="position:relative;display:inline-block">
                                 <summary class="button secondary" style="list-style:none;cursor:pointer">Approve…</summary>
                                 <form method="post" style="position:absolute;right:0;z-index:40;margin-top:6px;width:250px;display:grid;gap:8px;padding:12px;background:var(--mbw-card,#fff);border:1px solid var(--mbw-line,rgba(0,0,0,.16));border-radius:10px;box-shadow:0 14px 34px rgba(0,0,0,.22)">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">

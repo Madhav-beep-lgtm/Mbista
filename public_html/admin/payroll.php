@@ -797,6 +797,8 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 .prx-grid label { display: grid; gap: 6px; font-weight: 600; font-size: var(--font-size-sm); }
 .prx-grid label i { font-style: normal; font-weight: 400; color: var(--color-text-muted); }
 .prx-grid .prx-wide { grid-column: 1 / -1; }
+.prx-left-out { padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--mbw-primary-soft); font-size: 13px; }
+.prx-left-out p { margin: 0 0 4px; }
 .prx-pickemp { max-height: 220px; overflow: auto; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-control); }
 .prx-pickemp label { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-weight: 500; }
 .prx-facts { display: grid; margin: 0; }
@@ -1578,6 +1580,18 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <?php endforeach; ?>
                 <?php if ($rosterForRun === []): ?><p>No employees enrolled yet.</p><?php endif; ?>
             </div>
+            <?php
+            // Say who is left out and why, instead of a list that is silently short.
+            $rosterInactive = array_column(array_filter(payroll_company_employees($companyId, false), static fn (array $row): bool => $row['status'] !== 'active'), 'person_name');
+            $rosterNotAdded = array_column(payroll_staff_not_added($companyId), 'name');
+            ?>
+            <?php if ($rosterNotAdded !== [] || $rosterInactive !== []): ?>
+            <div class="prx-wide prx-left-out">
+                <?php if ($rosterNotAdded !== []): ?><p><b>Not added to payroll yet:</b> <?= e(implode(', ', $rosterNotAdded)) ?></p><?php endif; ?>
+                <?php if ($rosterInactive !== []): ?><p><b>Marked inactive:</b> <?= e(implode(', ', $rosterInactive)) ?></p><?php endif; ?>
+                <a href="<?= e(url('admin/payroll-employees.php')) ?>">Open Payroll Employees</a>
+            </div>
+            <?php endif; ?>
             <label>Pay date<input type="date" name="pay_date" value="<?= e(date('Y-m-d')) ?>"></label>
             <label><span>Voucher date <i>optional</i></span><input type="date" name="voucher_date" title="Accounting date for the payroll postings. Leave blank to use the pay date."></label>
             <label class="prx-wide"><span>Label <i>optional, defaults to the month name</i></span><input type="text" name="period_label" maxlength="60" placeholder="For example, Dashain bonus"></label>

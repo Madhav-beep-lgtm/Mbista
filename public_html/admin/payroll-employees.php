@@ -543,6 +543,9 @@ if ($editEmployee ?? null) {
     }
 }
 
+// "Add to payroll" opens the form with this staff login already chosen.
+$enrolUserId = $editEmployee ? 0 : (int) ($_GET['enrol'] ?? 0);
+
 $editAssignments = [];
 if ($editEmployee) {
     $ecStmt = db()->prepare('SELECT * FROM payroll_employee_components WHERE payroll_employee_id = :pe');
@@ -581,7 +584,7 @@ $pageHero = ['icon' => 'users'];
 $bodyClass = 'admin-layout accounting-module-page payroll-page';
 include __DIR__ . '/../../app/views/partials/admin_header.php';
 ?>
-<section class="mbw-card" <?= $editEmployee ? 'data-collapsible' : 'data-form-popup data-popup-label="Add employee"' ?> aria-label="Enrol employee">
+<section class="mbw-card" <?= $editEmployee ? 'data-collapsible' : 'data-form-popup data-popup-label="Add employee" data-popup-open="' . ($enrolUserId > 0 ? '1' : '0') . '" data-popup-home="' . e(url('admin/payroll-employees.php')) . '"' ?> aria-label="Enrol employee">
     <div class="mbw-card-head">
         <h2><?= $editEmployee ? 'Edit payroll profile' : 'Add employee to payroll' ?></h2>
         <div class="mbw-card-tools">
@@ -598,7 +601,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         // mode, login-less ones in "new" mode. Fresh forms default to "new"
         // (add an employee for payroll, optionally give them a user ID).
         $peEditHasUser = (int) ($editEmployee['user_id'] ?? 0) > 0;
-        $peIdentityMode = $editEmployee ? ($peEditHasUser ? 'existing' : 'new') : 'new';
+        $peIdentityMode = $editEmployee ? ($peEditHasUser ? 'existing' : 'new') : ($enrolUserId > 0 ? 'existing' : 'new');
         ?>
         <label>Employee identity
             <select name="identity_mode" id="pe-identity-mode">
@@ -610,7 +613,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <select name="user_id" id="pe-user-select">
                 <option value="">Select existing user...</option>
                 <?php foreach ($eligibleUsers as $eligibleUser): ?>
-                    <option value="<?= e((int) $eligibleUser['id']) ?>" <?= (int) ($editEmployee['user_id'] ?? 0) === (int) $eligibleUser['id'] ? 'selected' : '' ?>>
+                    <option value="<?= e((int) $eligibleUser['id']) ?>" <?= (int) ($editEmployee['user_id'] ?? $enrolUserId) === (int) $eligibleUser['id'] ? 'selected' : '' ?>>
                         <?= e($eligibleUser['name'] . ' — ' . ($eligibleUser['role'] === 'customer' ? 'Client' : ucfirst((string) $eligibleUser['role'])) . ($eligibleUser['company_name'] ? ' (' . $eligibleUser['company_name'] . ')' : '')) ?>
                     </option>
                 <?php endforeach; ?>
@@ -843,6 +846,21 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 </section>
 <?php endif; ?>
 
+<?php $peMissing = payroll_runs_missing_people($companyId); $peNotAdded = payroll_staff_not_added($companyId); ?>
+<?php if ($peMissing !== []): ?>
+<section class="mbw-card" aria-label="People missing from payroll runs">
+    <div class="mbw-card-head"><h2>People are missing from past payroll runs</h2></div>
+    <p>The saved total of these runs is more than the employees still listed on them. This happens when an employee's login was deleted, which removed the payroll record as well.</p>
+    <ul><?php foreach ($peMissing as $missingRun): ?><li><a href="<?= e(url('admin/payroll.php?run=' . (int) $missingRun['id'])) ?>"><?= e($missingRun['period_label'] . ' (' . $missingRun['year_label'] . ')') ?></a>: gross pay of <?= e(money_text((float) $missingRun['missing'], $sym)) ?> has no employee</li><?php endforeach; ?></ul>
+</section>
+<?php endif; ?>
+<?php if ($peNotAdded !== []): ?>
+<section class="mbw-card" aria-label="Staff not added to payroll">
+    <div class="mbw-card-head"><h2>Staff not added to payroll (<?= count($peNotAdded) ?>)</h2></div>
+    <p>They have a staff login but no salary details, so payroll runs leave them out.</p>
+    <div class="pe-not-added"><?php foreach ($peNotAdded as $person): ?><a class="button secondary" href="<?= e(url('admin/payroll-employees.php?enrol=' . (int) $person['id'])) ?>"><?= icon('plus') ?><?= e($person['name']) ?></a><?php endforeach; ?></div>
+</section>
+<?php endif; ?>
 <section class="mbw-card" data-collapsible aria-label="Enrolled employees">
     <div class="mbw-card-head"><h2>Enrolled Employees (<?= count($employees) ?>)</h2></div>
     <div style="overflow-x:auto">
@@ -877,6 +895,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 </section>
 
 <style>
+.pe-not-added{display:flex;flex-wrap:wrap;gap:8px}
 .pr-adjust{position:relative}
 .pr-adjust>summary{list-style:none;cursor:pointer}.pr-adjust>summary::-webkit-details-marker{display:none}
 .pr-adjust-form{position:absolute;right:0;z-index:40;margin-top:6px;display:grid;gap:8px;padding:12px;text-align:left;
@@ -884,9 +903,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 .pr-adjust-form label{display:grid;gap:3px;font-size:12px;font-weight:600}
 .pr-adjust-form input{min-height:34px}.pr-adjust-form small{color:var(--mbw-muted,#5b6b64);font-weight:400;font-size:11px}
 </style>
-<section class="mbw-card" data-collapsible aria-label="Advances and loans">
-    <div class="mbw-card-head"><h2>Advances / Loans</h2></div>
-    <form method="post" class="workspace-form-grid" style="margin-bottom:14px">
+<section class="mbw-card" data-form-popup data-popup-label="New advance" aria-label="New advance">
+    <div class="mbw-card-head"><h2>New advance or loan</h2></div>
+    <form method="post" class="workspace-form-grid">
         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="action" value="save_loan">
         <label>Employee
@@ -901,8 +920,11 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <label>Principal<input type="number" step="0.01" min="0.01" name="principal" required></label>
         <label>Monthly installment<input type="number" step="0.01" min="0.01" name="monthly_installment" required></label>
         <label>Issued on<input type="date" name="issued_on" value="<?= e(date('Y-m-d')) ?>"></label>
-        <button type="submit"><?= icon('plus') ?>Record Advance</button>
+        <div class="form-end workspace-span-2"><button type="submit"><?= icon('plus') ?>Record Advance</button></div>
     </form>
+</section>
+<section class="mbw-card" data-collapsible aria-label="Advances and loans">
+    <div class="mbw-card-head"><h2>Advances and loans</h2></div>
     <div style="overflow-x:auto">
     <table>
         <thead><tr><th>Employee</th><th>Title</th><th class="is-numeric">Principal</th><th class="is-numeric">Balance</th><th class="is-numeric">Installment</th><th>Status</th><th></th></tr></thead>
@@ -924,9 +946,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                 <input type="hidden" name="loan_id" value="<?= e((int) $loan['id']) ?>">
                                 <button type="submit" class="button secondary"><?= $loan['status'] === 'paused' ? 'Resume' : 'Pause' ?></button>
                             </form>
-                            <details class="pr-adjust" style="display:inline-block">
+                            <details class="pr-adjust" data-pop="Record a repayment: <?= e($loan['person_name']) ?>" style="display:inline-block">
                                 <summary class="button secondary" style="display:inline-flex;align-items:center">Repay…</summary>
-                                <form method="post" class="pr-adjust-form" style="width:250px" data-confirm="Record a manual repayment against this advance? Dr Bank / Cr Employee Advance is posted.">
+                                <form method="post" class="pr-adjust-form" data-confirm="Record a manual repayment against this advance? Dr Bank / Cr Employee Advance is posted.">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="action" value="repay_loan">
                                     <input type="hidden" name="loan_id" value="<?= e((int) $loan['id']) ?>">

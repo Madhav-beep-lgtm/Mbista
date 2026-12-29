@@ -408,6 +408,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !in_array((string) ($_POST['action'
             redirect('admin/users.php');
         }
 
+        // Deleting a login also deletes its payroll, salary sheets and attendance.
+        // Somebody who has any of these is suspended, so nothing is lost.
+        if (user_linked_record_count($deleteId) > 0) {
+            db()->prepare("UPDATE users SET status = 'inactive' WHERE id = ? AND company_id = ?")->execute([$deleteId, $companyId]);
+            revoke_user_sessions($deleteId);
+            log_activity('user', $deleteId, 'status_changed', 'Suspended instead of deleted: records are linked to this user.', (int) ($currentAdmin['id'] ?? 0));
+            flash('success', 'This user has records (payroll, attendance, messages or client work), so the login was suspended instead of deleted. Nothing was lost.');
+            redirect('admin/users.php?view=' . $deleteId);
+        }
+
         $stmt = db()->prepare('DELETE FROM users WHERE id = :id AND company_id = :company_id');
         $stmt->execute([
             'id' => $deleteId,

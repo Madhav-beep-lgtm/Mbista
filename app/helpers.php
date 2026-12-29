@@ -9807,6 +9807,31 @@ function client_profile_linked_record_count(int $clientId): int
     return $count;
 }
 
+/**
+ * Records the database would delete together with a login: payroll, salary
+ * sheets, attendance, leave, messages, papers. Access rights and saved
+ * sign-ins are not counted; they mean nothing without the login.
+ */
+function user_linked_record_count(int $userId, array $skip = []): int
+{
+    $skip = array_merge($skip, ['client_portal_users', 'company_memberships', 'password_resets', 'staff_permissions', 'user_remember_tokens',
+        'staff_client_accounting_access', 'message_thread_participants', 'attendance_devices', 'team_members', 'staff_profiles']);
+    $rows = db()->query("SELECT k.TABLE_NAME, k.COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE k
+        INNER JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME
+        WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME = 'users' AND r.DELETE_RULE = 'CASCADE'")->fetchAll(PDO::FETCH_NUM);
+    $count = 0;
+    foreach ($rows as [$table, $column]) {
+        if (in_array($table, $skip, true) || !preg_match('/^[A-Za-z0-9_]+$/', $table . $column)) {
+            continue;
+        }
+        $check = db()->prepare('SELECT COUNT(*) FROM `' . $table . '` WHERE `' . $column . '` = ?');
+        $check->execute([$userId]);
+        $count += (int) $check->fetchColumn();
+    }
+
+    return $count;
+}
+
 /** Suspend or re-activate a client and its sign-in together. */
 function client_profile_set_status(int $clientId, bool $active, int $actorId): void
 {
@@ -9837,7 +9862,7 @@ function client_profile_delete_or_suspend(int $clientId, int $actorId): string
     if ($userId === false) {
         throw new RuntimeException('Client not found.');
     }
-    if (client_profile_linked_record_count($clientId) > 0) {
+    if (client_profile_linked_record_count($clientId) > 0 || ((int) $userId > 0 && user_linked_record_count((int) $userId, ['client_profiles']) > 0)) {
         client_profile_set_status($clientId, false, $actorId);
         return 'This client has records (work, documents, messages or books), so it was suspended instead of deleted. Nothing was lost.';
     }

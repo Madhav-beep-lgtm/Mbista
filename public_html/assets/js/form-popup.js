@@ -81,6 +81,32 @@
         launch.addEventListener('click', openDialog);
         if (card.dataset.popupOpen === '1' || card.querySelector('.field-error, .is-invalid')) { openDialog(); } else { openForHash(); }
     }
+    // A small form inside a table row opens as a dialog: a table that scrolls
+    // sideways cut it off. The form itself is moved, so it submits as before.
+    function setupPop(details) {
+        var form = details.querySelector('form'), summary = details.querySelector('summary');
+        if (!form || !summary || !window.HTMLDialogElement) { return; }
+        var dialog = document.createElement('dialog');
+        dialog.className = 'tk-dialog pop-dialog';
+        var heading = document.createElement('h2');
+        heading.textContent = details.dataset.pop;
+        form.removeAttribute('style');
+        form.classList.remove('pr-adjust-form');
+        var close = document.createElement('button');
+        close.type = 'button'; close.className = 'button secondary'; close.textContent = 'Cancel';
+        var row = document.createElement('div');
+        row.className = 'tk-row';
+        var submit = form.querySelector('button[type="submit"]');
+        form.appendChild(row);
+        if (submit) { submit.classList.add('button'); row.appendChild(submit); }
+        row.appendChild(close);
+        dialog.appendChild(heading);
+        dialog.appendChild(form);
+        document.body.appendChild(dialog);
+        summary.addEventListener('click', function (event) { event.preventDefault(); dialog.showModal(); });
+        close.addEventListener('click', function () { dialog.close(); });
+        dialog.addEventListener('click', function (event) { if (event.target === dialog) { dialog.close(); } });
+    }
     function boot() {
         document.querySelectorAll('[data-head-action]').forEach(function (node) {
             var from = node.parentNode, actions = headActions();
@@ -89,6 +115,7 @@
             if (from.children.length === 0 && text(from) === '') { from.remove(); }
         });
         document.querySelectorAll('[data-form-popup]').forEach(setup);
+        document.querySelectorAll('details[data-pop]').forEach(setupPop);
     }
     // This script is loaded at the foot of the document, so by the time it
     // runs the cards it is looking for have already been parsed. Waiting for
