@@ -65,6 +65,7 @@ $tkBack = $tkEdit ? $tkUrl(['task_id' => (int) $tkEdit['id']]) : $tkUrl();
                     <?php foreach ($teams as $team): if ((int) $team['is_active'] !== 1 && (int) ($tkEdit['team_id'] ?? 0) !== (int) $team['id']) { continue; } ?><option value="<?= (int) $team['id'] ?>" <?= (int) ($tkEdit['team_id'] ?? 0) === (int) $team['id'] ? 'selected' : '' ?>><?= e((string) $team['name']) ?></option><?php endforeach; ?>
                 </select>
             </label>
+            <?= work_reviewer_field($staffUsers, (int) ($tkEdit['reviewer_user_id'] ?? 0)) ?>
         </section>
         <?php endif; ?>
     </div>
@@ -78,7 +79,7 @@ $tkBack = $tkEdit ? $tkUrl(['task_id' => (int) $tkEdit['id']]) : $tkUrl();
             <?php if ($tkEdit): ?>
                 <label>Status
                     <select name="status" class="no-search">
-                        <?php foreach ($allowedTaskStatus as $key): ?><?php if ($key === 'terminated' && $tkEdit['status'] !== 'terminated') { continue; } ?><option value="<?= $key ?>" <?= $tkEdit['status'] === $key ? 'selected' : '' ?>><?= e(WORK_TASK_STATUS[$key][0]) ?></option><?php endforeach; ?>
+                        <?php foreach ($allowedTaskStatus as $key): ?><?php if ($key === 'terminated' && $tkEdit['status'] !== 'terminated') { continue; } ?><option value="<?= $key ?>" <?= $tkEdit['status'] === $key ? 'selected' : '' ?>><?= e($key === 'completed' && $tkEdit['status'] !== 'completed' ? ((work_task_waiting($tkEdit) ? work_task_can_review($tkEdit) : user_is_super_admin()) ? 'Reviewed and submitted' : 'Submit for review') : WORK_TASK_STATUS[$key][0]) ?></option><?php endforeach; ?>
                     </select>
                 </label>
                 <?php if ($hasProgressColumn): ?><label><span>Progress % <i>empty = from the steps</i></span><input type="number" name="progress_percent" min="0" max="100" step="1" value="<?= $tkEdit['progress_percent'] !== null ? (int) $tkEdit['progress_percent'] : '' ?>"></label><?php endif; ?>

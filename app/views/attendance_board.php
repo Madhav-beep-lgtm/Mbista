@@ -119,7 +119,7 @@ $appUrl = site_url('work', 'attendance/');
     }
     $boardCsrf = '<input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '">';
     ?>
-    <section class="mbw-card">
+    <section class="mbw-card" data-collapsible data-collapsed>
         <div class="mbw-card-head"><h2>Attendance app</h2></div>
         <p>Send this link to your staff. They open it on their phone, sign in once, and tap <strong>Install app</strong>.<br><strong><a href="<?= e($appUrl) ?>" target="_blank" rel="noopener"><?= e($appUrl) ?></a></strong></p>
         <form method="post" class="att-settings">
@@ -134,7 +134,7 @@ $appUrl = site_url('work', 'attendance/');
         </form>
     </section>
 
-    <section class="mbw-card">
+    <section class="mbw-card" data-collapsible data-collapsed>
         <div class="mbw-card-head"><h2>Offices</h2></div>
         <?php if ($offices === []): ?><p>Add your office so each check-in shows whether it was made there.</p><?php else: ?>
             <div class="mbw-tablewrap"><table><thead><tr><th>Office</th><th>Location</th><th class="is-numeric">Counts as here within</th><th>Action</th></tr></thead><tbody>
@@ -156,7 +156,7 @@ $appUrl = site_url('work', 'attendance/');
         <p class="frm-optional" style="margin:10px 0 0">In Google Maps, press and hold on your office. Copy the two numbers it shows, for example 27.7172, 85.3240.<?= $offices === [] && $officePoint !== '' ? ' The box above already holds the place of a check-in on this day. Use it only if that person was at the office.' : '' ?></p>
     </section>
 
-    <section class="mbw-card">
+    <section class="mbw-card" data-collapsible data-collapsed>
         <div class="mbw-card-head"><h2>Phones signed in</h2></div>
         <div class="mbw-tablewrap"><table><thead><tr><th>Staff</th><th>Phone</th><th>Signed in</th><th>Last used</th><th>Action</th></tr></thead><tbody>
             <?php if ($phones === []): ?><tr><td colspan="5">No phone has signed in yet.</td></tr><?php endif; ?>

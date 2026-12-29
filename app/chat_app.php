@@ -286,9 +286,25 @@ function chat_task_given(int $taskId, array $userIds, int $actorId, string $step
             'Due: ' . ($task['due_date'] ? app_date((string) $task['due_date']) : 'no date set'),
             in_array($task['priority'], ['high', 'urgent'], true) ? 'Priority: ' . ucfirst((string) $task['priority']) : '',
         ]));
+        chat_task_message($taskId, $userIds, $actorId, $body);
+    } catch (Throwable $exception) {
+        error_log('chat task ' . $taskId . ': ' . $exception->getMessage());
+    }
+}
+
+/** A message about a task from one person to others, each in their private chat, with a link to the task. */
+function chat_task_message(int $taskId, array $userIds, int $actorId, string $body): void
+{
+    if (!chat_app_ready() || $actorId <= 0) {
+        return;
+    }
+    try {
+        $stmt = db()->prepare('SELECT company_id FROM client_tasks WHERE id = ?');
+        $stmt->execute([$taskId]);
+        $companyId = (int) $stmt->fetchColumn();
         $told = [];
         foreach (work_notice_people($userIds, $actorId) as $person) {
-            $threadId = chat_direct_thread((int) $task['company_id'], $actorId, (int) $person['id']);
+            $threadId = chat_direct_thread($companyId, $actorId, (int) $person['id']);
             db()->prepare('INSERT INTO messages (thread_id, sender_id, body, task_id) VALUES (?, ?, ?, ?)')->execute([$threadId, $actorId, $body, $taskId]);
             db()->prepare('UPDATE message_threads SET updated_at = NOW() WHERE id = ?')->execute([$threadId]);
             $told[] = (int) $person['id'];

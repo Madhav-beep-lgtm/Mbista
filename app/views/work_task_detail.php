@@ -10,7 +10,8 @@ $tkSteps = $tkSteps->fetchAll(PDO::FETCH_ASSOC);
 [$tkStepTotal, $tkStepDone] = work_task_steps_done($tkSteps);
 $tkProgress = work_task_progress($tkTask, $tkStepTotal, $tkStepDone);
 $tkDueNow = work_task_due($tkTask);
-[$tkStatusLabel, $tkStatusIcon, $tkStatusColour] = WORK_TASK_STATUS[$tkTask['status']];
+[$tkStatusLabel, $tkStatusIcon, $tkStatusColour] = work_task_state($tkTask);
+$tkWaiting = work_task_waiting($tkTask);
 [$tkPriorityLabel, $tkPriorityColour] = WORK_TASK_PRIORITY[$tkTask['priority']] ?? ['Normal', 'blue'];
 $tkPeople = $taskAssigneesMap[$tkId] ?? [];
 $tkBills = db()->prepare("SELECT id, invoice_no, total_amount, amount, status, issued_on FROM task_invoices WHERE task_id = ? AND company_id = ? AND status <> 'cancelled' ORDER BY id DESC");
@@ -25,6 +26,7 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
     <a class="button secondary" href="<?= e($tkUrl()) ?>">All tasks</a>
     <div class="tk-actions tk-push">
         <?= $tkButtons($tkTask, false) ?>
+        <?php if ($tkWaiting && work_task_can_review($tkTask)): ?><button type="button" class="button tk-soft-amber" data-open="tk-return"><?= icon('reconcile') ?>Send back</button><?php endif; ?>
         <a class="button tk-soft-blue" href="<?= e($tkUrl(['mode' => 'edit', 'task_id' => $tkId])) ?>"><?= icon('edit') ?>Edit</a>
         <?php if ($tkOpen && $hasTermination): ?><button type="button" class="button tk-soft-red" data-open="tk-terminate"><?= icon('close') ?>Terminate</button><?php endif; ?>
     </div>
@@ -105,6 +107,17 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
             <?php if ($tkOpen): ?><div class="tk-row"><button type="button" class="button tk-soft-violet" data-open="tk-assign"><?= icon('users') ?>Change staff</button><?php if ($tkPeople !== []): ?><button type="button" class="button tk-soft-amber" data-open="tk-replace"><?= icon('handshake') ?>Hand over</button><?php endif; ?></div><?php endif; ?>
         </section>
         <?php endif; ?>
+        <?php if (work_review_ready()): ?>
+        <section class="mbw-card tk-part">
+            <h2><span class="mbw-chip tone-teal"><?= icon('documents') ?></span>Review</h2>
+            <dl class="tk-sums">
+                <div><dt>Reviewer</dt><dd><?= e((int) ($tkTask['reviewer_user_id'] ?? 0) > 0 ? work_notice_name((int) $tkTask['reviewer_user_id']) : 'Super Admin') ?></dd></div>
+                <?php if (!empty($tkTask['submitted_at'])): ?><div><dt>Submitted</dt><dd><?= e(($tkTask['submitted_by'] ? work_notice_name((int) $tkTask['submitted_by']) . ', ' : '') . app_date(substr((string) $tkTask['submitted_at'], 0, 10))) ?></dd></div><?php endif; ?>
+                <?php if (!empty($tkTask['reviewed_at'])): ?><div><dt>Reviewed</dt><dd><?= e(work_notice_name((int) $tkTask['reviewed_by']) . ', ' . app_date(substr((string) $tkTask['reviewed_at'], 0, 10))) ?></dd></div><?php endif; ?>
+            </dl>
+            <?php if ($tkOpen): ?><p><?= $tkWaiting ? 'Waiting to be reviewed.' : 'Not submitted yet.' ?> The invoice can be issued after the review.</p><?php endif; ?>
+        </section>
+        <?php endif; ?>
         <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-teal"><?= icon('wallet') ?></span>Money</h2>
             <dl class="tk-sums">
@@ -155,6 +168,9 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
     </aside>
 </div>
 
+<?php if ($tkWaiting && work_task_can_review($tkTask)): ?>
+<dialog class="tk-dialog" id="tk-return"><form method="post"><?= $tkHidden('return_task') ?><h2>Send back for correction</h2><label>What has to be corrected?<textarea name="body" rows="3" required></textarea></label><div class="tk-row"><button class="button tk-amber"><?= icon('reconcile') ?>Send back</button><button type="button" class="button secondary" data-close>Cancel</button></div></form></dialog>
+<?php endif; ?>
 <?php if ($tkOpen): ?>
 <dialog class="tk-dialog" id="tk-assign"><form method="post"><?= $tkHidden('assign_task_staff') ?><h2>Who will do this task</h2><?php $tkPeopleIds = array_column($tkPeople, 'user_id'); require __DIR__ . '/work_task_people.php'; ?><div class="tk-row"><button class="button tk-green"><?= icon('save') ?>Save</button><button type="button" class="button secondary" data-close>Cancel</button></div></form></dialog>
 <?php if ($tkPeople !== []): ?><dialog class="tk-dialog" id="tk-replace"><form method="post" class="no-search"><?= $tkHidden('replace_task_staff') ?><h2>Hand over to another person</h2><p>The new person gets the progress so far and your note.</p>

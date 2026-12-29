@@ -66,6 +66,7 @@ attendance_summary_ensure_schema();
 themes_ensure_schema();
 work_desk_ensure_schema();
 work_proforma_ensure_schema();
+work_review_ensure_schema();
 // The Messages app: phones, tagged people, and which task a message is about.
 chat_app_ensure_schema();
 // A client may have no sign-in: user_id may be empty, two new empty columns.

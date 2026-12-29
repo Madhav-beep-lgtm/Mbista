@@ -377,10 +377,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <h2><?= $isCustomer ? 'Received — customer ordered' : 'Received — self ordered' ?> (<?= count($received) ?>)</h2>
         <div class="mbw-card-tools"><?= $canExport && $received !== [] ? 'Export' . $exportLinks() : '' ?></div>
     </div>
-    <form method="get" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+    <form method="get" class="mbw-filter-bar">
         <input type="hidden" name="kind" value="<?= e($kind) ?>">
-        <input type="date" name="from" value="<?= e($filters['from']) ?>" class="field-compact" aria-label="Received from">
-        <input type="date" name="to" value="<?= e($filters['to']) ?>" class="field-compact" aria-label="Received to">
+        <label>Received from<input type="date" name="from" value="<?= e($filters['from']) ?>"></label>
+        <label>Received to<input type="date" name="to" value="<?= e($filters['to']) ?>"></label>
         <button type="submit" class="button secondary"><?= icon('filter') ?>Filter</button>
     </form>
     <div class="mbw-tablewrap"><table>

@@ -231,7 +231,14 @@ function work_task_stats(int $companyId): array
         }
     }
 
-    return ['status' => $status, 'open' => $status['new'] + $status['in_progress'] + $status['on_hold'], 'late' => $late, 'week' => $week, 'staff' => $staff, 'unassigned' => $unassigned, 'months' => $months, 'done_month' => $months[5]['done']];
+    $review = 0;
+    if (work_review_ready()) {
+        $stmt = db()->prepare("SELECT COUNT(*) FROM client_tasks WHERE company_id = ? AND $open AND submitted_at IS NOT NULL");
+        $stmt->execute([$companyId]);
+        $review = (int) $stmt->fetchColumn();
+    }
+
+    return ['review' => $review, 'status' => $status, 'open' => $status['new'] + $status['in_progress'] + $status['on_hold'], 'late' => $late, 'week' => $week, 'staff' => $staff, 'unassigned' => $unassigned, 'months' => $months, 'done_month' => $months[5]['done']];
 }
 
 /** What happened to a task, newest first. */

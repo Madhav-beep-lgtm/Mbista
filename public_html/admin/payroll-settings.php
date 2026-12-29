@@ -413,10 +413,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     </form>
 </section>
 
-<section class="mbw-card" data-collapsible aria-label="Pay components" id="components">
-    <div class="mbw-card-head"><h2>Pay Components</h2></div>
-    
-    <form method="post" class="workspace-form-grid" style="margin-bottom:14px">
+<section class="mbw-card" aria-label="Pay component" data-form-popup data-popup-label="Add pay component" data-popup-open="<?= $editComponent ? '1' : '0' ?>" data-popup-home="<?= e(url('admin/payroll-settings.php#components')) ?>">
+    <div class="mbw-card-head"><h2><?= $editComponent ? 'Edit pay component' : 'Add pay component' ?></h2></div>
+    <form method="post" class="workspace-form-grid">
         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="action" value="save_component">
         <input type="hidden" name="component_id" value="<?= e((int) ($editComponent['id'] ?? 0)) ?>">
@@ -489,6 +488,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <div class="workspace-span-2"><button type="submit"><?= icon('plus') ?><?= $editComponent ? 'Update Component' : 'Add Component' ?></button>
             <?php if ($editComponent): ?> <a class="button secondary" href="<?= e(url('admin/payroll-settings.php')) ?>">Cancel</a><?php endif; ?></div>
     </form>
+</section>
+
+<section class="mbw-card" data-collapsible aria-label="Pay components" id="components">
+    <div class="mbw-card-head"><h2>Pay Components</h2></div>
     <div style="overflow-x:auto">
     <table>
         <thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Posting</th><th>Suggestion</th><th>Dr / Cr ledger</th><th>Taxable</th><th>Effective</th><th>Status</th><th></th></tr></thead>

@@ -581,7 +581,7 @@ $pageHero = ['icon' => 'users'];
 $bodyClass = 'admin-layout accounting-module-page payroll-page';
 include __DIR__ . '/../../app/views/partials/admin_header.php';
 ?>
-<section class="mbw-card" data-collapsible aria-label="Enrol employee">
+<section class="mbw-card" <?= $editEmployee ? 'data-collapsible' : 'data-form-popup data-popup-label="Add employee"' ?> aria-label="Enrol employee">
     <div class="mbw-card-head">
         <h2><?= $editEmployee ? 'Edit payroll profile' : 'Add employee to payroll' ?></h2>
         <div class="mbw-card-tools">

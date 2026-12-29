@@ -34,6 +34,8 @@ require_once __DIR__ . '/attendance_summary.php';
 require_once __DIR__ . '/work_tasks.php';
 require_once __DIR__ . '/work_desk.php';
 require_once __DIR__ . '/work_proforma.php';
+require_once __DIR__ . '/work_review.php';
+require_once __DIR__ . '/invoice_design.php';
 require_once __DIR__ . '/work_notices.php';
 require_once __DIR__ . '/chat_app.php';
 require_once __DIR__ . '/company_delete.php';

@@ -6,6 +6,7 @@ $whToday = date('Y-m-d');
 $whTask = static fn(int $id): string => url('staff/index.php?view=tasks&task_id=' . $id);
 $whNow = work_open_tasks($companyId, $staffId, 't.due_date <= ?', [$whToday], 10);
 $whNext = work_open_tasks($companyId, $staffId, '(t.due_date > ? OR t.due_date IS NULL)', [$whToday], 8);
+$whReview = work_review_ready() ? array_values(array_filter(work_open_tasks($companyId, null, 't.submitted_at IS NOT NULL AND t.reviewer_user_id = ?', [$staffId], 20), static fn(array $t): bool => !work_task_given_to(['id' => $t['id'], 'assigned_staff_user_id' => $t['staff_id']], $staffId))) : [];
 $whTickets = work_waiting_tickets($companyId, $staffId);
 $whDeadlines = work_deadlines($companyId, 7, $staffId);
 $whTimer = work_timer_running($staffId);
@@ -35,6 +36,12 @@ $whLine = static fn(string $href, string $title, string $small, string $right): 
     </section>
 
     <div class="tk-two">
+        <?php if ($whReview !== []): ?>
+        <section class="mbw-card tk-part">
+            <h2><span class="mbw-chip tone-teal"><?= icon('documents') ?></span>For you to review <i><?= count($whReview) ?></i></h2>
+            <ul class="tk-history"><?php foreach ($whReview as $task): ?><?= $whLine($whTask((int) $task['id']), (string) $task['title'], $task['organization_name'] . ', done by ' . ($task['staff_name'] ?: 'the team'), $whPill($task['due_date'])) ?><?php endforeach; ?></ul>
+        </section>
+        <?php endif; ?>
         <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-red"><?= icon('bell') ?></span>Late and due today</h2>
             <?php if ($whNow === []): ?><p>Nothing is late and nothing is due today.</p><?php endif; ?>

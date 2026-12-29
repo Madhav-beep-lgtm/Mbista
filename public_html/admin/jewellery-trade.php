@@ -1608,7 +1608,7 @@ $renderLineRows = static function (string $prefix, array $existing, int $slots, 
         $saleNumberOptions = array_values(array_unique(array_filter(array_column($docs, 'sale_no'))));
         $orderNumberOptions = array_values(array_unique(array_filter(array_column($docs, 'order_no'))));
         ?>
-        <form method="get" style="display:flex;gap:10px;align-items:end;flex-wrap:nowrap;overflow-x:auto;padding:2px 0 12px">
+        <form method="get" class="mbw-filter-bar">
             <input type="hidden" name="view" value="sales">
             <input type="hidden" name="from" id="jw-sales-from" value="<?= e($filterFrom) ?>"><input type="hidden" name="to" id="jw-sales-to" value="<?= e($filterTo) ?>">
             <label style="display:grid;gap:4px;flex:1 0 170px;margin:0"><span style="font-size:12.5px">Order number</span><select name="order_no" class="js-searchable"><option value="">All orders</option><?php foreach ($orderNumberOptions as $number): ?><option value="<?= e($number) ?>" <?= $filterOrderNo === $number ? 'selected' : '' ?>><?= e($number) ?></option><?php endforeach; ?></select></label>

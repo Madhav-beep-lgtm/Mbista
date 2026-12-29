@@ -616,7 +616,7 @@ $overdueDeadlines = $overdueStmt->fetchAll();
             </datalist>
         </label>
         <label>As of<input type="date" name="calc_asof" value="<?= e($calcAsOf) ?>"></label>
-        <div><button type="submit" class="button secondary"><?= icon('analytics') ?>Calculate</button></div>
+        <div class="form-end"><button type="submit" class="button"><?= icon('analytics') ?>Calculate</button></div>
     </form>
     <?php if ($overdueDeadlines !== []): ?>
         <p style="margin:8px 0 0;color:var(--mbw-muted);font-size:12px">Overdue on the calendar: <?php foreach (array_slice($overdueDeadlines, 0, 4) as $od): ?><span class="mbw-pill tone-red" style="margin-right:4px"><?= e($od['type_name'] . ', due ' . app_date((string) $od['statutory_due_date'])) ?></span><?php endforeach; ?> — pick the due date from the list in the Due date field.</p>

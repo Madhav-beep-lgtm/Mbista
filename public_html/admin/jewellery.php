@@ -1249,7 +1249,6 @@ $fmt = static fn (?float $n, int $p = 2): string => $n === null ? 'N/A' : number
         if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', attachFilters); } else { attachFilters(); }
     })();
 
-    </script>
     // Keep the purity list to the chosen metal — a purity from another metal
     // is rejected server-side, so filtering here just avoids a pointless trip.
     (function () {
@@ -2197,7 +2196,7 @@ $fmt = static fn (?float $n, int $p = 2): string => $n === null ? 'N/A' : number
     <?php endif; ?>
 
     <?php if ($canEdit && !$openingIsCarried): ?>
-    <section id="record-opening-stock" class="mbw-card" data-collapsible data-draggable>
+    <section id="record-opening-stock" class="mbw-card" data-form-popup data-popup-label="Add opening stock">
         <div class="mbw-card-head"><h2>Record Opening Stock</h2></div>
         <form id="opening-stock-form" method="post" class="workspace-form-grid">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">

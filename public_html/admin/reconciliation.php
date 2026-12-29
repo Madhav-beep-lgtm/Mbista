@@ -164,7 +164,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <span class="mbw-pill tone-amber"><?= count($unreconciled) ?> open</span>
         </div>
         <?php if ($unreconciled === []): ?>
-            
+            <p class="empty-line">Nothing is waiting to be matched for this account.</p>
         <?php else: ?>
             <form method="post" action="<?= e(url('admin/reconciliation.php')) ?>">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -210,7 +210,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <span class="mbw-pill tone-green"><?= count($recentlyReconciled) ?> shown</span>
         </div>
         <?php if ($recentlyReconciled === []): ?>
-            
+            <p class="empty-line">Nothing has been matched yet.</p>
         <?php else: ?>
             <div style="overflow-x:auto">
                 <table>

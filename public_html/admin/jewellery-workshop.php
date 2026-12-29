@@ -908,7 +908,7 @@ jw_filter_bar_styles();
     <?php if ($canEdit): ?>
     <?php if (!$editOrder): ?>
     <div class="jw-new-order-launch" style="margin:0 0 14px">
-        <button type="button" class="button" id="jw-new-order-open"><?= icon('plus') ?> New Order</button>
+        <button type="button" class="button" id="jw-new-order-open" data-head-action><?= icon('plus') ?> New Order</button>
     </div>
     <?php endif; ?>
     <section class="mbw-card" id="jw-order-editor">
@@ -1292,7 +1292,7 @@ jw_filter_bar_styles();
         $orderSourceTones = jewellery_order_source_tones();
         $orderSourceFilter = jw_enum($_GET['source'] ?? null, array_keys($orderSourceLabels), '');
         ?>
-        <form method="get" style="margin-bottom:8px;display:flex;gap:10px;flex-wrap:nowrap;align-items:end;overflow-x:auto;padding:2px 0 8px">
+        <form method="get" class="mbw-filter-bar">
             <input type="hidden" name="view" value="orders">
             <?php if ($sortParam !== ''): ?><input type="hidden" name="sort" value="<?= e($sortParam) ?>"><?php endif; ?>
             <label style="display:grid;gap:4px;flex:1.3 0 190px;margin:0"><span style="font-size:12.5px">Order no.</span><select name="q" class="js-searchable" aria-label="Search or select an order number"><option value="">— all orders —</option><?php foreach ($orderNumberOptions as $orderNumber): ?><option value="<?= e((string) $orderNumber) ?>" <?= $filterSearch === (string) $orderNumber ? 'selected' : '' ?>><?= e((string) $orderNumber) ?></option><?php endforeach; ?></select></label>
@@ -1518,7 +1518,7 @@ jw_filter_bar_styles();
 
 <?php elseif ($view === 'karigars'): ?>
     <?php if ($canEdit): ?>
-    <section class="mbw-card" data-collapsible data-draggable>
+    <section class="mbw-card" data-form-popup data-popup-label="Add Kaligad" data-popup-open="<?= $editKarigar ? '1' : '0' ?>" data-popup-home="<?= e(url('admin/jewellery-workshop.php?view=karigars')) ?>">
         <div class="mbw-card-head">
             <h2><?= $editKarigar ? 'Edit Kaligad — ' . e((string) $editKarigar['code']) : 'Add Kaligad' ?></h2>
             <?php if ($editKarigar): ?><a class="mbw-view-all" href="<?= e(url('admin/jewellery-workshop.php?view=karigars')) ?>">Add new</a><?php endif; ?>
@@ -1831,12 +1831,11 @@ jw_filter_bar_styles();
                   // the sort travel with the link. ?>
             <span><?= $canExport && $pending !== [] ? $exportLinks() : '' ?></span>
         </div>
-        <form method="get" class="mbw-filterbar" style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <form method="get" class="mbw-filter-bar">
             <input type="hidden" name="view" value="delivery">
             <input type="hidden" name="sort" value="<?= e($deliverySort) ?>">
             <input type="hidden" name="dir" value="<?= e($deliveryDir) ?>">
-            <label style="display:flex;gap:6px;align-items:center;margin:0">
-                <span style="color:var(--mbw-muted);font-size:12.5px">Ready to deliver from</span>
+            <label>Ready to deliver from
                 <select name="origin" class="field-compact" aria-label="Where the piece came from" onchange="this.form.submit()">
                     <option value="">All (<?= (int) ($deliveryCounts['all'] ?? 0) ?>)</option>
                     <?php foreach ($deliveryOrigins as $originKey => $originLabel): ?>
@@ -1846,22 +1845,22 @@ jw_filter_bar_styles();
                     <?php endforeach; ?>
                 </select>
             </label>
-            <input type="search" name="q" class="field-compact" value="<?= e($deliveryFilters['q']) ?>" placeholder="Order or customer" aria-label="Filter by order number or customer">
-            <label style="display:flex;gap:4px;align-items:center;margin:0"><small>Received</small>
+            <label>Order or customer<input type="search" name="q" value="<?= e($deliveryFilters['q']) ?>"></label>
+            <label class="is-range">Received<span>
                 <input type="date" name="received_from" class="field-compact" value="<?= e($deliveryFilters['received_from']) ?>" aria-label="Received on or after">
-                <span>–</span><input type="date" name="received_to" class="field-compact" value="<?= e($deliveryFilters['received_to']) ?>" aria-label="Received on or before">
+                <span>–</span><input type="date" name="received_to" class="field-compact" value="<?= e($deliveryFilters['received_to']) ?>" aria-label="Received on or before"></span>
             </label>
-            <label style="display:flex;gap:4px;align-items:center;margin:0"><small>Weight</small>
+            <label class="is-range">Weight, from and to<span>
                 <input type="number" name="weight_min" class="field-compact" step="0.0001" min="0" value="<?= e($deliveryFilters['weight_min']) ?>" placeholder="Min" aria-label="Minimum returned weight">
-                <span>–</span><input type="number" name="weight_max" class="field-compact" step="0.0001" min="0" value="<?= e($deliveryFilters['weight_max']) ?>" placeholder="Max" aria-label="Maximum returned weight">
+                <span>–</span><input type="number" name="weight_max" class="field-compact" step="0.0001" min="0" value="<?= e($deliveryFilters['weight_max']) ?>" placeholder="Max" aria-label="Maximum returned weight"></span>
             </label>
-            <label style="display:flex;gap:4px;align-items:center;margin:0"><small>Days waiting</small>
+            <label class="is-range">Days waiting, from and to<span>
                 <input type="number" name="waiting_min" class="field-compact" step="1" min="0" value="<?= e($deliveryFilters['waiting_min']) ?>" placeholder="Min" aria-label="Minimum days waiting">
-                <span>–</span><input type="number" name="waiting_max" class="field-compact" step="1" min="0" value="<?= e($deliveryFilters['waiting_max']) ?>" placeholder="Max" aria-label="Maximum days waiting">
+                <span>–</span><input type="number" name="waiting_max" class="field-compact" step="1" min="0" value="<?= e($deliveryFilters['waiting_max']) ?>" placeholder="Max" aria-label="Maximum days waiting"></span>
             </label>
-            <label style="display:flex;gap:4px;align-items:center;margin:0"><small>Promised</small>
+            <label class="is-range">Promised<span>
                 <input type="date" name="promised_from" class="field-compact" value="<?= e($deliveryFilters['promised_from']) ?>" aria-label="Promised on or after">
-                <span>–</span><input type="date" name="promised_to" class="field-compact" value="<?= e($deliveryFilters['promised_to']) ?>" aria-label="Promised on or before">
+                <span>–</span><input type="date" name="promised_to" class="field-compact" value="<?= e($deliveryFilters['promised_to']) ?>" aria-label="Promised on or before"></span>
             </label>
             <button type="submit" class="button secondary"><?= icon('filter') ?> Filter</button>
             <?php if ($deliveryHasFilters): ?>
@@ -2001,15 +2000,15 @@ jw_filter_bar_styles();
             <h2>Workshop Output (<?= count($output) ?>)</h2>
             <div class="mbw-card-tools"><?= $canExport && $output !== [] ? 'Export' . $exportLinks() : '' ?></div>
         </div>
-        <form method="get" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+        <form method="get" class="mbw-filter-bar">
             <input type="hidden" name="view" value="output">
-            <select name="kind" class="field-compact" aria-label="Kind">
+            <label>Kind<select name="kind">
                 <option value="">Both kinds</option>
                 <option value="customer" <?= $outputKind === 'customer' ? 'selected' : '' ?>>Customer ordered</option>
                 <option value="self" <?= $outputKind === 'self' ? 'selected' : '' ?>>Self ordered</option>
-            </select>
-            <input type="date" name="from" value="<?= e((string) ($_GET['from'] ?? '')) ?>" class="field-compact" aria-label="Received from">
-            <input type="date" name="to" value="<?= e((string) ($_GET['to'] ?? '')) ?>" class="field-compact" aria-label="Received to">
+            </select></label>
+            <label>Received from<input type="date" name="from" value="<?= e((string) ($_GET['from'] ?? '')) ?>"></label>
+            <label>Received to<input type="date" name="to" value="<?= e((string) ($_GET['to'] ?? '')) ?>"></label>
             <button type="submit" class="button secondary"><?= icon('filter') ?> Filter</button>
         </form>
         <div class="mbw-tablewrap"><table>
@@ -2047,7 +2046,7 @@ jw_filter_bar_styles();
 
 <?php elseif ($view === 'refinery'): ?>
     <?php if ($canPost): ?>
-    <section class="mbw-card" data-collapsible data-draggable>
+    <section class="mbw-card" data-form-popup data-popup-label="Send metal">
         <div class="mbw-card-head"><h2>Send Metal for Refining</h2></div>
         <form method="post" class="workspace-form-grid">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">

@@ -30,7 +30,7 @@ function voucher_billing_tasks(int $companyId): array
         UNION ALL
         SELECT t.id,s.id,t.client_id,CONCAT(t.title,' / ',s.stage_name),s.stage_fee
         FROM task_stages s JOIN client_tasks t ON t.id=s.task_id AND t.company_id=s.company_id
-        WHERE t.company_id = ? AND s.status='completed'
+        WHERE t.company_id = ? AND s.status='completed' AND t.status IN ('completed','terminated')
         AND NOT EXISTS (SELECT 1 FROM task_invoices i WHERE i.task_id=t.id AND i.status <> 'cancelled' AND (i.stage_id=s.id OR i.stage_id IS NULL))
         ORDER BY description");
     $q->execute([$companyId,$companyId]);
@@ -83,7 +83,7 @@ function voucher_billing_save(int $id,array $input,array $entries): void
     if ($type === 'sales' && $group) {
         $key = explode(':',(string)($input['billing_task'] ?? ''));
         $taskId = (int)($key[0] ?? 0); $stageId = (int)($key[1] ?? 0);
-        if ($taskId <= 0) throw new RuntimeException('Select a completed, uninvoiced task or stage.');
+        if ($taskId <= 0) throw new RuntimeException('Select work that is reviewed and not invoiced yet.');
     } elseif ($type === 'receipt') {
         $invoiceId = (int)($input['billing_invoice_id'] ?? 0);
         if ($invoiceId <= 0) throw new RuntimeException('Select an invoice with an outstanding amount.');
@@ -123,7 +123,7 @@ function voucher_billing_finalize(int $id): void
             foreach (voucher_billing_tasks($companyId) as $task) {
                 if ((int)$task['task_id'] === (int)$link['task_id'] && (int)$task['stage_id'] === (int)$link['stage_id']) { $eligible = $task; break; }
             }
-            if (!$eligible) throw new RuntimeException('The selected work is no longer completed and uninvoiced.');
+            if (!$eligible) throw new RuntimeException('The selected work is not reviewed yet, or it is already invoiced.');
             if ((int)($party['client_profile_id'] ?? 0) !== (int)$eligible['client_id']) throw new RuntimeException('The selected task belongs to a different client.');
             if ($base > round((float)$eligible['fee'],2)+0.005) throw new RuntimeException('Invoice exceeds the task or stage fee.');
             $description = $eligible['description'];

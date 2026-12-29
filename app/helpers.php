@@ -6552,8 +6552,9 @@ function get_invoice(int $invoiceId): ?array
              u.name as issued_by_name,
                cp.organization_name as client_name,
                cp.pan_no as client_pan,
-               cu.email as client_email,
-               cu.phone as client_phone
+               cp.address as client_address,
+               COALESCE(NULLIF(cu.email, ""), cp.contact_email) as client_email,
+               COALESCE(NULLIF(cu.phone, ""), cp.contact_number) as client_phone
         FROM task_invoices ti
         LEFT JOIN companies c ON ti.company_id = c.id
         LEFT JOIN client_tasks ct ON ti.task_id = ct.id
@@ -7002,11 +7003,11 @@ function export_invoice_html(array $invoice): string
     // Invoice-tab settings drive the title / tax label / note / terms / footer;
     // each falls back to the previous hardcoded default when left blank.
     $titleSetting = trim((string) setting($isTax ? 'tax_invoice_title' : 'proforma_invoice_title', ''));
-    $docTitle = $titleSetting !== '' ? nl2br(e($titleSetting)) : ($isTax ? 'TAX<br>INVOICE' : 'PROFORMA<br>INVOICE');
+    $docTitle = $titleSetting !== '' ? nl2br(e($titleSetting)) : ($isTax ? 'TAX INVOICE' : 'PROFORMA INVOICE');
     $docSubtitle = $isTax ? 'कर बिजक (Tax Invoice)' : 'प्रोफर्मा बिल (Estimate Only)';
     $docBadge = $isTax
-        ? '<span class="doc-badge is-valid">VALID TAX DOCUMENT — VAT ACT 2052</span>'
-        : '<span class="doc-badge">NOT A VALID TAX DOCUMENT</span>';
+        ? '<span class="badge is-valid">Valid tax document, VAT Act 2052</span>'
+        : '<span class="badge">Not a valid tax document</span>';
     if ($isTax && $vatAmount <= 0) {
         // Billed without VAT: an invoice, but not a VAT document.
         [$docTitle, $docSubtitle, $docBadge] = ['INVOICE', 'बिजक (Invoice)', ''];
@@ -7014,8 +7015,8 @@ function export_invoice_html(array $invoice): string
     $dueOn = (string) ($invoice['due_on'] ?? '');
     $footerSetting = trim((string) setting($isTax ? 'tax_invoice_footer' : 'proforma_invoice_footer', ''));
     $footNote = $footerSetting !== '' ? $footerSetting : ($isTax
-        ? 'TAX INVOICE — Issued in accordance with the Nepal Value Added Tax Act, 2052 and VAT Rules, 2053. Please retain this document for your records.'
-        : 'PROFORMA INVOICE — This is an estimate only and NOT a valid tax document. A formal Tax Invoice will be issued upon confirmation.');
+        ? 'Tax invoice issued in accordance with the Nepal Value Added Tax Act, 2052 and VAT Rules, 2053. Please retain this document for your records.'
+        : 'This proforma is an estimate only and not a valid tax document. A formal Tax Invoice will be issued upon confirmation.');
     if ($isTax && $vatAmount <= 0) {
         $footNote = 'Thank you for your business.';
     }
@@ -7027,15 +7028,51 @@ function export_invoice_html(array $invoice): string
     $logoHtml = $logoPath !== ''
         ? '<img class="logo" src="' . e(url($logoPath)) . '" alt="Logo">'
         : '<span class="logo logo-placeholder">' . e(strtoupper(substr($companyName, 0, 2))) . '</span>';
-    $qrHtml = $qrPath !== ''
-        ? '<img class="qr" src="' . e(url($qrPath)) . '" alt="Payment QR">'
-        : '';
-    $signatureHtml = '';
-    if ($signaturePath !== '') {
-        $signatureHtml .= '<img class="sign-img" src="' . e(url($signaturePath)) . '" alt="Signature">';
+    $signatureHtml = ($signaturePath !== '' ? '<img class="sign-img" src="' . e(url($signaturePath)) . '" alt="Signature">' : '')
+        . ($stampPath !== '' ? '<img class="stamp-img" src="' . e(url($stampPath)) . '" alt="Stamp">' : '');
+    $money = static fn (float $amount): string => e(number_format($amount, 2));
+    $cancelled = ($invoice['status'] ?? '') === 'cancelled';
+    if ($cancelled) {
+        $docBadge = '<span class="badge is-cancelled">CANCELLED</span>';
     }
-    if ($stampPath !== '') {
-        $signatureHtml .= '<img class="stamp-img" src="' . e(url($stampPath)) . '" alt="Stamp">';
+
+    // What is still to be paid, and the request to pay it with this number written on it.
+    $paidAmount = 0.0;
+    foreach ($invoice['payment_requests'] ?? [] as $payment) {
+        if (in_array($payment['status'], ['paid', 'partial'], true)) {
+            $paidAmount += (float) $payment['payment_amount'];
+        }
+    }
+    $dueAmount = max(0.0, round($totalAmount - $paidAmount, 2));
+    $dueText = $dueOn !== '' ? date('d/m/Y', strtotime($dueOn)) . ' (' . bs_format($dueOn) . ' BS)' : '';
+    $askHtml = '';
+    if (!$cancelled && $dueAmount > 0) {
+        $askHtml = '<div class="ask"><h3>Payment request</h3>Please pay <b>NPR ' . $money($dueAmount) . '</b>' . ($dueText !== '' ? ' by <b>' . e($dueText) . '</b>' : '')
+            . ' and write <b>' . e($invoiceNo) . '</b> in the payment remarks.</div>';
+    } elseif (!$cancelled && $paidAmount > 0) {
+        $askHtml = '<div class="ask"><h3>Paid in full</h3>Thank you. Nothing more is due on ' . e($invoiceNo) . '.</div>';
+    }
+
+    $bankHtml = '';
+    foreach ($bankAccounts as $bankAccount) {
+        $bankHtml .= invoice_design_rows(['Bank' => $bankAccount['bank_name'] ?? '', 'A/C name' => $bankAccount['account_name'] ?? '', 'A/C number' => $bankAccount['account_number'] ?? '',
+            'Branch' => $bankAccount['branch'] ?? '', 'SWIFT' => $bankAccount['swift_code'] ?? ''], 'A/C number');
+    }
+    $companyLines = '';
+    $companyNumbers = [];
+    foreach (invoice_design_tax_numbers($companyPan, $companyVat) as $label => $number) {
+        if ($number !== '') {
+            $companyNumbers[] = $label . ': ' . $number;
+        }
+    }
+    foreach ([$companyNameNp, $companyAddress, implode(' | ', $companyNumbers), implode(' | ', array_filter([$companyPhone, $companyEmail]))] as $line) {
+        $companyLines .= trim($line) !== '' ? '<p>' . e($line) . '</p>' : '';
+    }
+    $totalRow = static fn (string $label, string $small, string $value, string $class = ''): string => '<tr' . ($class !== '' ? ' class="' . $class . '"' : '') . '><td>' . e($label) . ($small !== '' ? '<small>' . e($small) . '</small>' : '') . '</td><td>' . $value . '</td></tr>';
+    $percent = static fn (float $rate): string => rtrim(rtrim(number_format($rate, 2), '0'), '.') . '%';
+    $noteHtml = '';
+    foreach (['' => isset($invoice['links']) ? trim((string) ($invoice['notes'] ?? '')) : '', 'Note: ' => $invoiceNoteSetting, 'Terms and conditions: ' => $invoiceTermsSetting] as $label => $text) {
+        $noteHtml .= $text !== '' ? '<div>' . ($label !== '' ? '<b>' . $label . '</b>' : '') . nl2br(e($text)) . '</div>' : '';
     }
 
     return '<!DOCTYPE html>
@@ -7043,68 +7080,9 @@ function export_invoice_html(array $invoice): string
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Invoice ' . e($invoiceNo) . '</title>
+    <title>' . e(($isTax ? 'Invoice ' : 'Proforma ') . $invoiceNo . ' ' . $clientName) . '</title>
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: "Segoe UI", Arial, sans-serif; color: #26313f; background: #f2f4f7; line-height: 1.5; font-size: 13px; }
-        .sheet { max-width: 860px; margin: 18px auto; padding: 34px 38px; background: #fff; box-shadow: 0 4px 24px rgba(20,35,60,0.10); }
-        .top { display: flex; justify-content: space-between; gap: 24px; }
-        .identity { display: flex; gap: 14px; }
-        .logo { width: 74px; height: 74px; object-fit: contain; border: 1px solid #d8dfe8; padding: 4px; }
-        .logo-placeholder { display: grid; place-items: center; font: 700 24px Georgia, serif; color: #7a1f1f; }
-        .identity h1 { color: #7a1f1f; font-size: 23px; line-height: 1.2; font-weight: 800; }
-        .identity .np-name { color: #44515f; font-size: 13px; margin-top: 2px; }
-        .identity .meta { color: #5c6a79; font-size: 11.5px; margin-top: 5px; line-height: 1.55; }
-        .doc { text-align: right; min-width: 250px; }
-        .doc h2 { color: #b05a10; font-size: 27px; font-weight: 800; line-height: 1.08; letter-spacing: 0.5px; }
-        .doc .np { color: #5c6a79; font-size: 12px; margin-top: 3px; }
-        .doc-badge { display: inline-block; margin-top: 6px; padding: 3px 10px; border: 1px solid #d9a33a; color: #a06508; font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; background: #fffaf0; }
-        .doc-badge.is-valid { border-color: #1c7c3c; color: #14602d; background: #f0faf3; }
-        .doc .nums { margin-top: 9px; font-size: 12px; color: #44515f; line-height: 1.6; }
-        .doc .nums strong { color: #1a2635; }
-        .rule { height: 4px; background: #16325d; margin: 18px 0 20px; }
-        .boxes { display: flex; gap: 16px; }
-        .box { flex: 1; border: 1px solid #d8dfe8; padding: 13px 16px; min-height: 108px; }
-        .box h3 { color: #8a97a5; font-size: 10.5px; font-weight: 700; letter-spacing: 0.09em; margin-bottom: 7px; }
-        .box .primary { color: #1a2635; font-weight: 700; font-size: 14px; }
-        .box p { font-size: 12px; color: #44515f; margin-top: 2px; }
-        .pay-flex { display: flex; justify-content: space-between; gap: 12px; }
-        .qr { width: 76px; height: 76px; object-fit: contain; border: 1px solid #d8dfe8; padding: 3px; }
-        table.items { width: 100%; border-collapse: collapse; margin-top: 22px; }
-        table.items th { padding: 9px 10px; color: #8a97a5; font-size: 10.5px; letter-spacing: 0.08em; text-align: left; border-bottom: 1.5px solid #d8dfe8; }
-        table.items td { padding: 11px 10px; font-size: 12.5px; border-bottom: 1px solid #e8edf3; vertical-align: top; }
-        table.items .c { text-align: center; }
-        table.items .r { text-align: right; }
-        table.items th.r { text-align: right; }
-        table.items th.c { text-align: center; }
-        .line-sub { color: #5c6a79; font-size: 11.5px; }
-        table.totals { width: 100%; border-collapse: collapse; }
-        table.totals td { padding: 8px 10px; font-size: 12.5px; }
-        table.totals .label { text-align: left; color: #44515f; }
-        table.totals .value { text-align: right; color: #1a2635; }
-        table.totals tr.sep td { border-bottom: 1px solid #e8edf3; }
-        table.totals tr.grand td { border-top: 2.5px solid #16325d; padding-top: 11px; font-size: 15px; font-weight: 800; }
-        table.totals tr.grand .label { color: #7a1f1f; }
-        table.totals tr.grand .value { color: #7a1f1f; }
-        .words { margin-top: 16px; border: 1px solid #d8dfe8; padding: 10px 14px; font-size: 12px; }
-        .words b { color: #1a2635; }
-        .words .cap { color: #8a97a5; font-size: 10.5px; letter-spacing: 0.09em; font-weight: 700; margin-right: 8px; }
-        .signs { display: flex; justify-content: space-between; gap: 40px; margin-top: 52px; }
-        .sign { flex: 1; max-width: 300px; text-align: center; font-size: 11.5px; color: #44515f; }
-        .sign .line { border-top: 1px solid #9aa7b4; margin-bottom: 6px; padding-top: 6px; }
-        .sign-img { max-height: 46px; display: block; margin: 0 auto 2px; }
-        .stamp-img { max-height: 56px; display: block; margin: 4px auto 0; opacity: 0.9; }
-        .foot { margin-top: 34px; padding-top: 12px; border-top: 1px solid #e8edf3; color: #8a97a5; font-size: 10.5px; text-align: center; }
-        .doc-links { margin: 16px auto 30px; text-align: center; }
-        .doc-links a { margin: 0 10px; color: #16325d; font-size: 13px; }
-        .print-button { display: block; margin: 16px auto 30px; padding: 10px 22px; background: #16325d; color: #fff; border: 0; border-radius: 6px; font-size: 13px; cursor: pointer; }
-        @media print {
-            body { background: #fff; }
-            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-            tr, .words, .signs, .box { break-inside: avoid; }
-            .sheet { margin: 0; padding: 8mm 6mm; box-shadow: none; max-width: none; }
-            .print-button, .doc-links { display: none; }
-        }
+        ' . invoice_design_css() . '
     </style>
 </head>
 <body>
@@ -7112,108 +7090,78 @@ function export_invoice_html(array $invoice): string
         <div class="top">
             <div class="identity">
                 ' . $logoHtml . '
-                <div>
-                    <h1>' . e($companyName) . '</h1>
-                    ' . ($companyNameNp !== '' ? '<div class="np-name">' . e($companyNameNp) . '</div>' : '') . '
-                    <div class="meta">
-                        ' . e($companyAddress) . '<br>
-                        ' . ($companyPan !== '' ? 'PAN: ' . e($companyPan) : '') . ($companyVat !== '' ? ' | VAT Reg: ' . e($companyVat) : '') . '<br>
-                        ' . ($companyPhone !== '' ? 'Tel: ' . e($companyPhone) : '') . ($companyEmail !== '' ? ' | ' . e($companyEmail) : '') . '
-                    </div>
-                </div>
+                <div><h1>' . e($companyName) . '</h1>' . $companyLines . '</div>
             </div>
             <div class="doc">
                 <h2>' . $docTitle . '</h2>
                 <div class="np">' . e($docSubtitle) . '</div>
                 ' . $docBadge . '
-                <div class="nums">
-                    <strong>' . ($isTax ? 'Invoice No' : 'Proforma No') . ':</strong> ' . e($invoiceNo) . '<br>
-                    <strong>Date:</strong> ' . e($issuedOnDisplay) . ($issuedOnBs !== '' ? ' | <strong>Miti:</strong> ' . e($issuedOnBs) . ' BS' : '') . '<br>
-                    ' . ($fiscalYearLabel !== '' ? '<strong>Fiscal Year:</strong> ' . e($fiscalYearLabel) . '<br>' : '') . '
-                    ' . ($dueOn !== '' ? '<strong>Pay by:</strong> ' . e(date('d/m/Y', strtotime($dueOn))) . (function_exists('bs_format') ? ' | ' . e(bs_format($dueOn)) . ' BS' : '') : '') . '
-                </div>
             </div>
         </div>
 
-        <div class="rule"></div>
+        <div class="strip">
+            <div><span>' . ($isTax ? 'Invoice number' : 'Proforma number') . '</span><b>' . e($invoiceNo) . '</b></div>
+            <div><span>Date</span><b>' . e($issuedOnDisplay) . '</b>' . ($issuedOnBs !== '' ? '<small>' . e($issuedOnBs) . ' BS</small>' : '') . '</div>
+            ' . ($fiscalYearLabel !== '' ? '<div><span>Fiscal year</span><b>' . e($fiscalYearLabel) . '</b></div>' : '') . '
+            ' . ($dueOn !== '' ? '<div><span>Pay by</span><b>' . e(date('d/m/Y', strtotime($dueOn))) . '</b><small>' . e(bs_format($dueOn)) . ' BS</small></div>' : '') . '
+        </div>
 
         <div class="boxes">
             <div class="box">
-                <h3>BILL TO / खरिदकर्ता</h3>
-                <div class="primary">' . e($clientName) . '</div>
-                ' . (trim((string) ($invoice['client_address'] ?? '')) !== '' ? '<p>' . e((string) $invoice['client_address']) . '</p>' : '') . '
-                ' . ($clientPan !== '' ? '<p>PAN: ' . e($clientPan) . '</p>' : '') . '
-                ' . ($clientEmail !== '' ? '<p>' . e($clientEmail) . '</p>' : '') . '
-                ' . ($clientPhone !== '' ? '<p>' . e($clientPhone) . '</p>' : '') . '
+                <h3>Bill to (खरिदकर्ता)</h3>
+                <div class="in"><div>
+                    <div class="name">' . e($clientName) . '</div>
+                    ' . invoice_design_rows(['Address' => $invoice['client_address'] ?? ''] + invoice_design_tax_numbers($clientPan) + ['Phone' => $clientPhone, 'Email' => $clientEmail]) . '
+                </div></div>
             </div>
             <div class="box">
-                <div class="pay-flex">
-                    <div>
-                        <h3>PAYMENT INFO</h3>
-                        ' . ($bankAccounts === [] ? '<p>Payment details available on request.</p>' : implode('', array_map(static function (array $bankAccount): string {
-                            $html = '<div style="margin-bottom:6px"><div class="primary">' . e((string) $bankAccount['bank_name']) . '</div>';
-                            if ((string) ($bankAccount['account_name'] ?? '') !== '') {
-                                $html .= '<p>A/C Name: ' . e((string) $bankAccount['account_name']) . '</p>';
-                            }
-                            if ((string) ($bankAccount['account_number'] ?? '') !== '') {
-                                $html .= '<p>A/C No: ' . e((string) $bankAccount['account_number']) . '</p>';
-                            }
-                            if ((string) ($bankAccount['branch'] ?? '') !== '') {
-                                $html .= '<p>Branch: ' . e((string) $bankAccount['branch']) . '</p>';
-                            }
-                            if ((string) ($bankAccount['swift_code'] ?? '') !== '') {
-                                $html .= '<p>SWIFT: ' . e((string) $bankAccount['swift_code']) . '</p>';
-                            }
-                            return $html . '</div>';
-                        }, $bankAccounts))) . '
-                    </div>
-                    ' . $qrHtml . '
-                </div>
+                <h3>Payment details (भुक्तानी विवरण)</h3>
+                <div class="in"><div>' . ($bankHtml !== '' ? $bankHtml : 'Payment details available on request.') . '</div>'
+                . ($qrPath !== '' ? '<img class="qr" src="' . e(url($qrPath)) . '" alt="Payment QR">' : '') . '</div>
             </div>
         </div>
 
-        <table class="items">
+        <div class="items-wrap"><table class="items">
             <thead>
                 <tr>
                     <th class="c" style="width:44px">S.N.</th>
-                    <th>DESCRIPTION OF SERVICE</th>
-                    <th class="c" style="width:60px">QTY</th>
-                    <th class="r" style="width:110px">RATE (NPR)</th>
-                    <th class="r" style="width:120px">AMOUNT (NPR)</th>
+                    <th>Description of service</th>
+                    <th class="c" style="width:56px">Qty</th>
+                    <th class="r" style="width:112px">Rate (NPR)</th>
+                    <th class="r" style="width:122px">Amount (NPR)</th>
                 </tr>
             </thead>
             <tbody>' . $lineRows . '</tbody>
-        </table>
+        </table></div>
 
-        <table class="totals">
-            ' . ($discountAmount > 0 ? '<tr class="sep"><td class="label">Discount (छुट)</td><td class="value">- ' . e(number_format($discountAmount, 2)) . '</td></tr>' : '') . '
-            <tr class="sep"><td class="label">' . ($vatAmount > 0 ? 'Taxable Amount' : 'Amount') . '</td><td class="value">' . e(number_format($taxableAmount, 2)) . '</td></tr>
-            ' . ($showExcise ? '<tr class="sep"><td class="label">Excise Duty @ ' . e(number_format($exciseRate, 2)) . '% (अन्तःशुल्क)</td><td class="value">' . e(number_format($exciseAmount, 2)) . '</td></tr>' : '') . '
-            ' . ($vatAmount > 0 ? '<tr class="sep"><td class="label">' . e($taxLabelSetting) . ' @ ' . e(rtrim(rtrim(number_format($vatRate, 2), '0'), '.')) . '% (मूल्य अभिवृद्धि कर)</td><td class="value">' . e(number_format($vatAmount, 2)) . '</td></tr>' : '') . '
-            <tr class="grand"><td class="label">Grand Total (जम्मा रकम)</td><td class="value">NPR ' . e(number_format($totalAmount, 2)) . '</td></tr>
-        </table>
-
-        <div class="words"><span class="cap">AMOUNT IN WORDS:</span><b>' . e($amountWords) . '</b></div>
-        ' . (trim((string) ($invoice['notes'] ?? '')) !== '' && isset($invoice['links']) ? '<div class="words">' . nl2br(e(trim((string) $invoice['notes']))) . '</div>' : '') . '
-
-        <div class="signs">
-            <div class="sign">
-                <div class="line">Client Signature / Stamp<br>' . e($clientName) . '</div>
+        <div class="close">
+            <div>
+                <div class="words"><span>Amount in words</span><b>' . e($amountWords) . '</b></div>
+                ' . $askHtml . '
             </div>
-            <div class="sign">
-                ' . $signatureHtml . '
-                <div class="line">Authorized Signature / Stamp<br>For ' . e($companyName) . '</div>
-            </div>
+            <table class="totals">
+                ' . ($discountAmount > 0 ? $totalRow('Discount', 'छुट', '- ' . $money($discountAmount)) : '')
+                . $totalRow($vatAmount > 0 ? 'Taxable amount' : 'Amount', '', $money($taxableAmount))
+                . ($showExcise ? $totalRow('Excise duty @ ' . $percent($exciseRate), 'अन्तःशुल्क', $money($exciseAmount)) : '')
+                . ($vatAmount > 0 ? $totalRow($taxLabelSetting . ' @ ' . $percent($vatRate), 'मूल्य अभिवृद्धि कर', $money($vatAmount)) : '')
+                . $totalRow('Grand total', 'जम्मा रकम', 'NPR ' . $money($totalAmount), 'grand')
+                . ($paidAmount > 0 ? $totalRow('Received', '', $money($paidAmount)) . $totalRow('Still to pay', '', $money($dueAmount), 'due') : '') . '
+            </table>
         </div>
 
-        ' . (($invoiceNoteSetting !== '' || $invoiceTermsSetting !== '') ? '<div class="notes-terms" style="margin-top:14px;font-size:11px;line-height:1.5">'
-            . ($invoiceNoteSetting !== '' ? '<div style="margin-bottom:6px"><b>NOTE:</b> ' . nl2br(e($invoiceNoteSetting)) . '</div>' : '')
-            . ($invoiceTermsSetting !== '' ? '<div><b>TERMS &amp; CONDITIONS:</b> ' . nl2br(e($invoiceTermsSetting)) . '</div>' : '')
-            . '</div>' : '') . '
+        ' . ($noteHtml !== '' ? '<div class="notes">' . $noteHtml . '</div>' : '') . '
+
+        <div class="signs">
+            <div class="sign"><div class="marks"></div><div class="line">Client signature and stamp<b>' . e($clientName) . '</b></div></div>
+            <div class="sign">
+                <div class="marks">' . $signatureHtml . '</div>
+                <div class="line">Authorized signature and stamp<b>For ' . e($companyName) . '</b></div>
+            </div>
+        </div>
         <div class="foot">' . e($footNote) . '</div>
     </div>
-    <button class="print-button" onclick="window.print()">Print / Save as PDF</button>
-    ' . (empty($invoice['links']) ? '' : '<div class="doc-links">' . implode('', array_map(static fn (array $link): string => '<a href="' . e($link[1]) . '">' . e($link[0]) . '</a>', $invoice['links'])) . '</div>') . '
+    <div class="below"><button type="button" onclick="window.print()">Print / Save as PDF</button>'
+        . implode('', array_map(static fn (array $link): string => '<a href="' . e($link[1]) . '">' . e($link[0]) . '</a>', $invoice['links'] ?? [])) . '</div>
 </body>
 </html>';
 }

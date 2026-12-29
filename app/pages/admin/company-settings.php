@@ -47,11 +47,10 @@ if (!$isFiscalSettings) {
     $ownerQuery = db()->prepare('SELECT u.name, u.email FROM users u INNER JOIN client_profiles cp ON cp.user_id = u.id WHERE cp.books_company_id = ? ORDER BY u.id LIMIT 1');
     $ownerQuery->execute([$settingsCompanyId]);
     $detailOwner = $ownerQuery->fetch();
-    include __DIR__ . '/../../views/partials/admin_header.php';
     if (!$platformShell) {
-        echo '<div class="actions" style="margin-bottom:16px"><a class="button secondary" href="' . e(url('admin/work-connection.php')) . '">'
-            . icon('handshake') . 'Work portal connection</a></div>';
+        $pageHeadActions = '<a class="button secondary" href="' . e(url('admin/work-connection.php')) . '">' . icon('handshake') . 'Work portal connection</a>';
     }
+    include __DIR__ . '/../../views/partials/admin_header.php';
     include __DIR__ . '/../../views/partials/company_details_readonly.php';
     include __DIR__ . '/../../views/partials/admin_footer.php';
     return;
@@ -59,9 +58,9 @@ if (!$isFiscalSettings) {
 $yearsQuery = db()->prepare('SELECT * FROM fiscal_years WHERE company_id = ? ORDER BY start_date DESC');
 $yearsQuery->execute([$settingsCompanyId]);
 $companyYears = $yearsQuery->fetchAll();
+$pageHeadActions = '<a class="button secondary" href="' . e(url($detailsRoute)) . '">Company details</a>';
 include __DIR__ . '/../../views/partials/admin_header.php';
 ?>
-<div class="actions" style="margin-bottom:16px"><a class="button secondary" href="<?= e(url($detailsRoute)) ?>">Company details</a></div>
 <section class="mbw-card">
  <div class="mbw-card-head"><h2>Fiscal years</h2></div>
  <form method="post" class="workspace-form-grid company-year-form">

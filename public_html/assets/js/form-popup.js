@@ -1,7 +1,23 @@
-/* Turn opt-in admin form cards into a consistent New/Edit modal editor. */
+/* Turn opt-in admin form cards into a consistent New/Edit modal editor.
+   The button that opens one sits on the page's title line, so the list comes
+   first. data-popup-label names the button, data-popup-open="1" opens the
+   form at once (editing), data-popup-home is where closing an edit goes.
+   Anything marked data-head-action is moved up to the title line as well. */
 (function () {
     'use strict';
     function text(node) { return (node && node.textContent || '').replace(/\s+/g, ' ').trim(); }
+    // The buttons at the right of the page's title line, made when missing.
+    function headActions() {
+        var line = document.querySelector('.admin-page-line');
+        if (!line) { return null; }
+        var box = line.querySelector('.page-head-actions');
+        if (!box) {
+            box = document.createElement('div');
+            box.className = 'page-head-actions';
+            line.appendChild(box);
+        }
+        return box;
+    }
     function setup(card) {
         if (card.dataset.formPopupReady) { return; }
         card.dataset.formPopupReady = '1';
@@ -31,19 +47,47 @@
         if (head) { head.appendChild(close); }
         var launch = document.createElement('button');
         launch.type = 'button'; launch.className = 'button';
-        // Some form workspaces make every direct button fill the row. A popup
-        // launcher is an action, not a form submit row, so keep it compact.
-        launch.style.cssText = 'width:max-content!important;display:inline-flex!important;flex:0 0 auto;align-self:flex-start;margin:0 0 14px;';
         launch.textContent = card.dataset.popupLabel || title;
-        dialog.parentNode.insertBefore(launch, dialog);
-        function openDialog() { launch.hidden = true; dialog.hidden = false; dialog.showModal(); }
+        if (/^(new|add|create|quote|send|upload|ask)\b/i.test(launch.textContent)) {
+            launch.insertAdjacentHTML('afterbegin', '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>');
+        }
+        var actions = headActions();
+        if (actions) {
+            actions.appendChild(launch);
+        } else {
+            // Some form workspaces make every direct button fill the row. A popup
+            // launcher is an action, not a form submit row, so keep it compact.
+            launch.style.cssText = 'width:max-content!important;display:inline-flex!important;flex:0 0 auto;align-self:flex-start;margin:0 0 14px;';
+            dialog.parentNode.insertBefore(launch, dialog);
+        }
+        function openDialog() { if (dialog.open) { return; } dialog.hidden = false; dialog.showModal(); }
+        function openForHash() {
+            var wanted = window.location.hash.slice(1);
+            if (wanted !== '' && (card.id === wanted || card.querySelector('#' + CSS.escape(wanted)))) { openDialog(); }
+        }
         close.addEventListener('click', function () { dialog.close(); });
-        dialog.addEventListener('close', function () { dialog.hidden = true; launch.hidden = false; });
+        dialog.addEventListener('close', function () {
+            dialog.hidden = true;
+            // A closed edit goes back to the plain list, not a page still holding it.
+            if (card.dataset.popupOpen === '1' && card.dataset.popupHome) { window.location.href = card.dataset.popupHome; }
+        });
+        card.addEventListener('popup:open', openDialog);
+        window.addEventListener('hashchange', openForHash);
+        document.addEventListener('click', function (event) {
+            var link = event.target.closest('a[href^="#"]');
+            if (link && card.id !== '' && link.getAttribute('href') === '#' + card.id) { event.preventDefault(); openDialog(); }
+        });
         dialog.addEventListener('click', function (event) { if (event.target === dialog) { dialog.close(); } });
         launch.addEventListener('click', openDialog);
-        if (card.dataset.popupOpen === '1') { openDialog(); }
+        if (card.dataset.popupOpen === '1' || card.querySelector('.field-error, .is-invalid')) { openDialog(); } else { openForHash(); }
     }
     function boot() {
+        document.querySelectorAll('[data-head-action]').forEach(function (node) {
+            var from = node.parentNode, actions = headActions();
+            if (!actions) { return; }
+            actions.appendChild(node);
+            if (from.children.length === 0 && text(from) === '') { from.remove(); }
+        });
         document.querySelectorAll('[data-form-popup]').forEach(setup);
     }
     // This script is loaded at the foot of the document, so by the time it

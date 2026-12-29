@@ -72,7 +72,7 @@ function work_proformas(int $companyId, int $id = 0): array
     if (!work_proforma_ready()) {
         return [];
     }
-    $stmt = db()->prepare('SELECT p.*, cp.organization_name, cp.pan_no, cp.address, u.email AS client_email, u.phone AS client_phone FROM work_proformas p
+    $stmt = db()->prepare('SELECT p.*, cp.organization_name, cp.pan_no, cp.address, COALESCE(NULLIF(u.email, ""), cp.contact_email) AS client_email, COALESCE(NULLIF(u.phone, ""), cp.contact_number) AS client_phone FROM work_proformas p
         INNER JOIN client_profiles cp ON cp.id = p.client_id LEFT JOIN users u ON u.id = cp.user_id WHERE p.company_id = ?' . ($id > 0 ? ' AND p.id = ' . $id : '') . ' ORDER BY p.id DESC LIMIT 150');
     $stmt->execute([$companyId]);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -218,7 +218,7 @@ function work_proforma_post(string $action, array $post, int $companyId, int $ad
 function work_proforma_html(array $proforma): string
 {
     return export_invoice_html([
-        'company_id' => $proforma['company_id'], 'invoice_no' => $proforma['proforma_no'], 'invoice_category' => 'proforma', 'issued_on' => $proforma['issued_on'], 'due_on' => $proforma['due_on'],
+        'company_id' => $proforma['company_id'], 'invoice_no' => $proforma['proforma_no'], 'invoice_category' => 'proforma', 'status' => $proforma['status'], 'issued_on' => $proforma['issued_on'], 'due_on' => $proforma['due_on'],
         'client_name' => $proforma['organization_name'], 'client_pan' => $proforma['pan_no'], 'client_address' => $proforma['address'], 'client_email' => $proforma['client_email'], 'client_phone' => $proforma['client_phone'],
         'taxable_amount' => $proforma['taxable'], 'vat_rate' => $proforma['vat_rate'], 'vat_amount' => $proforma['vat_amount'], 'total_amount' => $proforma['total'],
         'line_items' => $proforma['lines'], 'notes' => $proforma['notes'], 'links' => [['Back to Invoices', url('admin/workspace.php?view=invoices#proformas')]],

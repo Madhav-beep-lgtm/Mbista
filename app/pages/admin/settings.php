@@ -670,7 +670,7 @@ include __DIR__ . '/../../views/partials/admin_header.php';
     <?php endforeach; ?>
 </nav>
 
-<section class="mbw-kpi-grid" aria-label="Settings status">
+<section class="mbw-kpi-grid is-five" aria-label="Settings status">
     <article class="mbw-kpi"><div><span class="mbw-kpi-label">Last updated</span><div class="mbw-kpi-value" style="font-size:15px"><?= $lastUpdatedRow ? e(app_date_time((string) $lastUpdatedRow['updated_at'])) : '–' ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= $lastUpdatedRow ? e($friendlyKey((string) $lastUpdatedRow['setting_key'])) : 'No changes yet' ?></span></span></div><span class="mbw-chip tone-blue"><?= icon('attendance') ?></span></article>
     <article class="mbw-kpi"><div><span class="mbw-kpi-label">Active company</span><div class="mbw-kpi-value" style="font-size:15px"><?= e($settingsCompany['name'] ?? '–') ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= $isClientBooksPortal ? 'Client accounting books' : 'Group company portal' ?></span></span></div><span class="mbw-chip tone-purple"><?= icon('companies') ?></span></article>
     <article class="mbw-kpi"><div><span class="mbw-kpi-label">Sync status</span><div class="mbw-kpi-value" style="font-size:15px;color:var(--mbw-green)"><?= $hasDraft ? 'Draft pending' : 'Synchronized' ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= $hasDraft ? 'Unpublished draft loaded' : 'All portals up to date' ?></span></span></div><span class="mbw-chip tone-teal"><?= icon('reconcile') ?></span></article>
@@ -1094,10 +1094,9 @@ if (table_exists('company_shareholdings')) {
     </details>
 </form>
 
-<div class="frm-footer mbw-card" style="position:sticky;bottom:12px">
-    <span style="color:var(--mbw-muted);font-size:12px"><?= icon('about') ?> Changes can be applied selectively across portals. Drafts are saved separately from live settings.</span>
+<div class="frm-footer mbw-card stc-savebar">
     <button type="submit" form="stc-main-form" class="button secondary" onclick="document.getElementById('stc-save-mode').value='draft'"><?= icon('documents') ?>Save Draft</button>
-    <button type="submit" form="stc-main-form" class="button" onclick="document.getElementById('stc-save-mode').value='save'" style="margin-left:auto"><?= icon('tasks') ?>Save Settings</button>
+    <button type="submit" form="stc-main-form" class="button" onclick="document.getElementById('stc-save-mode').value='save'"><?= icon('tasks') ?>Save Settings</button>
     <button type="submit" form="stc-main-form" class="button" onclick="document.getElementById('stc-save-mode').value='publish'" style="background:var(--mbw-gold);color:var(--mbw-sidebar,#1a2233)"><?= icon('portal') ?>Publish to Portals</button>
 </div>
 </div>

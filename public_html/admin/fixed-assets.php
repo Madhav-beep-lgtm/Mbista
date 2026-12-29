@@ -2347,32 +2347,6 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     ?>
 
     <div class="fa-revaluation-layout">
-        <aside class="mbw-card fa-revaluation-side">
-            <div class="mbw-card-head">
-                <div>
-                    <span class="fa-eyebrow">Valuation and closure</span>
-                    <h2>Revaluation</h2>
-                </div>
-            </div>
-
-            <nav class="fa-side-nav" aria-label="Fixed asset valuation navigation">
-                <a class="is-active" href="<?= e(url('admin/fixed-assets.php?view=revaluation')) ?>">
-                    <?= icon('wallet') ?><span><strong>Revaluation batches</strong></span>
-                </a>
-                <a href="<?= e(url('admin/fixed-assets.php')) ?>">
-                    <?= icon('companies') ?><span><strong>Fixed asset register</strong><small>Assets and carrying values</small></span>
-                </a>
-                <a href="<?= e(url('admin/fixed-assets.php?view=categories')) ?>">
-                    <?= icon('layers') ?><span><strong>Asset categories</strong><small>Class and defaults</small></span>
-                </a>
-            </nav>
-
-            <div class="fa-side-note">
-                <strong>Class-wide control</strong>
-                <p>Each batch freezes every active asset in the selected class. Earlier values remain in history.</p>
-            </div>
-        </aside>
-
         <main class="fa-revaluation-main">
             <?php if ($revaluationBatch): ?>
                 <?php
@@ -3214,7 +3188,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     $catStmt->execute(['cid' => $companyId]);
     $categories = $catStmt->fetchAll(PDO::FETCH_ASSOC);
     ?>
-    <section class="mbw-card" data-collapsible>
+    <section class="mbw-card" data-form-popup data-popup-label="Add category">
         <div class="mbw-card-head"><h2>Add asset category</h2></div>
         <form method="post" class="workspace-form-grid">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -3253,13 +3227,13 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         </td>
                     </tr>
                 <?php endforeach; ?>
-                <?php if ($categories === []): ?><tr><td colspan="8" style="text-align:center;color:var(--mbw-muted)">No categories yet — add one above.</td></tr><?php endif; ?>
+                <?php if ($categories === []): ?><tr><td colspan="8" style="text-align:center;color:var(--mbw-muted)">No categories yet.</td></tr><?php endif; ?>
             </tbody>
         </table></div>
     </section>
 
 <?php else: ?>
-    <div class="asset-register-search"><a class="button" href="<?= e(url('admin/voucher-form.php?type=journal')) ?>">New journal voucher</a></div>
+    <div><a class="button" data-head-action href="<?= e(url('admin/voucher-form.php?type=journal')) ?>">New journal voucher</a></div>
 
     <?php
     // Every acquisition entry this company has prepared or posted, drafts at

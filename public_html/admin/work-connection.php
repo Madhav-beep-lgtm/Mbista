@@ -58,9 +58,9 @@ $connections = company_work_connections($companyId);
 $pageTitle = 'Work Portal Connection';
 $pageHero = false;
 $bodyClass = 'admin-layout company-settings-page';
+$pageHeadActions = '<a class="button secondary" href="' . e(url('admin/company-settings.php')) . '">Company details</a>';
 include __DIR__ . '/../../app/views/partials/admin_header.php';
 ?>
-<div class="actions" style="margin-bottom:16px"><a class="button secondary" href="<?= e(url('admin/company-settings.php')) ?>">Company details</a></div>
 
 <section class="mbw-card">
     <div class="mbw-card-head"><h2>Connect to a work portal</h2></div>

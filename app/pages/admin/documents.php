@@ -330,21 +330,11 @@ include __DIR__ . '/../../views/partials/' . ($role === 'admin' ? 'admin_header'
 </div>
 
 <?php if ($view === 'requests'): ?>
-    <section class="mbw-card" data-collapsible>
+    <?php if ($clients !== []): ?>
+    <section class="mbw-card" data-form-popup data-popup-label="New request">
         <div class="mbw-card-head">
             <h2>Request a document from a client</h2>
         </div>
-        <?php if ($clients === []): ?>
-            
-        <?php else: ?>
-            <details class="feature-disclosure">
-                <summary>
-                    <span>
-                        <strong><?= icon('documents') ?>Create request</strong>
-                        
-                    </span>
-                    <span class="feature-disclosure-action"><?= icon('login') ?>Open form</span>
-                </summary>
                 <form method="post" class="workspace-form-grid">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="action" value="create_document_request">
@@ -371,9 +361,8 @@ include __DIR__ . '/../../views/partials/' . ($role === 'admin' ? 'admin_header'
                         <button type="submit"><?= icon('documents') ?>Send request</button>
                     </div>
                 </form>
-            </details>
-        <?php endif; ?>
     </section>
+    <?php endif; ?>
 
     <section class="mbw-card" data-collapsible>
         <div class="mbw-card-head">
@@ -443,21 +432,11 @@ include __DIR__ . '/../../views/partials/' . ($role === 'admin' ? 'admin_header'
 <?php endif; ?>
 
 <?php if ($view === 'library'): ?>
-    <section class="mbw-card" data-collapsible>
+    <?php if ($clients !== []): ?>
+    <section class="mbw-card" data-form-popup data-popup-label="Upload document">
         <div class="mbw-card-head">
             <h2>Upload to the library</h2>
         </div>
-        <?php if ($clients === []): ?>
-            
-        <?php else: ?>
-            <details class="feature-disclosure">
-                <summary>
-                    <span>
-                        <strong><?= icon('documents') ?>Upload document</strong>
-                        
-                    </span>
-                    <span class="feature-disclosure-action"><?= icon('login') ?>Open form</span>
-                </summary>
                 <form method="post" enctype="multipart/form-data" class="workspace-form-grid">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="action" value="upload_document">
@@ -488,9 +467,8 @@ include __DIR__ . '/../../views/partials/' . ($role === 'admin' ? 'admin_header'
                         <button type="submit"><?= icon('documents') ?>Upload</button>
                     </div>
                 </form>
-            </details>
-        <?php endif; ?>
     </section>
+    <?php endif; ?>
 
     <section class="mbw-card" data-collapsible>
         <div class="mbw-card-head">

@@ -1130,10 +1130,8 @@ function wa_staff_task_update(int $taskId, int $staffId, string $text): string
     $word = strtolower(trim((string) preg_replace('/[^a-z% 0-9]/i', '', $text)));
 
     if (in_array($word, ['done', 'completed', 'complete', 'finished'], true)) {
-        db()->prepare("UPDATE client_tasks SET status = 'completed', completed_at = NOW() WHERE id = :id")->execute(['id' => $taskId]);
-        wa_log_activity('client_task', $taskId, 'completed', 'Task marked completed from WhatsApp.', $staffId, $companyId);
-
-        return "Done. T{$taskId} {$title} is marked completed.";
+        // Staff never complete a task themselves: it goes to the reviewer.
+        return "T{$taskId} {$title}: " . work_task_submit($taskId, $staffId)[1];
     }
     if (in_array($word, ['started', 'start', 'working', 'begun'], true)) {
         db()->prepare("UPDATE client_tasks SET status = 'in_progress' WHERE id = :id AND status IN ('new', 'on_hold')")->execute(['id' => $taskId]);

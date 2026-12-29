@@ -37,6 +37,15 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
     table.classList.add('fit-list');
+    // When the columns do not all fit, the buttons stay in view on the right
+    // and the rest slides under them.
+    const rows = Array.from(table.querySelectorAll('tbody > tr')).filter((row) => row.children.length > 1);
+    if (rows.length && !table.querySelector('.modal-overlay, td details:not(.row-menu)')
+      && rows.some((row) => row.lastElementChild.querySelector('button, .button, .row-menu'))) {
+      const keepActions = () => table.classList.toggle('has-fixed-actions', wrapper.scrollWidth > wrapper.clientWidth + 4);
+      window.setTimeout(keepActions, 0);
+      window.addEventListener('resize', keepActions);
+    }
     table.classList.toggle('dense-list', table.querySelectorAll('thead tr:last-child th').length >= 7);
 
     // A table you type into stays a table. A small form inside one row, or a

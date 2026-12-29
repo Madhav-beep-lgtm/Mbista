@@ -2711,7 +2711,8 @@ $invMoveItemOptions = static function () use ($items, $companyId): string {
     endif; ?>
 
     <?php if ($invShows('movement-adjust')): ?>
-    <div id="movement-adjust">
+    <section class="mbw-card" id="movement-adjust" data-form-popup data-popup-label="New adjustment" data-popup-open="<?= (int) ($moveItemId ?? 0) > 0 ? '1' : '0' ?>">
+        <div class="mbw-card-head"><h2>New stock adjustment</h2></div>
         <form method="post" class="workspace-form-grid" id="adjustForm">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><?= $invTaskField ?? '' ?>
             <input type="hidden" name="action" value="record_movement">
@@ -2766,7 +2767,7 @@ $invMoveItemOptions = static function () use ($items, $companyId): string {
             chooseItem();
         });
         </script>
-    </div>
+    </section>
     <?php endif; ?>
 
     <?php if ($invShows('movement-transfer')): ?>

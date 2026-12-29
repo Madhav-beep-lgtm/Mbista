@@ -65,6 +65,7 @@ $rpNames = array_column($staffUsers, 'name', 'id');
                 <h2><span class="mbw-chip tone-purple"><?= icon('users') ?></span>Who will do it</h2>
                 <?php $tkPeopleIds = array_values(array_filter(array_map('intval', explode(',', (string) ($rpForm['staff_ids'] ?? ''))))); $tkLoad = array_column(work_task_stats($companyId)['staff'], 'total', 'user_id'); require __DIR__ . '/work_task_people.php'; ?>
                 <label class="tk-team"><span>Team <i>optional</i></span><select name="team_id" class="no-search"><option value="0">No team</option><?php foreach ($teams as $team): if ((int) $team['is_active'] !== 1 && (int) ($rpForm['team_id'] ?? 0) !== (int) $team['id']) { continue; } ?><option value="<?= (int) $team['id'] ?>" <?= (int) ($rpForm['team_id'] ?? 0) === (int) $team['id'] ? 'selected' : '' ?>><?= e((string) $team['name']) ?></option><?php endforeach; ?></select></label>
+                <?= work_reviewer_field($staffUsers, (int) ($rpForm['reviewer_user_id'] ?? 0)) ?>
             </section>
         </div>
         <aside class="tk-form-side"><section class="mbw-card tk-part">

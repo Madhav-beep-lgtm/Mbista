@@ -8,6 +8,7 @@ $whAttention = work_open_tasks($companyId, null, 't.due_date <= ?', [$whToday], 
 $whLate = work_open_task_count($companyId, null, 't.due_date < ?', [$whToday]);
 $whWeek = work_open_task_count($companyId, null, 't.due_date BETWEEN ? AND ?', [$whToday, date('Y-m-d', strtotime('+7 days'))]);
 $whNobody = work_open_tasks($companyId, null, 't.assigned_staff_user_id IS NULL AND t.team_id IS NULL', [], 6);
+$whReview = work_review_ready() ? work_open_tasks($companyId, null, 't.submitted_at IS NOT NULL', [], 50) : [];
 $whTickets = work_waiting_tickets($companyId);
 $whDeadlines = work_deadlines($companyId, 7);
 $whContracts = work_ending_contracts($companyId);
@@ -27,10 +28,11 @@ $whMore = static fn(int $all, int $shown, string $href): string => $all > $shown
         <?php foreach ([
             ['red', 'bell', 'Late tasks', (string) $whLate, $whTasks(['layout' => 'list', 'due' => 'late'])],
             ['amber', 'calendar', 'Due in 7 days', (string) $whWeek, $whTasks(['layout' => 'list', 'due' => 'week'])],
+            ['teal', 'documents', 'Waiting for review', (string) count($whReview), $whTasks(['layout' => 'list', 'task_status' => 'review'])],
             ['blue', 'tickets', 'Tickets to answer', (string) count($whTickets), url('admin/tickets.php?status=ours')],
             ['violet', 'compliance', 'Deadlines in 7 days', (string) count($whDeadlines), url('admin/compliance.php?view=deadlines')],
             ['green', 'coins', 'Finished, not billed', (string) count($whUnbilled), url('admin/workspace.php?view=invoices')],
-            ['teal', 'handshake', 'Contracts ending', (string) count($whContracts), url('admin/workspace.php?view=contracts')],
+            ['gray', 'handshake', 'Contracts ending', (string) count($whContracts), url('admin/workspace.php?view=contracts')],
         ] as [$colour, $kpiIcon, $label, $value, $href]): if (!page_open($href)) { continue; } ?>
             <a class="tk-kpi is-<?= $colour ?>" href="<?= e($href) ?>"><?= icon($kpiIcon) ?><span><?= $label ?></span><b><?= $value ?></b></a>
         <?php endforeach; ?>
@@ -44,6 +46,13 @@ $whMore = static fn(int $all, int $shown, string $href): string => $all > $shown
     </div>
 
     <div class="tk-two">
+        <?php if ($whReview !== []): ?>
+        <section class="mbw-card tk-part">
+            <h2><span class="mbw-chip tone-teal"><?= icon('documents') ?></span>Waiting for review <i><?= count($whReview) ?></i></h2>
+            <ul class="tk-history"><?php foreach (array_slice($whReview, 0, 8) as $task): ?><?= $whLine($whTasks(['task_id' => $task['id']]), (string) $task['title'], $task['organization_name'] . ', done by ' . ($task['staff_name'] ?: 'the team'), $task['due_date'] ? $whDue((string) $task['due_date']) : '') ?><?php endforeach; ?></ul>
+            <?= $whMore(count($whReview), 8, $whTasks(['layout' => 'list', 'task_status' => 'review'])) ?>
+        </section>
+        <?php endif; ?>
         <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-red"><?= icon('bell') ?></span>Late and due today</h2>
             <?php if ($whAttention === []): ?><p>Nothing is late and nothing is due today.</p><?php endif; ?>

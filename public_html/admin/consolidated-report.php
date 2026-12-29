@@ -129,15 +129,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         </select>
     </div>
     <div class="cr-actions">
-        <div class="rc2-export" data-rc2-export>
-            <button type="button" class="rc2-export-btn"><?= icon('download') ?>Export<span class="rc2-caret"><?= icon('chevron') ?></span></button>
-            <div class="rc2-export-menu" role="menu">
-                <a role="menuitem" href="<?= e(url('admin/consolidated-report.php?fiscal_year_id=' . $fiscalYearId . '&export=csv')) ?>" aria-label="Export Excel (CSV)" title="Export Excel (CSV)"><?= icon('analytics') ?></a>
-                <a role="menuitem" href="#" onclick="window.print(); return false;"><?= icon('documents') ?>Print / Save as PDF</a>
-            </div>
-        </div>
-        <button type="button" class="rc2-reset" onclick="window.print()"><?= icon('receipt-voucher') ?>Print</button>
-        <a class="cr-dark-btn" href="<?= e(url('admin/reports-center.php')) ?>"><?= icon('reports') ?>Reports Center</a>
+        <a class="button secondary" href="<?= e(url('admin/consolidated-report.php?fiscal_year_id=' . $fiscalYearId . '&export=csv')) ?>"><?= icon('download') ?>Excel (CSV)</a>
+        <button type="button" class="button secondary" onclick="window.print()"><?= icon('documents') ?>Print / PDF</button>
+        <a class="button" href="<?= e(url('admin/reports-center.php')) ?>"><?= icon('reports') ?>Reports Center</a>
     </div>
 </section>
 

@@ -18,12 +18,13 @@ $tkMoney = static fn(float $amount): string => money_text($amount);
 $tkStatusButton = static function (array $task, string $status, bool $small = false, bool $onTask = false) use ($tkToken, $tkBackField): string {
     $open = in_array($task['status'], WORK_TASK_OPEN, true);
     [$label, $icon, $colour] = match ($status) {
-        'in_progress' => $task['status'] === 'new' ? ['Start', 'chevron-right', 'blue'] : [$open ? 'Resume' : 'Open again', 'reconcile', 'blue'],
+        'in_progress' => work_task_waiting($task) ? ['Take it back', 'reconcile', 'blue'] : ($task['status'] === 'new' ? ['Start', 'chevron-right', 'blue'] : [$open ? 'Resume' : 'Open again', 'reconcile', 'blue']),
         'on_hold' => ['Put on hold', 'timesheets', 'violet'],
-        'completed' => ['Complete', 'check', 'green'],
+        'review' => ['Submit for review', 'documents', 'teal'],
+        'completed' => ['Reviewed and submitted', 'check', 'green'],
         default => [WORK_TASK_STATUS[$status][0], WORK_TASK_STATUS[$status][1], 'gray'],
     };
-    $ask = $status === 'completed' ? ' data-confirm="Mark this task as completed? The client may be told."' : '';
+    $ask = $status === 'completed' ? ' data-confirm="Mark this work as reviewed and submitted? The task is then completed and can be invoiced."' : '';
 
     return '<form method="post"' . $ask . '>' . $tkToken . $tkBackField($onTask ? (int) $task['id'] : 0)
         . '<input type="hidden" name="action" value="set_task_status"><input type="hidden" name="task_id" value="' . (int) $task['id'] . '"><input type="hidden" name="status" value="' . $status . '">'
@@ -33,10 +34,11 @@ $tkStatusButton = static function (array $task, string $status, bool $small = fa
         . '</form>';
 };
 $tkButtons = static function (array $task, bool $small) use ($tkStatusButton): string {
-    $next = match ($task['status']) {
-        'new' => ['in_progress', 'completed'],
-        'in_progress' => ['on_hold', 'completed'],
-        'on_hold' => ['in_progress', 'completed'],
+    $done = user_is_super_admin() ? 'completed' : 'review';
+    $next = work_task_waiting($task) ? (work_task_can_review($task) ? ['completed'] : ['in_progress']) : match ($task['status']) {
+        'new' => ['in_progress', $done],
+        'in_progress' => ['on_hold', $done],
+        'on_hold' => ['in_progress', $done],
         'completed', 'cancelled' => ['in_progress'],
         default => [],
     };
@@ -62,6 +64,7 @@ $tkMode = $tkTask ? 'task' : ($editTask ? 'edit' : (($_GET['mode'] ?? '') === 'n
         <?php foreach ([
             ['blue', 'tasks', 'Open tasks', $tkStats['open'], []],
             ['amber', 'reconcile', 'In progress', $tkStats['status']['in_progress'], ['layout' => 'list', 'task_status' => 'in_progress']],
+            ['teal', 'documents', 'Waiting for review', $tkStats['review'], ['layout' => 'list', 'task_status' => 'review']],
             ['violet', 'calendar', 'Due in 7 days', $tkStats['week'], ['layout' => 'list', 'due' => 'week']],
             ['red', 'bell', 'Late', $tkStats['late'], ['layout' => 'list', 'due' => 'late']],
             ['green', 'badge-check', 'Completed this month', $tkStats['done_month'], ['layout' => 'list', 'task_status' => 'completed']],
@@ -80,7 +83,7 @@ $tkMode = $tkTask ? 'task' : ($editTask ? 'edit' : (($_GET['mode'] ?? '') === 'n
         <input type="hidden" name="view" value="tasks"><input type="hidden" name="layout" value="<?= $tkLayout ?>">
         <span class="tk-switch"><a class="<?= $tkLayout === 'board' ? 'is-on' : '' ?>" href="<?= e($tkUrl(array_diff_key($tkFilters, ['layout' => 1, 'task_status' => 1]))) ?>"><?= icon('layers') ?>Board</a><a class="<?= $tkLayout === 'list' ? 'is-on' : '' ?>" href="<?= e($tkUrl(['layout' => 'list'] + $tkFilters)) ?>"><?= icon('tasks') ?>List</a></span>
         <input type="search" name="q" value="<?= e($search) ?>" placeholder="Task or client" aria-label="Search task or client" title="Search task or client">
-        <?php if ($tkLayout === 'list'): ?><select name="task_status" aria-label="Status"><option value="all">All statuses</option><option value="open" <?= $taskStatusFilter === 'open' ? 'selected' : '' ?>>All open</option><?php foreach ($allowedTaskStatus as $key): ?><option value="<?= $key ?>" <?= $taskStatusFilter === $key ? 'selected' : '' ?>><?= WORK_TASK_STATUS[$key][0] ?></option><?php endforeach; ?></select><?php endif; ?>
+        <?php if ($tkLayout === 'list'): ?><select name="task_status" aria-label="Status"><option value="all">All statuses</option><option value="open" <?= $taskStatusFilter === 'open' ? 'selected' : '' ?>>All open</option><option value="review" <?= $taskStatusFilter === 'review' ? 'selected' : '' ?>>Waiting for review</option><?php foreach ($allowedTaskStatus as $key): ?><option value="<?= $key ?>" <?= $taskStatusFilter === $key ? 'selected' : '' ?>><?= WORK_TASK_STATUS[$key][0] ?></option><?php endforeach; ?></select><?php endif; ?>
         <select name="client_id" aria-label="Client"><option value="0">All clients</option><?php foreach ($clients as $client): ?><option value="<?= (int) $client['id'] ?>" <?= $clientFilter === (int) $client['id'] ? 'selected' : '' ?>><?= e((string) $client['organization_name']) ?></option><?php endforeach; ?></select>
         <select name="staff" aria-label="Staff"><option value="">All staff</option><option value="none" <?= $tkStaff === 'none' ? 'selected' : '' ?>>Nobody assigned</option><?php foreach ($staffUsers as $person): ?><option value="<?= (int) $person['id'] ?>" <?= $tkStaff === (string) $person['id'] ? 'selected' : '' ?>><?= e((string) $person['name']) ?></option><?php endforeach; ?></select>
         <select name="priority" aria-label="Priority"><option value="">Any priority</option><?php foreach (WORK_TASK_PRIORITY as $key => [$label]): ?><option value="<?= $key ?>" <?= $tkPriority === $key ? 'selected' : '' ?>><?= $label ?></option><?php endforeach; ?></select>
@@ -88,18 +91,17 @@ $tkMode = $tkTask ? 'task' : ($editTask ? 'edit' : (($_GET['mode'] ?? '') === 'n
         <?php if ($tkLayout === 'list'): ?><select name="sort" aria-label="Order"><?php foreach (['created_desc' => 'Newest first', 'created_asc' => 'Oldest first', 'due_asc' => 'Due soonest', 'due_desc' => 'Due latest', 'fee_desc' => 'Highest fee', 'fee_asc' => 'Lowest fee'] as $key => $label): ?><option value="<?= $key ?>" <?= $sort === $key ? 'selected' : '' ?>><?= $label ?></option><?php endforeach; ?></select><?php endif; ?>
         <button class="button tk-blue"><?= icon('filter') ?>Show</button>
         <?php if (array_diff_key($tkFilters, ['layout' => 1])): ?><a class="button secondary" href="<?= e($tkUrl($tkLayout === 'list' ? ['layout' => 'list'] : [])) ?>">Clear</a><?php endif; ?>
-        <a class="button tk-green tk-push" href="<?= e($tkUrl(['mode' => 'new'] + ($clientFilter > 0 ? ['client_id' => $clientFilter] : []))) ?>"><?= icon('plus') ?>New task</a>
     </form>
 
     <?php if ($tkLayout === 'board'): ?>
         <?php
-        $tkColumns = array_fill_keys(['new', 'in_progress', 'on_hold', 'completed'], []);
+        $tkColumns = array_fill_keys(['new', 'in_progress', 'on_hold', 'review', 'completed'], []);
         foreach ($tasks as $task) {
-            $tkColumns[$task['status']][] = $task;
+            $tkColumns[work_task_waiting($task) ? 'review' : $task['status']][] = $task;
         }
         ?>
         <div class="tk-board" id="tkBoard">
-            <?php foreach ($tkColumns as $key => $cards): [$label, $columnIcon, $colour] = WORK_TASK_STATUS[$key]; ?>
+            <?php foreach ($tkColumns as $key => $cards): [$label, $columnIcon, $colour] = $key === 'review' ? WORK_TASK_REVIEW : WORK_TASK_STATUS[$key]; ?>
                 <section class="tk-column is-<?= $colour ?>" data-status="<?= $key ?>">
                     <h3><?= icon($columnIcon) ?><?= $label ?><b><?= count($cards) ?></b></h3>
                     <?php if ($key === 'completed'): ?><p>In the last 30 days</p><?php endif; ?>
@@ -126,7 +128,7 @@ $tkMode = $tkTask ? 'task' : ($editTask ? 'edit' : (($_GET['mode'] ?? '') === 'n
                 <thead><tr><th>Task</th><th>Client</th><th>Staff</th><th>Priority</th><th>Status</th><th>Progress</th><th>Due</th><th class="is-numeric">Fee</th><th></th></tr></thead>
                 <tbody>
                     <?php foreach ($tasks as $task): ?>
-                        <?php $progress = work_task_progress($task, (int) $task['stage_total'], (int) $task['stage_completed']); $due = work_task_due($task); [$priorityLabel, $priorityColour] = WORK_TASK_PRIORITY[$task['priority']] ?? ['Normal', 'blue']; [$statusLabel, $statusIcon, $statusColour] = WORK_TASK_STATUS[$task['status']]; ?>
+                        <?php $progress = work_task_progress($task, (int) $task['stage_total'], (int) $task['stage_completed']); $due = work_task_due($task); [$priorityLabel, $priorityColour] = WORK_TASK_PRIORITY[$task['priority']] ?? ['Normal', 'blue']; [$statusLabel, $statusIcon, $statusColour] = work_task_state($task); ?>
                         <tr>
                             <td><a href="<?= e($tkUrl(['task_id' => $task['id']])) ?>"><b><?= e((string) $task['title']) ?></b></a><small>T<?= (int) $task['id'] ?><?php if ($repeats = work_repeat_of((int) ($task['repeat_id'] ?? 0))): ?>, repeats, next due <?= e(app_date($repeats['next_due'] ?: $repeats['next_on'])) ?><?php endif; ?></small></td>
                             <td><?= e((string) $task['organization_name']) ?></td>
@@ -170,7 +172,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!held || !column) { return; }
             event.preventDefault();
             var from = held.closest('.tk-column').dataset.status, to = column.dataset.status;
-            if (from === to || (to === 'completed' && !window.confirm('Mark this task as completed? The client may be told.'))) { return; }
+            if (from === to || (to === 'completed' && !window.confirm(<?= user_is_super_admin() ? "'Mark this work as reviewed and submitted? The task is then completed.'" : "'Submit this task for review?'" ?>))) { return; }
             move.elements.task_id.value = held.dataset.task;
             move.elements.status.value = to;
             move.submit();

@@ -51,7 +51,7 @@ $calToken = '<input type="hidden" name="csrf_token" value="' . e(csrf_token()) .
 </section>
 
 <?php if ($calEdit): ?>
-    <section class="mbw-card" id="add-day">
+    <section class="mbw-card" id="add-day" data-form-popup data-popup-label="Add a holiday">
         <div class="mbw-card-head"><h2>Add a holiday</h2></div>
         <form method="post" class="workspace-form-grid" id="calForm">
             <?= $calToken ?><input type="hidden" name="action" value="office_day_add">
@@ -118,7 +118,7 @@ $calToken = '<input type="hidden" name="csrf_token" value="' . e(csrf_token()) .
                 form.elements[name].value = name === 'from' ? day.dataset.date : '';
                 form.elements[name].dispatchEvent(new Event('change', { bubbles: true }));
             });
-            document.getElementById('add-day').scrollIntoView({ behavior: 'smooth', block: 'center' });
+            document.getElementById('add-day').dispatchEvent(new Event('popup:open'));
             form.elements.name.focus({ preventScroll: true });
         });
     });

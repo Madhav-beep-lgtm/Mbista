@@ -223,7 +223,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         </table></div>
     </section>
 <?php elseif ($tab === 'vouchers'): ?>
-    <section class="mbw-card" data-collapsible>
+    <section class="mbw-card" data-form-popup data-popup-label="New entry">
         <div class="mbw-card-head"><h2>New Entry</h2><span class="frm-optional"><?= $access === 'direct' ? 'Posts immediately (Super Admin / serving admin)' : 'Requires the client\'s approval before posting' ?></span></div>
         <form method="post" class="frm-grid frm-grid-4">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">

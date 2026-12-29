@@ -147,6 +147,9 @@ function work_task_for_staff(int $taskId, int $userId, int $companyId): ?array
     $stmt = db()->prepare('SELECT team_id FROM team_members WHERE user_id = ?');
     $stmt->execute([$userId]);
     $task['part'] = work_task_part($task, task_assignee_ids($taskId), $task['steps'], $userId, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+    if ($task['part'] === '' && (int) ($task['reviewer_user_id'] ?? 0) === $userId) {
+        $task['part'] = 'review';
+    }
 
     return $task['part'] === '' ? null : $task;
 }
@@ -162,6 +165,14 @@ function work_task_mine_sql(int $userId, bool $waiting = false): array
         $values[] = $userId;
     }
 
+    // Work sent for review no longer waits for the one who did it; its reviewer may write hours on it.
+    if (work_review_ready()) {
+        $sql = $waiting ? '(' . $sql . ') AND t.submitted_at IS NULL' : $sql . ' OR t.reviewer_user_id = ?';
+        if (!$waiting) {
+            $values[] = $userId;
+        }
+    }
+
     return [$sql . ')', $values];
 }
 
@@ -175,7 +186,7 @@ function work_task_mine_sql(int $userId, bool $waiting = false): array
  */
 function work_task_staff_post(string $action, array $post, array $files, int $userId, int $companyId): ?array
 {
-    if (!in_array($action, ['complete_stage', 'update_task_progress', 'complete_task', 'hold_task', 'resume_task', 'add_task_note', 'timer_start', 'timer_stop'], true)) {
+    if (!in_array($action, ['complete_stage', 'update_task_progress', 'complete_task', 'approve_task', 'return_task', 'hold_task', 'resume_task', 'add_task_note', 'timer_start', 'timer_stop'], true)) {
         return null;
     }
     $back = (int) ($post['return_task'] ?? 0);
@@ -201,6 +212,23 @@ function work_task_staff_post(string $action, array $post, array $files, int $us
         [$type, $message] = work_timer_start($userId, $companyId, $taskId);
 
         return [$type, $message, $back];
+    }
+
+    if ($action === 'approve_task') {
+        [$type, $message] = work_task_approve($taskId, $userId);
+
+        return [$type, $message, $type === 'success' ? 0 : $taskId];
+    }
+    if ($action === 'return_task') {
+        [$type, $message] = work_task_return($taskId, (string) ($post['body'] ?? ''), $userId);
+
+        return [$type, $message, $taskId];
+    }
+    if ($task['part'] === 'review') {
+        return ['error', 'You review this task. The people it was given to do the work.', $taskId];
+    }
+    if (work_task_waiting($task) && $action !== 'resume_task') {
+        return ['error', 'This task is waiting for review. Press Take it back to change it.', $back];
     }
 
     if ($action === 'complete_stage') {
@@ -232,14 +260,10 @@ function work_task_staff_post(string $action, array $post, array $files, int $us
         return ['error', 'Only a step of this task is yours. The people it was given to can do this.', $back];
     }
     if ($action === 'complete_task') {
-        db()->prepare("UPDATE client_tasks SET status = 'completed', completed_at = NOW() WHERE id = ?")->execute([$taskId]);
-        log_activity('client_task', $taskId, 'completed', 'Task marked completed.', $userId);
-        $timer = work_timer_running($userId);
-        if ($timer && (int) $timer['task_id'] === $taskId) {
-            work_timer_stop($userId);
-        }
+        // Staff do not complete a task: they hand it to the reviewer.
+        [$type, $message] = work_task_submit($taskId, $userId);
 
-        return ['success', 'Task marked completed.' . work_repeat_note($taskId), 0];
+        return [$type, $message, $back];
     }
     if ($action === 'hold_task') {
         $reason = trim((string) ($post['body'] ?? ''));
@@ -253,7 +277,10 @@ function work_task_staff_post(string $action, array $post, array $files, int $us
         return ['success', 'Task put on hold.', $taskId];
     }
     db()->prepare("UPDATE client_tasks SET status = 'in_progress' WHERE id = ?")->execute([$taskId]);
-    log_activity('client_task', $taskId, 'status_updated', $task['status'] === 'new' ? 'Work started.' : 'Work started again.', $userId);
+    if (work_task_waiting($task)) {
+        work_review_clear($taskId);
+    }
+    log_activity('client_task', $taskId, 'status_updated', work_task_waiting($task) ? 'Taken back from review.' : ($task['status'] === 'new' ? 'Work started.' : 'Work started again.'), $userId);
 
     return ['success', 'Task is in progress.', $back];
 }
@@ -652,6 +679,9 @@ function work_repeat_make(int $repeatId, string $today): ?int
         $repeat['created_by'], $repeatId, $on,
     ]);
     $taskId = (int) db()->lastInsertId();
+    if ((int) ($repeat['reviewer_user_id'] ?? 0) > 0 && !in_array((int) $repeat['reviewer_user_id'], $staff, true)) {
+        db()->prepare('UPDATE client_tasks SET reviewer_user_id = ? WHERE id = ?')->execute([$still('users', (int) $repeat['reviewer_user_id']), $taskId]);
+    }
     foreach (work_steps_decode($repeat['steps']) as $index => [$name, $fee]) {
         db()->prepare("INSERT INTO task_stages (company_id, task_id, stage_name, sequence_no, stage_fee, status) VALUES (?, ?, ?, ?, ?, 'pending')")->execute([$companyId, $taskId, $name, $index + 1, $fee]);
     }
@@ -795,6 +825,15 @@ function work_repeat_post(string $action, array $post, int $companyId, int $admi
         'due_after_days' => match ($dueKind) { 'same' => 0, 'days' => min(366, (int) $dueDays), default => null },
         'due_day' => $dueKind === 'day' && $unit === 'month' ? min(32, max(1, (int) ($post['due_day'] ?? 25))) : null,
     ] + $when;
+    if (user_is_super_admin() && column_exists('work_task_repeats', 'reviewer_user_id')) {
+        $stmt = db()->prepare("SELECT id FROM users WHERE id = ? AND company_id = ? AND role IN ('staff', 'admin') AND status = 'active'");
+        $stmt->execute([(int) ($post['reviewer_user_id'] ?? 0), $companyId]);
+        $reviewer = (int) $stmt->fetchColumn();
+        if (in_array($reviewer, $staff, true)) {
+            return ['error', 'The reviewer cannot be somebody who does the work. Choose another person or the Super Admin.', $form];
+        }
+        $values['reviewer_user_id'] = $reviewer ?: null;
+    }
     if ($id > 0) {
         $stmt = db()->prepare('UPDATE work_task_repeats SET ' . implode(' = ?, ', array_keys($values)) . ' = ? WHERE id = ? AND company_id = ?');
         $stmt->execute([...array_values($values), $id, $companyId]);

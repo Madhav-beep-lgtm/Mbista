@@ -431,9 +431,6 @@ $reportUrl = static fn (string $v): string => url('admin/jewellery-reports.php?v
         });
     })();
     </script>
-</section>
-
-<section class="mbw-card">
     <form method="get" class="jw-report-filter">
         <input type="hidden" name="view" value="<?= e($view) ?>">
         <label>From<input type="date" name="from" value="<?= e($from) ?>" min="<?= e($fyStart) ?>" max="<?= e($fyEnd) ?>"></label>

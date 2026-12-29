@@ -920,6 +920,11 @@
   .tk-count { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: #c4342a; color: #fff; font-size: 12px; text-align: center; }
 
   .tk-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  @media (min-width: 1100px) {
+    /* Six or seven boxes stay on one line instead of leaving one alone below. */
+    .tk-kpis:has(> :nth-child(6):last-child) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .tk-kpis:has(> :nth-child(7):last-child) { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 9px; }
+  }
   .tk-page .tk-kpi { display: grid; grid-template-columns: minmax(0, 1fr) 34px; gap: 0 10px; align-items: center; padding: 14px; border: 1px solid var(--tk-line); border-radius: var(--radius-panel); background: #fff; color: var(--tone-800); text-decoration: none; }
   .tk-page a.tk-kpi:hover, .tk-page .tk-kpi.is-on { border-color: var(--c); background: var(--s); }
   .tk-page .tk-kpi > .ui-icon { grid-row: 1 / 3; grid-column: 2; align-self: start; box-sizing: border-box; width: 34px; height: 34px; padding: 8px; border-radius: 10px; background: var(--c); color: #fff; }
@@ -990,7 +995,7 @@
   .tk-columns i { position: relative; display: block; width: 14px; border-radius: 4px 4px 0 0; background: var(--c); }
   .tk-columns i b { position: absolute; right: 0; bottom: 100%; left: 0; font-size: 11px; font-style: normal; }
 
-  .tk-board { display: grid; grid-template-columns: repeat(4, minmax(230px, 1fr)); gap: 12px; align-items: start; overflow-x: auto; }
+  .tk-board { display: grid; grid-template-columns: repeat(5, minmax(180px, 1fr)); gap: 12px; align-items: start; overflow-x: auto; }
   .tk-column { display: grid; gap: 10px; min-height: 160px; align-content: start; padding: 12px; border-top: 4px solid var(--c); border-radius: 14px; background: var(--tone-100); }
   .tk-column.is-over { background: var(--s); outline: 2px dashed var(--c); outline-offset: -4px; }
   .tk-column h3 { display: flex; align-items: center; gap: 8px; color: var(--t); font-size: 15px; }
@@ -1262,4 +1267,80 @@
 @media screen and (max-width: 640px) {
   .audit-approve-actions { flex-wrap: wrap; }
   :is(.mbw-kpi-grid, .tk-kpis) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media all {
+  /* Card headings: the title on the left, everything else at the right. */
+  .admin-content :is(.mbw-card-head, .jw-card-head) > :is(h2, h3, div):first-child:not(:only-child, .mbw-card-tools) { margin-right: auto; }
+  .admin-content :is(.mbw-card-head, .jw-card-head) > .mbw-card-tools:first-child { margin-left: auto; }
+  .admin-content :is(.mbw-card-head, .jw-card-head) :is(h2, h3):has(> .ui-icon) { display: flex; align-items: center; gap: 8px; }
+  .admin-content :is(.mbw-card-head, .jw-card-head) :is(h2, h3) > .ui-icon { flex: 0 0 auto; width: 18px; height: 18px; color: var(--color-primary); }
+  /* A folded card is only its heading. */
+  .mbw-card.is-collapsed > .mbw-card-head { margin-bottom: calc(var(--space-4) * -1); border-bottom-color: transparent; }
+  /* One tab is not a choice. */
+  .admin-content :is(.mbw-tabbar, .workspace-module-bar):has(> :only-child) { display: none; }
+  .page-stack { display: grid; gap: var(--space-4); min-width: 0; }
+  /* A box whose only content became a pop-up shows nothing. */
+  .mbw-card:has(> .workspace-feature-stack > dialog:only-child) { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+  .page-stack > * { min-width: 0; margin: 0 !important; }
+  .admin-page-line .page-head-actions { width: auto; margin-left: auto; }
+  .empty-line { margin: 0; color: var(--color-text-muted); font-size: 13px; }
+  .form-end { align-self: end; }
+  .form-end .button { min-height: 40px; }
+
+  /* Forms that open in a window: the button row has a line to itself. */
+  .jw-order-dialog .workspace-form-grid > div:has(> button[type="submit"]) { grid-column: 1 / -1; }
+  .jw-order-dialog .workspace-form-grid > .checkbox-line { display: flex; align-items: center; gap: 8px; align-self: end; min-height: 40px; }
+
+  /* Team form: details on top, people as cards to tick. */
+  .teams-form { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .teams-description textarea { min-height: 64px; }
+  .teams-member-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; max-height: 280px; border: 0; }
+  .teams-members .teams-member, .teams-members .teams-member:last-child { border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface); }
+  .teams-members .teams-member:has(input:checked) { border-color: var(--color-primary); background: var(--color-primary-soft); }
+  .teams-form-actions { justify-content: flex-start; gap: 8px; }
+
+  /* Filters: a from-to pair keeps to one label. */
+  .mbw-filter-bar > .is-range { flex: 1 1 290px; max-width: 330px; }
+  .mbw-filter-bar > .is-range > span { display: flex; align-items: center; gap: 5px; margin-top: 4px; }
+  .mbw-filter-bar > .is-range > span > :not(span) { flex: 1 1 0; min-width: 0; }
+  .mbw-filter-bar > label > button { width: 100%; min-height: 36px; justify-content: flex-start; font-weight: 400; }
+  .mbw-filter-bar > .jw-aml-filter-actions { display: flex; gap: 8px; }
+  .jw-report-selector { margin: 0 0 12px; padding: 0 0 12px; border-bottom: 1px solid var(--color-border); }
+
+  .cr-toolbar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; }
+  .cr-toolbar .cr-field { display: grid; grid-template-columns: minmax(0, 1fr); flex: 0 1 210px; gap: 4px; margin: 0; }
+  .cr-toolbar .cr-field label { font-size: 12px; font-weight: 600; }
+  .cr-toolbar .cr-field select { width: 100%; min-height: 36px; }
+  .cr-toolbar .cr-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  .cr-toolbar .cr-actions .button { min-height: 36px; }
+
+  .admin-profile-grid { align-items: start; gap: var(--space-4); }
+  .admin-profile-grid form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+  .admin-profile-grid form > label { display: grid; gap: 6px; margin: 0; }
+  .admin-profile-grid form > :is(label:has(textarea, [type="file"]), .admin-self-photo) { grid-column: 1 / -1; }
+  .admin-profile-grid form > button { grid-column: 1 / -1; justify-self: start; }
+  .admin-profile-security { display: grid; gap: var(--space-4); padding: 0; border: 0; background: none; }
+  .admin-profile-security > .mbw-card { margin: 0; }
+
+  .frm-grid > .frm-toggle-wrap { display: grid; justify-content: start; align-content: start; gap: 8px; }
+  .stc-savebar { position: sticky; z-index: 5; bottom: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 14px; }
+
+  .fa-revaluation-layout { grid-template-columns: minmax(0, 1fr); }
+  .fa-model-grid > .fa-model-card { display: flex; flex-direction: column; margin: 0; }
+  .fa-class-form { flex: 1; align-content: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fa-class-form > :is(.is-wide, p, button, .form-end) { grid-column: 1 / -1; }
+}
+@media screen and (min-width: 1100px) {
+  .mbw-kpi-grid.is-five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .mbw-kpi-grid.is-five .mbw-chip { display: none; }
+}
+@media screen and (min-width: 641px) {
+  /* A list wider than the screen keeps its buttons in view. */
+  table.has-fixed-actions :is(tbody td, thead tr:last-child th):last-child:not([colspan]) { position: sticky; z-index: 1; right: 0; box-shadow: -8px 0 10px -8px rgba(0, 0, 0, .28); }
+  table.has-fixed-actions tbody td:last-child:not([colspan]) { background-color: var(--color-surface); }
+  table.has-fixed-actions td:last-child select { min-width: 92px; }
+}
+@media screen and (max-width: 640px) {
+  .admin-profile-grid form { grid-template-columns: minmax(0, 1fr); }
+  .cr-toolbar .cr-actions { margin-left: 0; }
 }
