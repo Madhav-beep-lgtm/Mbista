@@ -118,7 +118,7 @@ if ($fyClampStart !== '' && $fyClampEnd !== '') {
 }
 
 $voucherType = '';
-$ledgerFilterId = in_array($reportId, ['ledger-report', 'bills-outstanding'], true) ? (int) ($_GET['ledger_id'] ?? 0) : 0;
+$ledgerFilterId = in_array($reportId, ['ledger-report', 'bills-outstanding', 'cash-book'], true) ? (int) ($_GET['ledger_id'] ?? 0) : 0;
 $groupFilterId = $reportId === 'group-report' ? (int) ($_GET['group_id'] ?? 0) : 0;
 $itemFilterId = $reportId === 'stock-ledger' ? (int) ($_GET['item_id'] ?? 0) : 0;
 $businessType = $companyBusinessType;
@@ -464,7 +464,7 @@ if (isset($_GET['view']) && $_GET['view'] === 'print') {
 // ---------------------------------------------------------------------------
 // Page shell.
 // ---------------------------------------------------------------------------
-$allLedgersStmt = db()->prepare("SELECT id, code, name FROM ledgers WHERE company_id = :company_id AND status = 'active' ORDER BY code ASC");
+$allLedgersStmt = db()->prepare("SELECT l.id, l.code, l.name, COALESCE(lg.is_cash_or_bank, 0) AS is_cash_or_bank FROM ledgers l LEFT JOIN ledger_groups lg ON lg.id = l.group_id WHERE l.company_id = :company_id AND l.status = 'active' ORDER BY l.code ASC");
 $allLedgersStmt->execute(['company_id' => $scopeCompanyId]);
 $allLedgers = $allLedgersStmt->fetchAll();
 $allGroupsStmt = db()->prepare('SELECT id, code, name FROM ledger_groups WHERE company_id = :company_id AND is_active = 1 ORDER BY name ASC');
@@ -539,6 +539,17 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <option value="0">Default cash ledger</option>
                 <?php foreach ($allLedgers as $ledger): ?>
                     <option value="<?= e((int) $ledger['id']) ?>" <?= $ledgerFilterId === (int) $ledger['id'] ? 'selected' : '' ?>><?= e($ledger['code'] . ' - ' . $ledger['name']) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+        <?php endif; ?>
+        <?php if ($reportId === 'cash-book'): ?>
+        <label class="rc2-wide">Account
+            <select name="ledger_id">
+                <option value="0">All accounts</option>
+                <?php foreach ($allLedgers as $ledger): ?>
+                    <?php if ((int) $ledger['is_cash_or_bank'] !== 1) { continue; } ?>
+                    <option value="<?= e((int) $ledger['id']) ?>" <?= $ledgerFilterId === (int) $ledger['id'] ? 'selected' : '' ?>><?= e($ledger['name']) ?></option>
                 <?php endforeach; ?>
             </select>
         </label>

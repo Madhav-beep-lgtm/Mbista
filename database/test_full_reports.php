@@ -71,24 +71,40 @@ try {
 
     echo "Cash & Bank Book\n";
     $book = $run('cash-book');
-    $rows = array_map(rc_row_cells(...), $book['rows']);
-    $opening = array_values(array_filter($rows, static fn (array $r): bool => $r[1] === 'Opening'));
-    $byName = array_column($opening, 6, 2);
-    $ok(count($opening) === 3, 'every account with a balance brought forward has an opening line');
-    $ok(array_slice($rows, 0, 3) === $opening, 'the opening lines come first');
-    $ok(str_contains((string) $opening[array_search('ZZ Cash', array_column($opening, 2), true)][3], '1,040.00 Dr'), 'typed opening and earlier receipts are both brought forward');
-    $ok(str_contains((string) $opening[array_search('ZZ Bank', array_column($opening, 2), true)][3], '500.00 Dr'), 'an opening journal is an opening, not a receipt');
-    $ok(str_contains((string) $opening[array_search('ZZ Overdraft', array_column($opening, 2), true)][3], '300.00 Cr'), 'an overdraft opens on the credit side');
-    $ok(count($rows) === 3 + $receipts + $payments + $purchases, 'every line is listed: ' . count($rows));
-    $ok($num($book['totals'][4]) === 17000.0 && $num($book['totals'][5]) === 2350.0, 'receipts and payments add up without the openings');
+    $entries = $receipts + $payments + $purchases;
+    // Cut the report back into its blocks: heading, opening, entries, total.
+    $blocks = [];
+    foreach ($book['rows'] as $row) {
+        $cells = rc_row_cells($row);
+        if (rc_row_style($row) === 'section') {
+            $current = $cells[2];
+            $blocks[$current] = [];
+            continue;
+        }
+        $blocks[$current][] = $cells;
+    }
+    $ok(count(array_intersect(array_keys($blocks), ['ZZ Cash', 'ZZ Bank', 'ZZ Overdraft'])) === 3, 'each account has its own block');
+    $first = array_map(static fn (array $block): array => $block[0], $blocks);
+    $last = array_map(static fn (array $block): array => end($block), $blocks);
+    $ok($first['ZZ Cash'][5] === '1,040.00 Dr', 'typed opening and earlier receipts are both brought forward');
+    $ok($first['ZZ Bank'][5] === '500.00 Dr', 'an opening journal is an opening, not a receipt');
+    $ok($first['ZZ Overdraft'][5] === '300.00 Cr', 'an overdraft opens on the credit side');
+    $ok(array_sum(array_map(static fn (array $block): int => count($block) - 2, $blocks)) === $entries, 'every line is listed: ' . $entries);
     $closing = 0.0;
     foreach (rc_ledger_balances($cid, '2026-07-17', '2027-07-16', '', 0, 0, [], '2026-07-17') as $b) {
-        $closing += in_array((int) $b['id'], [$cash, $bank, $overdraft], true) ? (float) $b['closing_net'] : 0;
+        if (isset($last[$b['name']])) {
+            $closing += (float) $b['closing_net'];
+            $text = number_format(abs((float) $b['closing_net']), 2) . ((float) $b['closing_net'] >= 0 ? ' Dr' : ' Cr');
+            $ok($last[$b['name']][5] === $text && $blocks[$b['name']][count($blocks[$b['name']]) - 2][5] === $text, $b['name'] . ' ends on its trial balance figure: ' . $text);
+        }
     }
-    $ok(abs($closing - 15890.0) < 0.005 && $book['totals'][6] === '15,890.00 Dr', 'the last balance is the trial balance figure: ' . $book['totals'][6]);
-    $ok(end($rows)[6] === $book['totals'][6], 'the last line and the total show the same balance');
+    $ok($num($book['totals'][3]) === 17000.0 && $num($book['totals'][4]) === 2350.0, 'receipts and payments of all accounts add up without the openings');
+    $ok(abs($closing - 15890.0) < 0.005 && $book['totals'][5] === '15,890.00 Dr', 'the total of all accounts agrees with the trial balance: ' . $book['totals'][5]);
     $later = $run('cash-book', [], '2027-01-01', '2027-07-16');
-    $ok($later['totals'][6] === '15,890.00 Dr' && count($later['rows']) === 3, 'a later period starts from where the earlier one ended');
+    $ok($later['totals'][5] === '15,890.00 Dr' && count($later['rows']) === 9, 'a later period starts from where the earlier one ended');
+    $single = $run('cash-book', ['ledger_id' => $bank]);
+    $ok(count($single['rows']) === 3 + $payments && $single['totals'] === null, 'one account can be shown alone');
+    $ok(count($run('cash-book', ['ledger_id' => $sales])['rows']) === count($book['rows']), 'an account that is not cash or bank is ignored');
 
     echo "Nothing is cut short\n";
     $statement = $run('ledger-report', ['ledger_id' => $cash]);

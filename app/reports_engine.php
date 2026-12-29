@@ -145,7 +145,7 @@ function rc_pdf_section(array $report, string $title, string $note = ''): array
             $text = is_array($cell) ? (string) ($cell['text'] ?? '') : (string) $cell;
             $out['c' . $index] = $index === $labelCell && $level > 0
                 ? str_repeat('   ', $level) . $text
-                : $text;
+                : ($text === '' ? ' ' : $text); // left empty on purpose, not a missing figure
         }
         $rows[] = $out;
     }
@@ -1617,40 +1617,61 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
 
         case 'cash-book':
         case 'bank-book': {
-            $sql = "SELECT l.id FROM ledgers l LEFT JOIN ledger_groups lg ON lg.id = l.group_id WHERE l.company_id = ? AND COALESCE(lg.is_cash_or_bank, 0) = 1";
-            $stmt = db()->prepare($sql);
-            $stmt->execute([$scopeCompanyId]);
-            $ledgerIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+            // One block per account, each with its own opening, running balance
+            // and total, then one total for all of them. Mixed together by date
+            // the balance belonged to no account that anybody could check.
             $dims = (array) ($ctx['dims'] ?? []);
-            $lines = rc_entry_lines($scopeCompanyId, $ledgerIds, $from, $to, $dims);
-            $drCr = static fn (float $balance): string => rc_fmt(abs($balance)) . ($balance >= 0 ? ' Dr' : ' Cr');
-            $running = 0.0;
-            $receipts = 0.0;
-            $payments = 0.0;
+            $accounts = array_filter(
+                rc_ledger_balances($scopeCompanyId, $from, $to, '', 0, 0, $dims, rc_ctx_fy_start($ctx)),
+                static fn (array $account): bool => (int) $account['is_cash_or_bank'] === 1
+            );
+            $accounts = array_column($accounts, null, 'id');
+            $chosen = $accounts[(int) ($ctx['ledger_id'] ?? 0)] ?? null;
+            if ($chosen !== null) {
+                $accounts = [(int) $chosen['id'] => $chosen];
+            }
+            $linesByAccount = [];
+            foreach (rc_entry_lines($scopeCompanyId, array_map('intval', array_keys($accounts)), $from, $to, $dims) as $line) {
+                $linesByAccount[(int) $line['ledger_id']][] = $line;
+            }
+            $balanceText = static function (float $balance): string {
+                $balance = round($balance, 2);
+                return $balance == 0.0 ? '–' : rc_fmt(abs($balance)) . ($balance > 0 ? ' Dr' : ' Cr');
+            };
             $rows = [];
-            // What each account held when the period began, one line each, so the
-            // balance below carries on from there and ends on the closing balance.
-            foreach (rc_ledger_balances($scopeCompanyId, $from, $to, '', 0, 0, $dims, rc_ctx_fy_start($ctx)) as $account) {
-                $opening = round((float) $account['opening_net'], 2);
-                if (!in_array((int) $account['id'], $ledgerIds, true) || $opening == 0.0) {
+            $shown = 0;
+            $all = ['receipts' => 0.0, 'payments' => 0.0, 'closing' => 0.0];
+            foreach ($accounts as $accountId => $account) {
+                $lines = $linesByAccount[$accountId] ?? [];
+                $running = round((float) $account['opening_net'], 2);
+                if ($lines === [] && $running == 0.0) {
                     continue;
                 }
-                $running += $opening;
-                $rows[] = rc_row([app_date((string) $from), 'Opening', $account['name'], 'Opening balance ' . $drCr($opening), '–', '–', $drCr($running)], 'bold');
-            }
-            foreach ($lines as $line) {
-                $dr = $line['entry_type'] === 'debit' ? (float) $line['amount'] : 0.0;
-                $cr = $line['entry_type'] === 'credit' ? (float) $line['amount'] : 0.0;
-                $running += $dr - $cr;
-                $receipts += $dr;
-                $payments += $cr;
-                $rows[] = [app_date((string) $line['vdate']), $line['voucher_no'], $line['ledger_name'], $line['memo'] ?: ($line['narration'] ?? ''), rc_fmt($dr), rc_fmt($cr), $drCr($running)];
+                $shown++;
+                $receipts = 0.0;
+                $payments = 0.0;
+                $rows[] = rc_row(['', '', (string) $account['name'], '', '', ''], 'section');
+                $rows[] = [app_date((string) $from), '', 'Opening balance', '', '', $balanceText($running)];
+                foreach ($lines as $line) {
+                    $dr = $line['entry_type'] === 'debit' ? (float) $line['amount'] : 0.0;
+                    $cr = $line['entry_type'] === 'credit' ? (float) $line['amount'] : 0.0;
+                    $running += $dr - $cr;
+                    $receipts += $dr;
+                    $payments += $cr;
+                    $rows[] = [app_date((string) $line['vdate']), $line['voucher_no'], $line['memo'] ?: ($line['narration'] ?? ''), rc_fmt($dr), rc_fmt($cr), $balanceText($running)];
+                }
+                $rows[] = rc_row(['', '', 'Total ' . $account['name'], rc_fmt($receipts), rc_fmt($payments), $balanceText($running)], 'total', ['class' => 'total-row']);
+                $all['receipts'] += $receipts;
+                $all['payments'] += $payments;
+                $all['closing'] += $running;
             }
             return [
-                'subtitle' => 'Cash and bank account transactions with running balance.',
-                'columns' => [['Date', 'left', ''], ['Voucher', 'left', ''], ['Account', 'left', ''], ['Particulars', 'left', ''], ['Receipts (Dr.)', 'right', ''], ['Payments (Cr.)', 'right', ''], ['Balance', 'right', '']],
+                'title' => 'Cash & Bank Book',
+                'entity_line' => $chosen !== null ? 'Account: ' . $chosen['name'] : '',
+                'subtitle' => 'Each cash and bank account with its own opening, entries and closing balance.',
+                'columns' => [['Date', 'left', ''], ['Voucher', 'left', ''], ['Particulars', 'left', ''], ['Receipts (Dr.)', 'right', ''], ['Payments (Cr.)', 'right', ''], ['Balance', 'right', '']],
                 'rows' => $rows,
-                'totals' => ['', '', '', 'Total and closing balance', rc_fmt($receipts), rc_fmt($payments), $drCr($running)],
+                'totals' => $shown > 1 ? ['', '', 'Total of all accounts', rc_fmt($all['receipts']), rc_fmt($all['payments']), $balanceText($all['closing'])] : null,
             ];
         }
 
@@ -3164,6 +3185,7 @@ function rc_render_table(array $report, bool $hasGroups, string $ledgerLinkBase 
                     $style !== '' ? 'rpt-row-' . $style : '',
                     isset($meta['level']) ? 'rpt-lvl-' . (int) $meta['level'] : '',
                     !empty($meta['tone']) ? 'rpt-tone-' . $meta['tone'] : '',
+                    (string) ($meta['class'] ?? ''),
                 ]);
                 $attrs = '';
                 if (isset($meta['level'])) {
@@ -3191,6 +3213,13 @@ function rc_render_table(array $report, bool $hasGroups, string $ledgerLinkBase 
                     }
                 }
                 ?>
+                <?php
+                // A heading is the only thing on its line, so it gets the whole line.
+                $filled = $style === 'section' ? array_filter($cells, static fn ($cell): bool => (string) $cell !== '') : [];
+                if (count($filled) === 1): ?>
+                    <tr class="<?= e(implode(' ', $classes)) ?>"<?= $attrs ?>><td colspan="<?= $columnTotal + ($detailsUrl !== '' ? 1 : 0) ?>"><?= e((string) reset($filled)) ?></td></tr>
+                    <?php continue; ?>
+                <?php endif; ?>
                 <tr class="<?= e(implode(' ', $classes)) ?>"<?= $attrs ?>>
                     <?php foreach ($cells as $cellIndex => $cell): ?>
                         <td class="<?= e($columnClass[$cellIndex] ?? 'align-left') ?><?= $cellIndex === $labelCell ? ' rpt-cell-main' : '' ?><?= in_array((string) $cell, ['', '–'], true) ? ' is-blank' : '' ?>" data-label="<?= e($columnLabel[$cellIndex] ?? '') ?>"<?= $cellIndex === $cardTitle ? ' data-card-title' : '' ?>><?php if ($ledgerLinkBase !== '' && (int) ($meta['ledger_id'] ?? 0) > 0 && $cellIndex === $labelCell): ?><a class="rc-ledger-link" href="<?= e($ledgerLinkBase . (int) $meta['ledger_id']) ?>"><?= e((string) $cell) ?></a><?php else: ?><?= e((string) $cell) ?><?php endif; ?></td>

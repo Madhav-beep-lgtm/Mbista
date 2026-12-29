@@ -338,10 +338,11 @@ function pdf_render_section(array $section, array $chrome, array &$pages): void
             foreach ($body as $row) {
                 $text = $row['cells'][$index] ?? '';
                 $inset = pdf_indent_width((int) ($row['depth'][$index] ?? 0), $at);
-                $prefWidth = max($prefWidth, $inset + pdf_text_width($text, $at, false));
+                $bold = $row['emphasis'] === 'total'; // printed bold, so measured bold
+                $prefWidth = max($prefWidth, $inset + pdf_text_width($text, $at, $bold));
                 $minWidth = max($minWidth, $inset + ($aligns[$index] === 'right'
-                    ? pdf_text_width($text, $at, false)   // atomic: never wrap a figure
-                    : $widest($text, $at, false)));
+                    ? pdf_text_width($text, $at, $bold)   // atomic: never wrap a figure
+                    : $widest($text, $at, $bold)));
             }
             $pref[$index] = max(26.0, $prefWidth + 2 * $padX);
             $min[$index] = max(26.0, min($pref[$index], $minWidth + 2 * $padX));
