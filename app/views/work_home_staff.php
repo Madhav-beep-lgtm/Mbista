@@ -29,7 +29,7 @@ $whLine = static fn(string $href, string $title, string $small, string $right): 
             ['violet', 'messages', 'Unread chats', (string) $unreadMessageCount, 'admin/messages.php'],
             ['green', 'timesheets', 'Hours this week', rtrim(rtrim(number_format((float) $weeklyHours, 2), '0'), '.'), 'admin/hr.php?view=timesheets'],
             ['teal', 'clients', 'My clients', (string) $activeClients, 'staff/index.php?view=clients'],
-        ] as [$colour, $kpiIcon, $label, $value, $path]): ?>
+        ] as [$colour, $kpiIcon, $label, $value, $path]): if (!page_open($path)) { continue; } ?>
             <a class="tk-kpi is-<?= $colour ?>" href="<?= e(url($path)) ?>"><?= icon($kpiIcon) ?><span><?= $label ?></span><b><?= e($value) ?></b></a>
         <?php endforeach; ?>
     </section>
@@ -46,15 +46,19 @@ $whLine = static fn(string $href, string $title, string $small, string $right): 
             <ul class="tk-history"><?php foreach ($whNext as $task): ?><?= $whLine($whTask((int) $task['id']), (string) $task['title'], (string) $task['organization_name'], $whPill($task['due_date'])) ?><?php endforeach; ?></ul>
             <p><a href="<?= e(url('staff/index.php?view=tasks')) ?>">All my tasks</a></p>
         </section>
+        <?php if (page_open('admin/tickets.php')): ?>
         <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-amber"><?= icon('tickets') ?></span>Tickets waiting for your answer</h2>
             <?php if ($whTickets === []): ?><p>Every ticket of yours is answered.</p><?php endif; ?>
             <ul class="tk-history"><?php foreach (array_slice($whTickets, 0, 8) as $ticket): ?><?= $whLine(url('admin/tickets.php?ticket_id=' . (int) $ticket['id']), (string) $ticket['subject'], (string) $ticket['organization_name'], work_task_pill('amber', work_waiting_words((string) $ticket['updated_at']))) ?><?php endforeach; ?></ul>
         </section>
+        <?php endif; ?>
+        <?php if (page_open('admin/compliance.php')): ?>
         <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-purple"><?= icon('compliance') ?></span>Tax and other deadlines given to you</h2>
             <?php if ($whDeadlines === []): ?><p>None in the next 7 days.</p><?php endif; ?>
             <ul class="tk-history"><?php foreach (array_slice($whDeadlines, 0, 8) as $deadline): ?><?= $whLine(url('admin/compliance.php?view=deadlines'), $deadline['type_name'] . ', ' . $deadline['applicable_period'], (string) $deadline['organization_name'], $whPill($deadline['due_date'])) ?><?php endforeach; ?></ul>
         </section>
+        <?php endif; ?>
     </div>
 </div>

@@ -97,7 +97,7 @@ $settledLabel = $partyIsDebit ? 'Received' : 'Paid';
             <details class="purchase-item-import" data-goods-field>
                 <summary class="button secondary"><?= icon('upload') ?>Import items</summary>
                 <div class="purchase-import-panel">
-                    <a class="button secondary" href="<?= e(url('admin/voucher-form.php?template=purchase-items')) ?>"><?= icon('download') ?>Download template</a>
+                    <?php if (user_can_do('accounting', 'create')): ?><a class="button secondary" href="<?= e(url('admin/voucher-form.php?template=purchase-items')) ?>"><?= icon('download') ?>Download template</a><?php endif; ?>
                     <label>Item file<input type="file" name="purchase_lines" accept=".csv,.xlsx"></label>
                     <details class="purchase-import-help">
                         <summary>Instructions</summary>

@@ -807,9 +807,13 @@ function authorized_companies(?array $user = null): array
  * attempts (tampered ids in URLs/APIs) rather than a friendly redirect, so the
  * attempt is unmistakable in the log and in tests.
  */
-function deny_access(string $reason, ?int $companyId = null): never
+function deny_access(string $reason, ?int $companyId = null, string $title = 'Access denied',
+    string $text = 'You are not authorized to view this record or organization. This attempt has been logged.', ?array $button = null): never
 {
-    security_event('access_denied', 'denied', $reason, $companyId);
+    // A part that is only switched off is not an attempt to break in, so it is not logged as one.
+    if (!str_ends_with($title, 'is switched off')) {
+        security_event('access_denied', 'denied', $reason, $companyId);
+    }
 
     if (!headers_sent()) {
         header('HTTP/1.1 403 Forbidden', true, 403);
@@ -821,7 +825,7 @@ function deny_access(string $reason, ?int $companyId = null): never
 
     if ($isJson) {
         header('Content-Type: application/json; charset=utf-8');
-        echo json_encode(['error' => 'forbidden', 'message' => 'You are not authorized to access this record.']);
+        echo json_encode(['error' => 'forbidden', 'message' => $title === 'Access denied' ? 'You are not authorized to access this record.' : $text]);
         exit;
     }
 
@@ -829,7 +833,7 @@ function deny_access(string $reason, ?int $companyId = null): never
     $dark = theme_dark_color();
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<title>403 — Access denied</title>'
+        . '<title>' . e($title) . '</title>'
         . '<link rel="icon" type="image/svg+xml" href="' . e(url('assets/img/favicon.svg')) . '">'
         . '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
         . 'font-family:Inter,-apple-system,"Segoe UI",sans-serif;background:' . $dark . ';color:#fff;padding:24px}'
@@ -838,10 +842,11 @@ function deny_access(string $reason, ?int $companyId = null): never
         . 'font-family:Georgia,serif;font-weight:700;font-size:22px}h1{font-size:20px;margin:0 0 10px}'
         . 'p{color:rgba(255,255,255,.75);line-height:1.6;margin:0 0 22px;font-size:14px}'
         . 'a{display:inline-block;background:#d9a33a;color:#1b1b1b;text-decoration:none;font-weight:700;'
-        . 'padding:11px 20px;border-radius:9px;font-size:14px}</style></head><body><div class="box">'
-        . '<div class="mark">MB</div><h1>Access denied</h1>'
-        . '<p>You are not authorized to view this record or organization. This attempt has been logged.</p>'
-        . '<a href="' . e(url($home)) . '">Return to your portal</a></div></body></html>';
+        . 'padding:11px 20px;border-radius:9px;font-size:14px;margin:4px}a.plain{background:none;color:#fff;border:1px solid rgba(255,255,255,.5)}</style></head><body><div class="box">'
+        . '<div class="mark">MB</div><h1>' . e($title) . '</h1>'
+        . '<p>' . e($text) . '</p>'
+        . ($button ? '<a href="' . e($button[1]) . '">' . e($button[0]) . '</a>' : '')
+        . '<a' . ($button ? ' class="plain"' : '') . ' href="' . e(url($home)) . '">Return to your portal</a></div></body></html>';
     exit;
 }
 
@@ -1123,8 +1128,8 @@ function access_level_capability_for_action(string $action): string
  */
 function user_can_do(string $module, string $action, ?array $user = null): bool
 {
-    // Attendance stays open to the Super Admin even where the company has it switched off.
-    if (function_exists('company_module_enabled') && !company_module_enabled($module) && !($module === 'hr' && user_is_super_admin($user))) return false;
+    // The Super Admin keeps the office tools even where the company has them switched off.
+    if (function_exists('company_module_open') && !company_module_open($module, $user)) return false;
     $user = $user ?? current_user();
     if (!$user) {
         return false;
@@ -1231,7 +1236,11 @@ function user_can_do(string $module, string $action, ?array $user = null): bool
 function require_permission(string $module, string $action): void
 {
     if (!user_can_do($module, $action)) {
-        deny_access('Missing permission ' . $module . '.' . $action . '.');
+        if (function_exists('company_module_open') && !company_module_open($module)) {
+            company_module_off_page($module);
+        }
+        deny_access('Missing permission ' . $module . '.' . $action . '.', null, 'You cannot open this page',
+            'Your login does not have this permission. Ask the Super Admin if you need it.');
     }
 }
 

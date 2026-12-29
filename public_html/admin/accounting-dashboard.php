@@ -655,7 +655,7 @@ if ($isGroupDashboard) {
 
     // Group-wide KPI row; drill-downs land on the consolidated report.
     $groupNote = 'Across ' . count($groupRows) . ' group companies';
-    $consolidatedUrl = url('admin/consolidated-report.php');
+    $consolidatedUrl = url(($currentUser['role'] ?? '') === 'admin' ? 'admin/consolidated-report.php' : 'admin/reports-center.php');
     $primaryKpis = [
         ['label' => 'Total Receivables', 'amount' => $groupTotals['receivables'], 'delta' => null, 'vs' => $groupNote, 'tone' => 'green', 'icon' => 'clients', 'href' => $consolidatedUrl],
         ['label' => 'Total Payables', 'amount' => $groupTotals['payables'], 'delta' => null, 'vs' => $groupNote, 'tone' => 'red', 'icon' => 'card', 'href' => $consolidatedUrl],
@@ -887,10 +887,12 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <span class="mbw-chip is-square tone-green"><?= icon('reports') ?></span>
             <div><strong>Financial Reports</strong></div>
         </a>
+        <?php if (user_can_do('accounting', 'create')): ?>
         <a class="mbw-qa" href="<?= e(url('admin/create-account.php')) ?>">
             <span class="mbw-chip is-square tone-teal"><?= icon('documents') ?></span>
             <div><strong>Add Ledger</strong></div>
         </a>
+        <?php endif; ?>
         <a class="mbw-qa" href="<?= e(accounting_dashboard_report_url('trial-balance', $fiscalYearId, $fromDate, $toDate, $businessType)) ?>">
             <span class="mbw-chip is-square tone-gray"><?= icon('accounting') ?></span>
             <div><strong>Trial Balance</strong><span>As of <?= e(date('d M', strtotime($asOfDate))) ?></span></div>

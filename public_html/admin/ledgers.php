@@ -215,7 +215,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <td class="is-numeric"><?= e($fmtMoney((float) $row['debit_total'])) ?></td>
                         <td class="is-numeric"><?= e($fmtMoney((float) $row['credit_total'])) ?></td>
                         <td class="is-numeric <?= $rowBalance < 0 ? 'text-danger' : '' ?>"><?= e($fmtMoney(abs($rowBalance))) ?> <?= $rowBalance > 0 ? 'Dr' : ($rowBalance < 0 ? 'Cr' : '') ?></td>
-                        <td><?php if ((int) $row['id'] > 0): ?><div class="table-row-actions"><a class="button secondary is-compact" href="<?= e(url('admin/ledgers.php?ledger_id=' . (int) $row['id'])) ?>">Open</a><a class="button secondary is-compact is-icon" href="<?= e(url('admin/create-account.php?edit_id=' . (int) $row['id'])) ?>" title="Edit account details" aria-label="Edit account details"><?= icon('edit') ?></a></div><?php else: ?>–<?php endif; ?></td>
+                        <td><?php if ((int) $row['id'] > 0): ?><div class="table-row-actions"><a class="button secondary is-compact" href="<?= e(url('admin/ledgers.php?ledger_id=' . (int) $row['id'])) ?>">Open</a><?php if (user_can_do('accounting', 'edit')): ?><a class="button secondary is-compact is-icon" href="<?= e(url('admin/create-account.php?edit_id=' . (int) $row['id'])) ?>" title="Edit account details" aria-label="Edit account details"><?= icon('edit') ?></a><?php endif; ?></div><?php else: ?>–<?php endif; ?></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>

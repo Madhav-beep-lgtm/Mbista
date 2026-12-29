@@ -1164,7 +1164,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <td class="is-numeric pr-net" data-cell="net_pay"><strong><?= e($fmt((float) $line['net_pay'])) ?></strong></td>
                     <td onclick="event.stopPropagation()">
                         <div class="pr-actions">
-                        <a class="button secondary" target="_blank" href="<?= e(url('admin/payroll-payslip.php?line=' . (int) $line['id'])) ?>" title="Open payslip">Payslip</a>
+                        <?php if ((string) ($currentUser['role'] ?? '') === 'admin'): ?><a class="button secondary" target="_blank" href="<?= e(url('admin/payroll-payslip.php?line=' . (int) $line['id'])) ?>" title="Open payslip">Payslip</a><?php endif; ?>
                         <?php $lineComponents = $runComponentsByEmployee[$sheetEmpId] ?? []; ?>
                         <?php if ($sheetEditable): ?>
                         <details class="pr-adjust" data-pop-title="Components: <?= e($lineName) ?>">

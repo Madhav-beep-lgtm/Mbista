@@ -33,12 +33,25 @@ function login_company_code_reason(array $user, string $code): string
     return 'bad_code';
 }
 
+/** On the work portal: an active client of the firm that has no accounting books. */
+function login_work_client_without_books(array $user): bool
+{
+    if (!function_exists('current_site') || current_site() !== 'work' || ($user['role'] ?? '') !== 'customer') return false;
+    $profile = client_profile_for_user((int)$user['id']);
+    return $profile && !empty($profile['is_active']) && (int)($profile['company_id'] ?? 0) > 0 && (int)($profile['books_company_id'] ?? 0) <= 0;
+}
+
 /** Zero exempts platform staff; false rejects the submitted tenant identity. */
 function login_company_target(array $user, string $code): int|false
 {
     $firmUser = user_is_super_admin($user) || ($user['role'] ?? '') === 'staff';
     if ($firmUser && !login_company_code_required()) return 0;
     $code = trim($code);
+    if (login_work_client_without_books($user)) {
+        // No books, so no company of their own to name: blank, or the firm's code.
+        $served = company_by_id((int)client_profile_for_user((int)$user['id'])['company_id']);
+        return $code === '' || ($served && strcasecmp((string)$served['code'], $code) === 0) ? 0 : false;
+    }
     if ($code === '' || strlen($code) > 30) return false;
     $company = company_by_code($code);
     if (!$company || (int)($company['is_active'] ?? 0) !== 1) return false;

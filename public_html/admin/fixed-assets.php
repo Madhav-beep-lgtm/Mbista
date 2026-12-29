@@ -2183,7 +2183,7 @@ $bodyClass = 'admin-layout accounting-module-page fixed-assets-page';
 include __DIR__ . '/../../app/views/partials/admin_header.php';
 ?>
 <nav class="mbw-tabbar inventory-module-tabs" aria-label="Inventory and asset modules">
-    <?php if (company_module_enabled('inventory')): ?>
+    <?php if (company_module_enabled('inventory') && ($inventoryProfile['show_inventory'] ?? false)): ?>
     <a class="mbw-tab" href="<?= e(url('admin/items.php')) ?>"><?= icon('layers') ?> Inventory</a>
     <?php if (($inventoryProfile['show_manufacturing'] ?? false)): ?>
         <a class="mbw-tab" href="<?= e(url('admin/manufacturing-orders.php')) ?>"><?= icon('services') ?> Manufacturing</a>

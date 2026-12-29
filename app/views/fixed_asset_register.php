@@ -175,7 +175,7 @@ include __DIR__.'/partials/admin_header.php';
                     <optgroup label="Other asset accounts"><?php foreach($fabLedgers as $ledger): if($ledger['type']!=='asset' || isset($fabCostRows[(int)$ledger['id']])) continue; ?><option value="<?= (int)$ledger['id'] ?>" <?= (int)$fabIn('ledger_id')===(int)$ledger['id']?'selected':'' ?>><?= e($ledger['name'].' ('.$ledger['code'].')') ?></option><?php endforeach; ?></optgroup>
                 </select></label>
             </div>
-            <?php if(!$fabCostRows): ?><p>No fixed asset account yet. <a href="<?= e(url('admin/create-account.php')) ?>">Create one</a> and tick "Fixed Asset".</p><?php endif; ?>
+            <?php if(!$fabCostRows): ?><p>No fixed asset account yet. <?php if(user_can_do('accounting','create')): ?><a href="<?= e(url('admin/create-account.php')) ?>">Create one</a> and tick "Fixed Asset".<?php else: ?>Ask your admin to create one.<?php endif; ?></p><?php endif; ?>
         </section>
         <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-purple"><?= icon('card') ?></span>What it cost and who was paid</h2>

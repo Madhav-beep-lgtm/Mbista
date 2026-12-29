@@ -272,12 +272,13 @@ $ovTrend = static function (array $trend): string {
 };
 ?>
 <div class="ov-kpis">
-    <a class="ov-kpi" href="<?= e(url('platform/companies.php')) ?>">
+    <?php $ovSuper = user_is_super_admin(); ?>
+    <<?= $ovSuper ? 'a href="' . e(url('platform/index.php')) . '"' : 'div' ?> class="ov-kpi">
         <span class="ov-kpi-top"><span class="mbw-chip is-square tone-blue"><?= icon('companies') ?></span><span class="ov-kpi-label">Companies</span></span>
         <strong class="ov-kpi-value"><?= e($companyCount) ?></strong>
         <span class="ov-kpi-sub">Total companies</span>
         <?= $ovTrend($trends['companies']) ?>
-    </a>
+    </<?= $ovSuper ? 'a' : 'div' ?>>
     <a class="ov-kpi" href="<?= e(url('admin/users.php')) ?>">
         <span class="ov-kpi-top"><span class="mbw-chip is-square tone-teal"><?= icon('staff') ?></span><span class="ov-kpi-label">Active staff</span></span>
         <strong class="ov-kpi-value"><?= e($activeStaffCount) ?></strong>

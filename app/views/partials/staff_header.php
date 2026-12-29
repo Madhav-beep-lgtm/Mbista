@@ -58,9 +58,11 @@ remember_theme_here(current_theme());
                 <a href="<?= e(url('admin/tickets.php')) ?>"><?= icon('tickets') ?>Tickets</a>
             <?php endif; ?>
             <span class="admin-nav-group">HR &amp; Time</span>
+            <?php if (page_open('admin/hr.php')): ?>
             <a href="<?= e(url('admin/hr.php?view=attendance')) ?>"><?= icon('attendance') ?>Attendance</a>
             <a href="<?= e(url('admin/hr.php?view=leave')) ?>"><?= icon('leave') ?>Leave</a>
             <a href="<?= e(url('admin/hr.php?view=timesheets')) ?>"><?= icon('timesheets') ?>Timesheets</a>
+            <?php endif; ?>
             <a href="<?= e(url('my-payslips.php')) ?>"><?= icon('wallet') ?>My Payslips</a>
             <span class="admin-nav-group">System</span>
             <a href="<?= e(url('staff/profile.php')) ?>"><?= icon('profile') ?>My Profile</a>

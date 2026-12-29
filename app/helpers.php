@@ -979,6 +979,7 @@ function site_for_path(string $path): string
     static $accountAndWorkPages = [
         'admin/documents.php' => true,
         'admin/compliance.php' => true,
+        'admin/users.php' => true,
         'document-download.php' => true,
     ];
     // Sign-in and the small pages around it. Each portal site has its own

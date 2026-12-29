@@ -31,7 +31,7 @@ $whMore = static fn(int $all, int $shown, string $href): string => $all > $shown
             ['violet', 'compliance', 'Deadlines in 7 days', (string) count($whDeadlines), url('admin/compliance.php?view=deadlines')],
             ['green', 'coins', 'Finished, not billed', (string) count($whUnbilled), url('admin/workspace.php?view=invoices')],
             ['teal', 'handshake', 'Contracts ending', (string) count($whContracts), url('admin/workspace.php?view=contracts')],
-        ] as [$colour, $kpiIcon, $label, $value, $href]): ?>
+        ] as [$colour, $kpiIcon, $label, $value, $href]): if (!page_open($href)) { continue; } ?>
             <a class="tk-kpi is-<?= $colour ?>" href="<?= e($href) ?>"><?= icon($kpiIcon) ?><span><?= $label ?></span><b><?= $value ?></b></a>
         <?php endforeach; ?>
     </section>
@@ -39,8 +39,8 @@ $whMore = static fn(int $all, int $shown, string $href): string => $all > $shown
     <div class="tk-tools">
         <a class="button tk-green" href="<?= e($whTasks(['mode' => 'new'])) ?>"><?= icon('plus') ?>New task</a>
         <a class="button tk-soft-blue" href="<?= e(url('admin/workspace.php?view=repeats')) ?>"><?= icon('reconcile') ?>Repeating tasks</a>
-        <a class="button tk-soft-violet" href="<?= e(url('admin/tickets.php?mode=new')) ?>"><?= icon('tickets') ?>New ticket</a>
-        <a class="button tk-soft-amber" href="<?= e(url('admin/documents.php?view=requests')) ?>"><?= icon('documents') ?>Ask for a document</a>
+        <?php if (page_open('admin/tickets.php')): ?><a class="button tk-soft-violet" href="<?= e(url('admin/tickets.php?mode=new')) ?>"><?= icon('tickets') ?>New ticket</a><?php endif; ?>
+        <?php if (page_open('admin/documents.php')): ?><a class="button tk-soft-amber" href="<?= e(url('admin/documents.php?view=requests')) ?>"><?= icon('documents') ?>Ask for a document</a><?php endif; ?>
     </div>
 
     <div class="tk-two">
@@ -51,12 +51,14 @@ $whMore = static fn(int $all, int $shown, string $href): string => $all > $shown
             <?= $whMore($whLate, 8, $whTasks(['layout' => 'list', 'due' => 'late'])) ?>
         </section>
 
+        <?php if (page_open('admin/tickets.php')): ?>
         <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-blue"><?= icon('tickets') ?></span>Tickets waiting for our answer</h2>
             <?php if ($whTickets === []): ?><p>Every ticket is answered.</p><?php endif; ?>
             <ul class="tk-history"><?php foreach (array_slice($whTickets, 0, 8) as $ticket): ?><?= $whLine(url('admin/tickets.php?ticket_id=' . (int) $ticket['id']), (string) $ticket['subject'], $ticket['organization_name'] . ', ' . ($ticket['staff_name'] ?: 'nobody assigned'), work_task_pill('amber', work_waiting_words((string) $ticket['updated_at']))) ?><?php endforeach; ?></ul>
             <?= $whMore(count($whTickets), 8, url('admin/tickets.php?status=ours')) ?>
         </section>
+        <?php endif; ?>
 
         <?php if ($whPeople !== []): ?>
         <section class="mbw-card tk-part">
@@ -65,12 +67,14 @@ $whMore = static fn(int $all, int $shown, string $href): string => $all > $shown
         </section>
         <?php endif; ?>
 
+        <?php if (page_open('admin/compliance.php')): ?>
         <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-purple"><?= icon('compliance') ?></span>Tax and other deadlines</h2>
             <?php if ($whDeadlines === []): ?><p>None in the next 7 days.</p><?php endif; ?>
             <ul class="tk-history"><?php foreach (array_slice($whDeadlines, 0, 8) as $deadline): ?><?= $whLine(url('admin/compliance.php?view=deadlines'), $deadline['type_name'] . ', ' . $deadline['applicable_period'], $deadline['organization_name'] . ', ' . ($deadline['staff_name'] ?: 'nobody assigned'), $whDue((string) $deadline['due_date'])) ?><?php endforeach; ?></ul>
             <?= $whMore(count($whDeadlines), 8, url('admin/compliance.php?view=deadlines')) ?>
         </section>
+        <?php endif; ?>
 
         <?php if ($whNobody !== []): ?>
         <section class="mbw-card tk-part">

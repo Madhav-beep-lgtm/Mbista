@@ -1052,7 +1052,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ledger_id: 'admin/create-account.php',
     },
     workspace: {
-      client_id: 'admin/workspace.php?view=clients',
+      client_id: 'admin/add-client.php',
       team_id: 'admin/workspace.php?view=teams',
       contract_id: 'admin/workspace.php?view=contracts',
       compliance_type_id: 'admin/compliance.php?view=types',

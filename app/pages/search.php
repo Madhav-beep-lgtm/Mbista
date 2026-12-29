@@ -49,6 +49,9 @@ if ($currentUser) {
 }
 
 $items = $catalog[$scope] ?? $catalog['guest'];
+if (in_array($scope, ['admin', 'staff'], true)) {
+    $items = array_values(array_filter($items, static fn (array $item): bool => page_open($item['url'])));
+}
 $results = [];
 if ($query !== '') {
     foreach ($items as $item) {
@@ -161,6 +164,10 @@ if ($query !== '' && mb_strlen($query) >= 2) {
     } catch (Throwable $exception) {
         $recordResults = [];
     }
+}
+
+if (in_array($scope, ['admin', 'staff'], true) && !empty($recordResults)) {
+    $recordResults = array_values(array_filter($recordResults, static fn (array $record): bool => page_open((string) $record['url'])));
 }
 
 $pageTitle = 'Search';

@@ -33,6 +33,37 @@ function company_module_enabled(string $module, ?int $companyId = null): bool
     return $companyId <= 0 || (string)setting('company_module_' . $module, '1', false, $companyId) === '1';
 }
 
+/** The office's own tools. The Super Admin keeps them in the Work Portal and in the firm, whatever is switched off. */
+const COMPANY_OFFICE_MODULES = ['documents', 'compliance', 'messages', 'tickets', 'hr'];
+
+/** Is this part open to the person here? Menus, links and page checks all ask this. */
+function company_module_open(string $module, ?array $user = null): bool
+{
+    if (company_module_enabled($module)) return true;
+    if (!in_array($module, COMPANY_OFFICE_MODULES, true) || !user_is_super_admin($user)) return false;
+    return $module === 'hr' || current_site() === 'work' || current_company_id() === attendance_firm_id();
+}
+
+/** Show a link only when the page behind it would open for this person. */
+function page_open(string $path): bool
+{
+    parse_str((string)parse_url($path, PHP_URL_QUERY), $query);
+    $module = company_route_module((string)parse_url($path, PHP_URL_PATH), $query);
+    if ($module === null) return true;
+    return in_array($module, ['documents', 'compliance', 'tickets', 'messages'], true) ? user_can_do($module, 'view') : company_module_open($module);
+}
+
+/** Say plainly that a part is switched off; the Super Admin gets the way to switch it on. */
+function company_module_off_page(string $module): never
+{
+    $name = company_optional_modules()[$module];
+    $company = (string)(current_company()['name'] ?? 'this company');
+    $super = user_is_super_admin();
+    deny_access($name . ' is disabled for this company.', null, $name . ' is switched off',
+        $name . ' is switched off for ' . $company . '.' . ($super ? '' : ' Ask the Super Admin to switch it on.'),
+        $super && current_company_id() > 0 ? ['Switch it on', url('platform/company-modules.php?company_id=' . current_company_id())] : null);
+}
+
 function require_company_module(string $module, ?int $companyId = null): void
 {
     if (!company_module_enabled($module, $companyId)) throw new RuntimeException(company_optional_modules()[$module] . ' is disabled for this company.');
@@ -70,9 +101,7 @@ function company_modules_enforce_request(): void
     if (PHP_SAPI === 'cli' || str_contains((string)($_SERVER['SCRIPT_NAME'] ?? ''), '/platform/')) return;
     foreach ([$_GET, $_POST + $_GET] as $query) {
         $module = company_route_module((string)($_SERVER['SCRIPT_NAME'] ?? ''), $query);
-        // The Super Admin always reaches attendance, whatever is switched off for the company.
-        if ($module === 'hr' && user_is_super_admin()) continue;
-        if ($module && !company_module_enabled($module)) deny_access(company_optional_modules()[$module] . ' is disabled for this company.');
+        if ($module && !company_module_open($module)) company_module_off_page($module);
     }
 }
 
