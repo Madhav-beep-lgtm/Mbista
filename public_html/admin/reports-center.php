@@ -45,6 +45,9 @@ if (!jewellery_enabled_for_company($companyId) || !user_can_do('jewellery', 'pos
 // Filters.
 // ---------------------------------------------------------------------------
 $reportId = (string) ($_GET['report'] ?? 'trial-balance');
+if (in_array($reportId, ['consolidated-salary-sheet', 'employee-ytd-statement'], true)) {
+    $reportId = 'salary-sheet'; // both became the totals of the Salary Sheet
+}
 if (!isset($allowedReportRegistry[$reportId])) {
     $reportId = array_key_first($allowedReportRegistry) ?: 'trial-balance';
 }
@@ -159,20 +162,37 @@ foreach ($dimensionLabels as $dimColumn => $dimLabel) {
     }
 }
 
-// Salary Sheet: pick a specific payroll run (dropdown shows only on that report).
+// Salary Sheet: the total till today, the total for any dates, or one payroll run.
 $payrollRunOptions = [];
 $payrollRunFilter = 0;
+$payrollShow = '';
+$payrollEmployees = [];
+$payrollEmployeeId = 0;
 if ($reportId === 'salary-sheet' && table_exists('payroll_runs')) {
-    $payrollRunsStmt = db()->prepare("SELECT id, period_label, status, pay_date FROM payroll_runs
-        WHERE company_id = :cid AND status <> 'cancelled' ORDER BY created_at DESC LIMIT 40");
-    $payrollRunsStmt->execute(['cid' => $scopeCompanyId]);
+    require_once __DIR__ . '/../../app/payroll_engine.php';
+    $payrollShow = (string) ($_GET['payroll_run'] ?? '');
+    $requestedPayrollRun = ctype_digit($payrollShow) ? (int) $payrollShow : 0;
+    $payrollRunsStmt = db()->prepare("SELECT r.*, fy.label AS year_label FROM payroll_runs r INNER JOIN fiscal_years fy ON fy.id = r.fiscal_year_id
+        WHERE r.company_id = ? AND r.status <> 'cancelled' AND (r.fiscal_year_id = ? OR r.id = ?) ORDER BY r.fiscal_year_id, r.period_no, r.id");
+    $payrollRunsStmt->execute([$scopeCompanyId, $fiscalYearId, $requestedPayrollRun]);
     $payrollRunOptions = $payrollRunsStmt->fetchAll();
-    $requestedPayrollRun = (int) ($_GET['payroll_run'] ?? 0);
     foreach ($payrollRunOptions as $payrollRunOption) {
         if ((int) $payrollRunOption['id'] === $requestedPayrollRun) {
             $payrollRunFilter = $requestedPayrollRun;
+            [$fromDate, $toDate] = payroll_run_range($payrollRunOption);
+            $dateFilterNotice = '';
         }
     }
+    if ($payrollRunFilter === 0) {
+        $payrollShow = $payrollShow === 'range' || ($payrollShow !== 'today' && ($fromRequested !== '' || $toRequested !== '')) ? 'range' : 'today';
+        if ($payrollShow === 'today') {
+            $fromDate = $fyClampStart !== '' ? $fyClampStart : $fromDate;
+            $toDate = max($fromDate, $fyClampEnd !== '' ? min(date('Y-m-d'), $fyClampEnd) : date('Y-m-d'));
+            $dateFilterNotice = '';
+        }
+    }
+    $payrollEmployees = payroll_company_employees($scopeCompanyId, false);
+    $payrollEmployeeId = in_array((int) ($_GET['payroll_employee'] ?? 0), array_map('intval', array_column($payrollEmployees, 'id')), true) ? (int) $_GET['payroll_employee'] : 0;
 }
 
 // Notes to Accounts: numbered narrative notes stored per company + fiscal
@@ -259,6 +279,7 @@ $generatorContext = [
     'dims' => $dimensionFilters,
     'hide_zero' => ($_GET['hide_zero'] ?? '') === '1',
     'payroll_run' => $payrollRunFilter,
+    'payroll_employee' => $payrollEmployeeId,
     // Temporary (income/expense) accounts reset at this boundary; prior
     // years' P&L reports as Retained Earnings b/f — see rc_ledger_balances.
     'fy_start' => (string) ($selectedFiscalYear['start_date'] ?? ''),
@@ -282,6 +303,7 @@ if ($compareEnabled) {
     $compareFy = fiscal_year_for_date($scopeCompanyId, $compareFrom);
     $compareContext['fy_start'] = (string) ($compareFy['start_date'] ?? '');
 }
+$compareContext['payroll_run'] = 0; // another period is another run
 $compareReport = $compareEnabled ? rc_generate($reportId, $scopeCompanyId, $compareFrom, $compareTo, $compareContext) : null;
 [$reportLabel, $reportDescription, $reportIcon] = $reportRegistry[$reportId];
 
@@ -501,7 +523,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <label class="rc2-report-view" title="Choose which report to view">Report
             <select onchange="if (this.value) { window.location = this.value; }" aria-label="Choose report">
                 <?php foreach ($allowedReportRegistry as $key => [$label, $description, $iconName]): ?>
-                    <option value="<?= e(rc_url(['report' => $key, 'ledger_id' => null, 'group_id' => null, 'item_id' => null, 'payroll_run' => null, 'hide_zero' => null])) ?>" <?= $key === $reportId ? 'selected' : '' ?>><?= e($label) ?></option>
+                    <option value="<?= e(rc_url(['report' => $key, 'ledger_id' => null, 'group_id' => null, 'item_id' => null, 'payroll_run' => null, 'payroll_employee' => null, 'hide_zero' => null])) ?>" <?= $key === $reportId ? 'selected' : '' ?>><?= e($label) ?></option>
                 <?php endforeach; ?>
             </select>
         </label>
@@ -521,16 +543,36 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             </label>
         <?php endforeach; ?>
         <?php if ($reportId === 'salary-sheet'): ?>
-            <label class="rc2-wide">Payroll run
-                <select name="payroll_run">
-                    <option value="0">Latest run in period</option>
-                    <?php foreach ($payrollRunOptions as $payrollRunOption): ?>
-                        <option value="<?= e((int) $payrollRunOption['id']) ?>" <?= $payrollRunFilter === (int) $payrollRunOption['id'] ? 'selected' : '' ?>>
-                            <?= e($payrollRunOption['period_label'] . ' — ' . ucfirst((string) $payrollRunOption['status'])) ?>
-                        </option>
+            <label class="rc2-wide">Show
+                <select name="payroll_run" id="rc2SalaryShow">
+                    <option value="today" <?= $payrollShow === 'today' ? 'selected' : '' ?>>Total till today</option>
+                    <option value="range" <?= $payrollShow === 'range' ? 'selected' : '' ?>>Total for the dates I choose</option>
+                    <?php if ($payrollRunOptions !== []): ?>
+                    <optgroup label="One payroll run">
+                        <?php foreach ($payrollRunOptions as $payrollRunOption): ?>
+                            <option value="<?= (int) $payrollRunOption['id'] ?>" <?= $payrollRunFilter === (int) $payrollRunOption['id'] ? 'selected' : '' ?>><?= e(salary_sheet_run_name($payrollRunOption) . ((int) $payrollRunOption['fiscal_year_id'] !== $fiscalYearId ? ', ' . $payrollRunOption['year_label'] : '') . ' — ' . ucfirst((string) $payrollRunOption['status'])) ?></option>
+                        <?php endforeach; ?>
+                    </optgroup>
+                    <?php endif; ?>
+                </select>
+            </label>
+            <label class="rc2-wide">Employee
+                <select name="payroll_employee">
+                    <option value="0">All employees</option>
+                    <?php foreach ($payrollEmployees as $payrollEmployee): ?>
+                        <option value="<?= (int) $payrollEmployee['id'] ?>" <?= $payrollEmployeeId === (int) $payrollEmployee['id'] ? 'selected' : '' ?>><?= e($payrollEmployee['employee_code'] . ' - ' . $payrollEmployee['person_name']) ?></option>
                     <?php endforeach; ?>
                 </select>
             </label>
+            <script>
+            // Changing a date means "for these dates"; choosing what to show opens it at once.
+            (function () {
+                var show = document.getElementById('rc2SalaryShow'), form = show.form;
+                ['from', 'to'].forEach(function (name) { form.elements[name].addEventListener('change', function () { show.value = 'range'; }); });
+                show.addEventListener('change', function () { if (show.value !== 'range') { form.submit(); } else { form.elements.from.focus(); } });
+                form.elements.payroll_employee.addEventListener('change', function () { form.submit(); });
+            })();
+            </script>
         <?php endif; ?>
 
         <?php if ($reportId === 'ledger-report'): ?>

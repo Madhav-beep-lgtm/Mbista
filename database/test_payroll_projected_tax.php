@@ -268,18 +268,14 @@ ok(!empty($clear['ok']) && near((float) $line['tax_month'], 3000), 'Clearing the
 
 echo "\nTest 15: consolidated reports produce correct totals\n";
 require_once __DIR__ . '/../app/reports_engine.php';
-$report = rc_generate('consolidated-salary-sheet', $cid, '2026-07-16', '2027-07-15', ['currency' => '', 'fy_start' => '2026-07-16']);
-$grandLabel = (string) ($report['totals'][0] ?? '');
-ok($report['rows'] !== [] && str_contains($grandLabel, 'Grand total'), 'Consolidated Salary Sheet builds with a grand total');
+$report = rc_generate('salary-sheet', $cid, '2026-07-16', '2027-07-15', ['currency' => '', 'fy_start' => '2026-07-16']);
+$grandLabel = (string) ($report['totals'][1] ?? '');
+ok($report['rows'] !== [] && str_starts_with($grandLabel, 'Total ('), 'Salary Sheet over the year builds with a total');
+$sum = db()->prepare("SELECT SUM(l.net_pay) FROM payroll_run_lines l INNER JOIN payroll_runs r ON r.id = l.run_id WHERE r.company_id = ? AND r.status <> 'cancelled'");
+$sum->execute([$cid]);
+ok(near((float) str_replace(',', '', (string) end($report['totals'])), (float) $sum->fetchColumn()), 'Its net pay equals every run of the year');
 $taxReport = rc_generate('consolidated-tax-report', $cid, '2026-07-16', '2027-07-15', ['currency' => '', 'fy_start' => '2026-07-16']);
 ok($taxReport['rows'] !== [], 'Consolidated Payroll Tax report lists employees');
-$ytd = rc_generate('employee-ytd-statement', $cid, '2026-07-16', '2027-07-15', ['currency' => '', 'fy_start' => '2026-07-16']);
-$hasProjectedRow = false;
-foreach ($ytd['rows'] as $row) {
-    $cell = is_array($row) ? (string) (($row['cells'] ?? $row)[0] ?? '') : '';
-    if (str_contains($cell, 'PROJECTED')) { $hasProjectedRow = true; }
-}
-ok($hasProjectedRow, 'YTD statement marks projected figures clearly as PROJECTED');
 
 echo "\nTest 16: tenant isolation of tax data\n";
 db()->prepare("INSERT INTO companies (name, code, is_active) VALUES ('Projected Tax Test B','PTXTESTB',1)")->execute();

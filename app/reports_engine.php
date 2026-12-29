@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/salary_sheet_report.php';
+
 // Shared report engine used by admin/reports-center.php and the schedule runner.
 
 function rc_report_registry(): array
@@ -35,10 +37,8 @@ function rc_report_registry(): array
         'fixed-asset-register' => ['Fixed Asset Register', 'Detailed register with cost, depreciation and carrying amount', 'companies'],
         'depreciation-schedule' => ['Depreciation Schedule', 'Posted depreciation by asset and period', 'download'],
         'asset-gl-reconciliation' => ['Asset-to-GL Reconciliation', 'Fixed-asset register carrying amount vs general ledger', 'reconcile'],
-        'salary-sheet' => ['Salary Sheet', 'Payroll register: every pay component, deductions, tax and net pay per employee', 'wallet'],
-        'consolidated-salary-sheet' => ['Consolidated Salary Sheet', 'Multi-period payroll: period detail, employee and component totals, grand total', 'layers'],
-        'employee-ytd-statement' => ['Employee YTD Salary Statement', 'Per-employee months, earnings, tax deducted, and the projected annual estimate', 'profile'],
-        'consolidated-tax-report' => ['Consolidated Payroll Tax', 'Projected annual tax per employee: actual + projected income, deducted, remaining, excess', 'compliance'],
+        'salary-sheet' => ['Salary Sheet', 'Salary of one month, or the total till today or for any dates, per employee', 'wallet'],
+        'consolidated-tax-report' => ['Payroll Tax Estimate', 'Projected annual tax per employee: actual + projected income, deducted, remaining, excess', 'compliance'],
         'payroll-components' => ['Component-wise Payroll', 'Each pay component across runs: who received what, taxable status, totals', 'layers'],
         'overtime-report' => ['Overtime Report', 'Sunday-Saturday weekly overtime: hours, threshold split, rates and approvals', 'attendance'],
         'service-charge-report' => ['Service Charge Allocation', 'Declared totals, 68% employee pool, 32% employer share and per-employee distribution', 'handshake'],
@@ -2121,178 +2121,11 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
             ];
         }
 
-        case 'salary-sheet': {
-            if (!table_exists('payroll_runs')) {
-                return ['subtitle' => 'Payroll module not available.', 'columns' => [['Info', 'left', '']], 'rows' => [], 'totals' => null];
-            }
-            // Specific run when the Payroll Run filter picks one; otherwise the
-            // latest finalized (or calculated) run whose pay date falls in the
-            // report period.
-            $payrollRunId = (int) ($ctx['payroll_run'] ?? 0);
-            if ($payrollRunId > 0) {
-                $runStmt = db()->prepare('SELECT * FROM payroll_runs WHERE id = :id AND company_id = :cid LIMIT 1');
-                $runStmt->execute(['id' => $payrollRunId, 'cid' => $scopeCompanyId]);
-                $payrollRun = $runStmt->fetch();
-            } else {
-                $runStmt = db()->prepare("SELECT * FROM payroll_runs
-                    WHERE company_id = :cid AND status <> 'cancelled' AND (pay_date BETWEEN :f AND :t OR pay_date IS NULL)
-                    ORDER BY FIELD(status, 'paid', 'posted', 'approved', 'calculated', 'draft'), pay_date DESC, id DESC LIMIT 1");
-                $runStmt->execute(['cid' => $scopeCompanyId, 'f' => $from, 't' => $to]);
-                $payrollRun = $runStmt->fetch();
-                // A run whose pay_date falls outside the report period (e.g. a run
-                // in a different fiscal year) must still be reachable — fall back to
-                // the company's latest run so the sheet is never silently empty.
-                if (!$payrollRun) {
-                    $fallbackStmt = db()->prepare("SELECT * FROM payroll_runs
-                        WHERE company_id = :cid AND status <> 'cancelled'
-                        ORDER BY FIELD(status, 'paid', 'posted', 'approved', 'calculated', 'draft'), pay_date DESC, id DESC LIMIT 1");
-                    $fallbackStmt->execute(['cid' => $scopeCompanyId]);
-                    $payrollRun = $fallbackStmt->fetch();
-                }
-            }
-            if (!$payrollRun) {
-                return [
-                    'title' => 'Salary Sheet',
-                    'subtitle' => 'No payroll run found for this period. Create one under Payroll > Payroll Processing.',
-                    'columns' => [['Info', 'left', '']],
-                    'rows' => [['No payroll data for the selected period / run.']],
-                    'totals' => null,
-                ];
-            }
-            $lineStmt = db()->prepare("SELECT l.*, pe.employee_code, pe.department, pe.pan_no,
-                    COALESCE(u.name, pe.full_name, CONCAT('Employee ', pe.employee_code)) AS person_name
-                FROM payroll_run_lines l
-                INNER JOIN payroll_employees pe ON pe.id = l.payroll_employee_id
-                LEFT JOIN users u ON u.id = pe.user_id
-                WHERE l.run_id = :run ORDER BY pe.employee_code ASC");
-            $lineStmt->execute(['run' => (int) $payrollRun['id']]);
-            $payLines = $lineStmt->fetchAll();
-
-            // Dynamic component columns: one per pay component actually used in
-            // this run (falls back to the aggregate layout for legacy runs).
-            $componentCodes = [];
-            $componentDeducts = [];
-            $componentByEmployee = [];
-            if (table_exists('payroll_run_components')) {
-                // Priced as PAID, not as configured. Worked days pro-rate a component,
-                // so a report printing the configured figure sits 12,000 of Dearness
-                // Allowance beside a gross that was built on 2,000 of it - a sheet
-                // whose own columns do not add up.
-                require_once __DIR__ . '/payroll_engine.php';
-                $prcStmt = db()->prepare('SELECT c.*, l.worked_days, l.period_days
-                    FROM payroll_run_components c
-                    LEFT JOIN payroll_run_lines l ON l.run_id = c.run_id AND l.payroll_employee_id = c.payroll_employee_id
-                    WHERE c.run_id = :run ORDER BY c.component_code ASC');
-                $prcStmt->execute(['run' => (int) $payrollRun['id']]);
-                foreach ($prcStmt->fetchAll() as $prcRow) {
-                    $behaviour = (string) $prcRow['posting_behaviour'];
-                    $category = (string) $prcRow['category'];
-                    if ($behaviour === 'non_posting' || $category === 'info') {
-                        continue;
-                    }
-                    // Overtime gets ONE column of its own, taken from the line, because
-                    // hours typed on the salary sheet never create a component row. A
-                    // component column here as well would show the same rupees twice.
-                    if ($category === 'overtime') {
-                        continue;
-                    }
-                    $componentCodes[(string) $prcRow['component_code']] = (string) $prcRow['component_name'];
-                    $componentDeducts[(string) $prcRow['component_code']] =
-                        in_array($behaviour, ['deduction_liability', 'advance_recovery'], true)
-                        || in_array($category, ['deduction', 'tax', 'advance_recovery'], true);
-                    $componentByEmployee[(int) $prcRow['payroll_employee_id']][(string) $prcRow['component_code']] = payroll_component_row_effective($prcRow);
-                }
-                ksort($componentCodes);
-            }
-
-            $rows = [];
-            if ($componentCodes !== []) {
-                // Earnings sit between Basic and Gross so a reader can add across and
-                // watch the row foot; deductions sit AFTER Gross with the other
-                // deductions. A deduction column standing in the earnings block
-                // invites exactly one mistake - adding it in - and then the sheet
-                // disagrees with itself in the reader's favour.
-                $earnCodes = array_values(array_filter(array_keys($componentCodes),
-                    static fn (string $c): bool => !($componentDeducts[$c] ?? false)));
-                $dedCodes = array_values(array_filter(array_keys($componentCodes),
-                    static fn (string $c): bool => (bool) ($componentDeducts[$c] ?? false)));
-                $codeList = array_merge($earnCodes, $dedCodes);
-                $fixedTail = 8; // overtime, gross, taxable, ret emp, ret er, tax, advance, net
-                $totals = array_fill(0, 1 + count($codeList) + $fixedTail, 0.0);
-                foreach ($payLines as $payLine) {
-                    $employeeComponents = $componentByEmployee[(int) $payLine['payroll_employee_id']] ?? [];
-                    $values = [(float) $payLine['basic']];
-                    foreach ($earnCodes as $code) {
-                        $values[] = (float) ($employeeComponents[$code] ?? 0);
-                    }
-                    $values[] = (float) $payLine['overtime'];
-                    $values[] = (float) $payLine['gross'];
-                    foreach ($dedCodes as $code) {
-                        $values[] = (float) ($employeeComponents[$code] ?? 0);
-                    }
-                    $values[] = payroll_line_taxable_month($payLine);
-                    $values[] = (float) $payLine['retirement_employee_month'];
-                    $values[] = (float) $payLine['retirement_employer_month'];
-                    $values[] = (float) $payLine['tax_month'];
-                    $values[] = (float) $payLine['advance_deduction'];
-                    $values[] = (float) $payLine['net_pay'];
-                    foreach ($values as $index => $value) {
-                        $totals[$index] += $value;
-                    }
-                    $rows[] = array_merge(
-                        [$payLine['employee_code'], $payLine['person_name'] . ((string) ($payLine['department'] ?? '') !== '' ? ' (' . $payLine['department'] . ')' : '')],
-                        array_map('rc_fmt', $values)
-                    );
-                }
-                $columns = [['Code', 'left', ''], ['Employee', 'left', ''], ['Basic (' . $sym . ')', 'right', '']];
-                foreach ($earnCodes as $code) {
-                    $columns[] = [$componentCodes[$code] . ' (' . $sym . ')', 'right', ''];
-                }
-                $columns[] = ['Overtime (' . $sym . ')', 'right', ''];
-                $columns[] = ['Gross (' . $sym . ')', 'right', ''];
-                foreach ($dedCodes as $code) {
-                    $columns[] = [$componentCodes[$code] . ' — less (' . $sym . ')', 'right', ''];
-                }
-                foreach (['Taxable Rem.', 'Retirement Emp.', 'Retirement Emplr.', 'Income Tax', 'Advance', 'Net Pay'] as $tailLabel) {
-                    $columns[] = [$tailLabel . ' (' . $sym . ')', 'right', ''];
-                }
-            } else {
-                $totals = array_fill(0, 11, 0.0);
-                foreach ($payLines as $payLine) {
-                    $values = [
-                        (float) $payLine['basic'], (float) $payLine['allowances'], (float) $payLine['overtime'],
-                        (float) $payLine['benefits'], (float) $payLine['gross'],
-                        (float) $payLine['retirement_employee_month'], (float) $payLine['retirement_employer_month'],
-                        (float) $payLine['tax_month'], (float) $payLine['advance_deduction'],
-                        (float) $payLine['other_deduction'], (float) $payLine['net_pay'],
-                    ];
-                    foreach ($values as $index => $value) {
-                        $totals[$index] += $value;
-                    }
-                    $rows[] = array_merge(
-                        [$payLine['employee_code'], $payLine['person_name'] . ((string) ($payLine['department'] ?? '') !== '' ? ' (' . $payLine['department'] . ')' : '')],
-                        array_map('rc_fmt', $values)
-                    );
-                }
-                $columns = [
-                    ['Code', 'left', ''], ['Employee', 'left', ''],
-                    ['Basic (' . $sym . ')', 'right', ''], ['Allowances (' . $sym . ')', 'right', ''], ['Overtime (' . $sym . ')', 'right', ''],
-                    ['Benefits (' . $sym . ')', 'right', ''], ['Gross (' . $sym . ')', 'right', ''],
-                    ['Retirement Emp. (' . $sym . ')', 'right', ''], ['Retirement Emplr. (' . $sym . ')', 'right', ''],
-                    ['Income Tax (' . $sym . ')', 'right', ''], ['Advance (' . $sym . ')', 'right', ''],
-                    ['Other Ded. (' . $sym . ')', 'right', ''], ['Net Pay (' . $sym . ')', 'right', ''],
-                ];
-            }
-            return [
-                'title' => 'Salary Sheet — ' . $payrollRun['period_label'],
-                'subtitle' => 'Payroll register for ' . $payrollRun['period_label'] . ' — status ' . str_replace('_', ' ', ucfirst((string) $payrollRun['status']))
-                    . ($payrollRun['pay_date'] ? ', pay date ' . app_date((string) $payrollRun['pay_date']) : '')
-                    . '. Employer retirement contribution is an employer expense and does not reduce net pay.',
-                'columns' => $columns,
-                'rows' => $rows,
-                'totals' => array_merge(['', 'Total (' . count($rows) . ' employees)'], array_map('rc_fmt', $totals)),
-            ];
-        }
+        // The two old names still open from saved links and scheduled reports.
+        case 'consolidated-salary-sheet':
+        case 'employee-ytd-statement':
+        case 'salary-sheet':
+            return salary_sheet_report($scopeCompanyId, $from, $to, $sym, (int) ($ctx['payroll_run'] ?? 0), (int) ($ctx['payroll_employee'] ?? 0));
 
         case 'payroll-components': {
             if (!table_exists('payroll_run_components')) {
@@ -2315,9 +2148,9 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 INNER JOIN payroll_employees pe ON pe.id = c.payroll_employee_id
                 LEFT JOIN users u ON u.id = pe.user_id
                 WHERE r.company_id = :cid AND r.status <> 'cancelled'
-                  AND (r.pay_date BETWEEN :f AND :t OR r.pay_date IS NULL)
+                  AND r.id IN (" . salary_sheet_run_ids($scopeCompanyId, $from, $to) . ")
                 ORDER BY c.component_code ASC, r.period_no ASC, pe.employee_code ASC");
-            $stmt->execute(['cid' => $scopeCompanyId, 'f' => $from, 't' => $to]);
+            $stmt->execute(['cid' => $scopeCompanyId]);
             $rows = [];
             $grand = 0.0;
             $currentCode = null;
@@ -2409,9 +2242,9 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 FROM payroll_service_charge_runs sc
                 INNER JOIN payroll_runs r ON r.id = sc.run_id
                 LEFT JOIN users approver ON approver.id = sc.approved_by
-                WHERE sc.company_id = :cid AND (r.pay_date BETWEEN :f AND :t OR r.pay_date IS NULL)
+                WHERE sc.company_id = :cid AND r.id IN (" . salary_sheet_run_ids($scopeCompanyId, $from, $to) . ")
                 ORDER BY r.period_no ASC");
-            $stmt->execute(['cid' => $scopeCompanyId, 'f' => $from, 't' => $to]);
+            $stmt->execute(['cid' => $scopeCompanyId]);
             $rows = [];
             $totalDeclared = 0.0;
             $totalPool = 0.0;
@@ -2473,10 +2306,10 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 LEFT JOIN ledgers cr ON cr.id = c.credit_ledger_id
                 LEFT JOIN vouchers v ON v.id = r.accrual_voucher_id
                 WHERE r.company_id = :cid AND r.status <> 'cancelled'
-                  AND (r.pay_date BETWEEN :f AND :t OR r.pay_date IS NULL)
+                  AND r.id IN (" . salary_sheet_run_ids($scopeCompanyId, $from, $to) . ")
                   AND c.amount > 0.004
                 ORDER BY r.period_no ASC, c.component_code ASC, pe.employee_code ASC");
-            $stmt->execute(['cid' => $scopeCompanyId, 'f' => $from, 't' => $to]);
+            $stmt->execute(['cid' => $scopeCompanyId]);
             $rows = [];
             $total = 0.0;
             foreach ($stmt->fetchAll() as $postingLine) {
@@ -2510,223 +2343,6 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 'columns' => [['Component', 'left', ''], ['Employee', 'left', ''], ['Behaviour', 'left', ''], ['Debit ledger', 'left', ''], ['Credit ledger', 'left', ''], ['Debit (' . $sym . ')', 'right', ''], ['Credit (' . $sym . ')', 'right', ''], ['Voucher', 'left', '']],
                 'rows' => $rows,
                 'totals' => ['Total component amount', '', '', '', '', '', rc_fmt($total), ''],
-            ];
-        }
-
-        case 'consolidated-salary-sheet': {
-            if (!table_exists('payroll_runs')) {
-                return ['subtitle' => 'Payroll module not available.', 'columns' => [['Info', 'left', '']], 'rows' => [], 'totals' => null];
-            }
-            // Every non-cancelled run whose pay date (or, failing that, period)
-            // falls in the report range: period detail, then employee-wise and
-            // component-wise consolidations, then the grand total.
-            $runsStmt = db()->prepare("SELECT * FROM payroll_runs
-                WHERE company_id = :cid AND status <> 'cancelled' AND (pay_date BETWEEN :f AND :t OR pay_date IS NULL)
-                ORDER BY period_no ASC, id ASC");
-            $runsStmt->execute(['cid' => $scopeCompanyId, 'f' => $from, 't' => $to]);
-            $csRuns = $runsStmt->fetchAll();
-            if ($csRuns === []) {
-                return ['title' => 'Consolidated Salary Sheet', 'subtitle' => 'No payroll runs in the selected range.', 'columns' => [['Info', 'left', '']], 'rows' => [], 'totals' => null];
-            }
-            $runIds = array_map(static fn (array $r): int => (int) $r['id'], $csRuns);
-            $idList = implode(',', $runIds);
-            $lineStmt = db()->query("SELECT l.*, r.period_no, r.period_label, r.status AS run_status, r.payment_voucher_id, r.accrual_voucher_id,
-                    pe.employee_code, pe.department, pe.designation, pe.joined_on,
-                    COALESCE(u.name, pe.full_name, CONCAT('Employee ', pe.employee_code)) AS person_name
-                FROM payroll_run_lines l
-                INNER JOIN payroll_runs r ON r.id = l.run_id
-                INNER JOIN payroll_employees pe ON pe.id = l.payroll_employee_id
-                LEFT JOIN users u ON u.id = pe.user_id
-                WHERE l.run_id IN ($idList) ORDER BY r.period_no ASC, pe.employee_code ASC");
-            $csLines = $lineStmt->fetchAll();
-            $componentCells = [];
-            $componentCodes = [];
-            $componentDeducts = [];
-            if (table_exists('payroll_run_components')) {
-                // Priced as PAID, not as configured. Worked days pro-rate a component,
-                // so a report printing the configured figure sits 12,000 of Dearness
-                // Allowance beside a gross that was built on 2,000 of it - a sheet
-                // whose own columns do not add up.
-                require_once __DIR__ . '/payroll_engine.php';
-                foreach (db()->query("SELECT c.*, l.worked_days, l.period_days
-                        FROM payroll_run_components c
-                        LEFT JOIN payroll_run_lines l ON l.run_id = c.run_id AND l.payroll_employee_id = c.payroll_employee_id
-                        WHERE c.run_id IN ($idList)")->fetchAll() as $prc) {
-                    if ((string) $prc['posting_behaviour'] === 'non_posting' || (string) $prc['category'] === 'info'
-                        || (string) $prc['category'] === 'overtime') {
-                        continue; // overtime has its own column, off the line - see the salary sheet
-                    }
-                    $componentCodes[(string) $prc['component_code']] = (string) $prc['component_name'];
-                    $componentDeducts[(string) $prc['component_code']] =
-                        in_array((string) $prc['posting_behaviour'], ['deduction_liability', 'advance_recovery'], true)
-                        || in_array((string) $prc['category'], ['deduction', 'tax', 'advance_recovery'], true);
-                    $componentCells[(int) $prc['run_id']][(int) $prc['payroll_employee_id']][(string) $prc['component_code']] = payroll_component_row_effective($prc);
-                }
-                ksort($componentCodes);
-            }
-            // Earnings sit between Basic and Gross so a reader can add across and
-            // watch the row foot; deductions sit AFTER Gross with the other
-            // deductions. A deduction column standing in the earnings block
-            // invites exactly one mistake - adding it in - and then the sheet
-            // disagrees with itself in the reader's favour.
-            $earnCodes = array_values(array_filter(array_keys($componentCodes),
-                static fn (string $c): bool => !($componentDeducts[$c] ?? false)));
-            $dedCodes = array_values(array_filter(array_keys($componentCodes),
-                static fn (string $c): bool => (bool) ($componentDeducts[$c] ?? false)));
-            $codeList = array_merge($earnCodes, $dedCodes);
-            $tailLabels = ['Taxable Rem.', 'Total Ded.', 'Net Pay', 'Employer Contrib.', 'Tax Deducted'];
-            $columns = [['Period / Employee', 'left', ''], ['Basic (' . $sym . ')', 'right', '']];
-            foreach ($earnCodes as $code) {
-                $columns[] = [$code . ' (' . $sym . ')', 'right', ''];
-            }
-            $columns[] = ['Overtime (' . $sym . ')', 'right', ''];
-            $columns[] = ['Gross (' . $sym . ')', 'right', ''];
-            foreach ($dedCodes as $code) {
-                $columns[] = [$code . ' — less (' . $sym . ')', 'right', ''];
-            }
-            foreach ($tailLabels as $tailLabel) {
-                $columns[] = [$tailLabel . ' (' . $sym . ')', 'right', ''];
-            }
-            $width = count($columns);
-            $emptyVector = static fn (): array => array_fill(0, 1 + count($codeList) + 7, 0.0);
-            $lineVector = static function (array $line, array $cells) use ($earnCodes, $dedCodes): array {
-                $v = [(float) $line['basic']];
-                foreach ($earnCodes as $code) {
-                    $v[] = (float) ($cells[$code] ?? 0);
-                }
-                $ded = (float) $line['tax_month'] + (float) $line['retirement_employee_month'] + (float) $line['advance_deduction']
-                    + (float) $line['other_deduction'] + (float) ($line['adj_deduction'] ?? 0);
-                $v[] = (float) $line['overtime'];
-                $v[] = (float) $line['gross'];
-                foreach ($dedCodes as $code) {
-                    $v[] = (float) ($cells[$code] ?? 0);
-                }
-                $v[] = payroll_line_taxable_month($line);
-                $v[] = $ded;
-                $v[] = (float) $line['net_pay'];
-                $v[] = (float) $line['retirement_employer_month'];
-                $v[] = (float) $line['tax_month'];
-                return $v;
-            };
-            $rows = [];
-            $grand = $emptyVector();
-            $employeeTotals = [];
-            $currentRunId = 0;
-            foreach ($csLines as $line) {
-                if ((int) $line['run_id'] !== $currentRunId) {
-                    $currentRunId = (int) $line['run_id'];
-                    $rows[] = rc_row(array_merge([
-                        $line['period_label'] . ' — ' . ucfirst((string) $line['run_status'])
-                        . ((int) $line['payment_voucher_id'] > 0 ? ', paid' : '')
-                        . ((int) $line['accrual_voucher_id'] > 0 ? ', posted' : ', not posted'),
-                    ], array_fill(0, $width - 1, '')), 'section');
-                }
-                $cells = $componentCells[(int) $line['run_id']][(int) $line['payroll_employee_id']] ?? [];
-                $vector = $lineVector($line, $cells);
-                foreach ($vector as $i => $value) {
-                    $grand[$i] += $value;
-                }
-                $employeeKey = $line['employee_code'] . ' — ' . $line['person_name'];
-                if (!isset($employeeTotals[$employeeKey])) {
-                    $employeeTotals[$employeeKey] = $emptyVector();
-                }
-                foreach ($vector as $i => $value) {
-                    $employeeTotals[$employeeKey][$i] += $value;
-                }
-                $rows[] = array_merge([
-                    $line['employee_code'] . ' — ' . $line['person_name']
-                    . ((string) ($line['department'] ?? '') !== '' ? ' (' . $line['department'] . ')' : ''),
-                ], array_map('rc_fmt', $vector));
-            }
-            if (count($csRuns) > 1) {
-                $rows[] = rc_row(array_merge(['Employee-wise consolidated totals'], array_fill(0, $width - 1, '')), 'section');
-                foreach ($employeeTotals as $employeeKey => $vector) {
-                    $rows[] = rc_row(array_merge([$employeeKey], array_map('rc_fmt', $vector)), 'bold');
-                }
-            }
-            return [
-                'title' => 'Consolidated Salary Sheet',
-                'subtitle' => count($csRuns) . ' payroll run(s) from ' . app_date((string) $from) . ' to ' . app_date((string) $to)
-                    . '. Dynamic columns show every pay component used; employee totals consolidate across periods.',
-                'columns' => $columns,
-                'rows' => $rows,
-                'totals' => array_merge(['Grand total (' . count($csLines) . ' lines)'], array_map('rc_fmt', $grand)),
-            ];
-        }
-
-        case 'employee-ytd-statement': {
-            if (!table_exists('payroll_runs')) {
-                return ['subtitle' => 'Payroll module not available.', 'columns' => [['Info', 'left', '']], 'rows' => [], 'totals' => null];
-            }
-            // Month-by-month actuals per employee for the range, closed by the
-            // PROJECTED annual estimate from the latest stored tax snapshot —
-            // estimates are clearly marked and kept apart from actuals.
-            $stmt = db()->prepare("SELECT l.*, r.period_no, r.period_label, r.status AS run_status,
-                    pe.id AS employee_id, pe.employee_code, pe.department, pe.joined_on, pe.terminated_on,
-                    COALESCE(u.name, pe.full_name, CONCAT('Employee ', pe.employee_code)) AS person_name
-                FROM payroll_run_lines l
-                INNER JOIN payroll_runs r ON r.id = l.run_id
-                INNER JOIN payroll_employees pe ON pe.id = l.payroll_employee_id
-                LEFT JOIN users u ON u.id = pe.user_id
-                WHERE r.company_id = :cid AND r.status <> 'cancelled' AND (r.pay_date BETWEEN :f AND :t OR r.pay_date IS NULL)
-                ORDER BY pe.employee_code ASC, r.period_no ASC");
-            $stmt->execute(['cid' => $scopeCompanyId, 'f' => $from, 't' => $to]);
-            $rows = [];
-            $currentEmployee = 0;
-            $cumTax = 0.0;
-            $cumNet = 0.0;
-            $latestCalcStmt = table_exists('payroll_tax_calculations')
-                ? db()->prepare('SELECT * FROM payroll_tax_calculations WHERE payroll_employee_id = :pe ORDER BY period_no DESC, id DESC LIMIT 1')
-                : null;
-            $closeEmployee = static function (int $employeeId) use (&$rows, $latestCalcStmt, $sym): void {
-                if ($employeeId <= 0 || $latestCalcStmt === null) {
-                    return;
-                }
-                $latestCalcStmt->execute(['pe' => $employeeId]);
-                $tc = $latestCalcStmt->fetch();
-                if ($tc) {
-                    $rows[] = rc_row(['PROJECTED: estimated annual taxable ' . rc_fmt((float) $tc['estimated_annual_taxable_income'])
-                        . ' | estimated annual tax ' . rc_fmt((float) $tc['estimated_annual_tax'])
-                        . ' | projected future regular income ' . rc_fmt((float) $tc['projected_regular_income'])
-                        . ' | remaining tax ' . rc_fmt((float) $tc['remaining_tax'])
-                        . ((float) $tc['excess_tax'] > 0 ? ' | EXCESS deducted ' . rc_fmt((float) $tc['excess_tax']) : '')
-                        . ' (periods left ' . (int) $tc['remaining_periods'] . ')', '', '', '', '', '', ''], 'bold');
-                }
-            };
-            foreach ($stmt->fetchAll() as $line) {
-                if ((int) $line['employee_id'] !== $currentEmployee) {
-                    $closeEmployee($currentEmployee);
-                    $currentEmployee = (int) $line['employee_id'];
-                    $cumTax = 0.0;
-                    $cumNet = 0.0;
-                    $rows[] = rc_row([
-                        $line['employee_code'] . ' — ' . $line['person_name']
-                        . ((string) ($line['department'] ?? '') !== '' ? ' (' . $line['department'] . ')' : '')
-                        . ' | joined ' . ($line['joined_on'] ?? '-')
-                        . ($line['terminated_on'] ? ', left ' . $line['terminated_on'] : ''),
-                        '', '', '', '', '', '',
-                    ], 'section');
-                }
-                $cumTax = round($cumTax + (float) $line['tax_month'], 2);
-                $cumNet = round($cumNet + (float) $line['net_pay'], 2);
-                $taxableMonth = payroll_line_taxable_month($line);
-                $rows[] = [
-                    $line['period_label'] . ' (' . $line['run_status'] . ')',
-                    rc_fmt((float) $line['gross']),
-                    rc_fmt($taxableMonth),
-                    rc_fmt((float) $line['tax_month']),
-                    rc_fmt($cumTax),
-                    rc_fmt((float) $line['net_pay']),
-                    rc_fmt((float) $line['retirement_employer_month']),
-                ];
-            }
-            $closeEmployee($currentEmployee);
-            return [
-                'title' => 'Employee Year-to-Date Salary Statement',
-                'subtitle' => 'Actual figures per payroll period; each employee closes with the PROJECTED annual estimate from the latest stored tax calculation (clearly marked).',
-                'columns' => [['Employee / Period', 'left', ''], ['Gross (' . $sym . ')', 'right', ''], ['Taxable (' . $sym . ')', 'right', ''], ['Tax (' . $sym . ')', 'right', ''], ['Cumulative Tax (' . $sym . ')', 'right', ''], ['Net (' . $sym . ')', 'right', ''], ['Employer Contrib. (' . $sym . ')', 'right', '']],
-                'rows' => $rows,
-                'totals' => null,
             ];
         }
 
@@ -2780,7 +2396,7 @@ function rc_build_report(string $reportId, int $scopeCompanyId, string $from, st
                 ];
             }
             return [
-                'title' => 'Consolidated Payroll Tax Report',
+                'title' => 'Payroll Tax Estimate',
                 'subtitle' => 'Latest projected-tax calculation per employee. Projected income exists for estimation and reporting only — it is never posted to accounting vouchers.',
                 'columns' => [['Employee', 'left', ''], ['Category / Start', 'left', ''], ['Actual Taxable To Date (' . $sym . ')', 'right', ''], ['Projected Income (' . $sym . ')', 'right', ''], ['Est. Annual Taxable (' . $sym . ')', 'right', ''], ['Est. Annual Tax (' . $sym . ')', 'right', ''], ['Prior Income / Tax (' . $sym . ')', 'right', ''], ['Current Tax (' . $sym . ')', 'right', ''], ['Cumulative Tax (' . $sym . ')', 'right', ''], ['Remaining (' . $sym . ')', 'right', ''], ['Excess (' . $sym . ')', 'right', ''], ['Status', 'left', '']],
                 'rows' => $rows,
