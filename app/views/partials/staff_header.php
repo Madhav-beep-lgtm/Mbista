@@ -72,7 +72,7 @@ $headerStaffCompany = !empty($currentUser['company_id']) ? company_by_id((int) $
             <form method="get" action="<?= e(url('search.php')) ?>" class="admin-topbar-search" role="search">
                 <span class="mbw-search-glyph"><?= icon('search') ?></span>
                 <label class="sr-only" for="staff-global-search">Search</label>
-                <input id="staff-global-search" type="search" name="q" value="<?= e((string) ($_GET['q'] ?? '')) ?>">
+                <input id="staff-global-search" type="search" name="q" placeholder="Search" value="<?= e((string) ($_GET['q'] ?? '')) ?>">
                 <button type="submit" aria-label="Search" title="Search"><?= icon('search') ?></button>
             </form>
             <?php if ($headerStaffCompany): ?>

@@ -365,8 +365,8 @@ function voucher_stock_sync(int $companyId, ?int $fiscalYearId, array $voucher, 
                 $notes[] = sprintf(
                     '%s left the shelf at a cost of %s but the voucher credits %s — check the return price.',
                     (string) $item['name'],
-                    site_currency_symbol() . number_format($movedValue, 2),
-                    site_currency_symbol() . number_format($lineValue, 2)
+                    money_text((float) $movedValue),
+                    money_text((float) $lineValue)
                 );
             }
 
@@ -417,7 +417,7 @@ function voucher_stock_sync(int $companyId, ?int $fiscalYearId, array $voucher, 
                     $movedValue
                 );
                 if ($released > 0) {
-                    $notes[] = $item['sku'] . ' NRV allowance released: ' . site_currency_symbol() . number_format($released, 2) . '.';
+                    $notes[] = $item['sku'] . ' NRV allowance released: ' . money_text((float) $released) . '.';
                 }
             }
         } catch (Throwable $stockException) {

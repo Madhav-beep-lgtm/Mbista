@@ -390,7 +390,7 @@ include __DIR__ . '/../views/partials/client_header.php';
                     <tr>
                         <td><?= e($portalUser['name']) ?><?= (int) $portalUser['id'] === $userId ? ' <small>(you)</small>' : '' ?></td>
                         <td><?= e($portalUser['email']) ?></td>
-                        <td><?= e($portalUser['phone'] ?? '—') ?></td>
+                        <td><?= e($portalUser['phone'] ?? '–') ?></td>
                         <td><?= e(match ((string) $portalUser['member_role']) {
                             'owner' => 'Owner (admin)',
                             'approver' => 'Approver',

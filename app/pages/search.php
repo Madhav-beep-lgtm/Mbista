@@ -75,7 +75,7 @@ if ($query !== '' && mb_strlen($query) >= 2) {
                     $stmt = db()->prepare('SELECT id, invoice_no, total_amount, status FROM task_invoices WHERE company_id = :cid AND invoice_no LIKE :q ORDER BY id DESC LIMIT 5');
                     $stmt->execute(['cid' => $companyId, 'q' => $like]);
                     foreach ($stmt->fetchAll() as $row) {
-                        $recordResults[] = ['kind' => 'Invoice', 'label' => $row['invoice_no'] . ' — ' . site_currency_symbol() . number_format((float) $row['total_amount'], 2) . ' (' . $row['status'] . ')', 'url' => 'admin/invoice.php?invoice_id=' . (int) $row['id']];
+                        $recordResults[] = ['kind' => 'Invoice', 'label' => $row['invoice_no'] . ' — ' . money_text((float) $row['total_amount']) . ' (' . $row['status'] . ')', 'url' => 'admin/invoice.php?invoice_id=' . (int) $row['id']];
                     }
                 }
                 if (table_exists('accounting_parties')) {
@@ -96,7 +96,7 @@ if ($query !== '' && mb_strlen($query) >= 2) {
                     $stmt = db()->prepare('SELECT id, voucher_no, voucher_type, total_amount FROM vouchers WHERE company_id = :cid AND voucher_no LIKE :q ORDER BY id DESC LIMIT 5');
                     $stmt->execute(['cid' => $companyId, 'q' => $like]);
                     foreach ($stmt->fetchAll() as $row) {
-                        $recordResults[] = ['kind' => 'Voucher', 'label' => $row['voucher_no'] . ' — ' . $row['voucher_type'] . ' ' . site_currency_symbol() . number_format((float) $row['total_amount'], 2), 'url' => 'admin/accounting.php'];
+                        $recordResults[] = ['kind' => 'Voucher', 'label' => $row['voucher_no'] . ' — ' . $row['voucher_type'] . ' ' . money_text((float) $row['total_amount']), 'url' => 'admin/accounting.php'];
                     }
                 }
                 if (table_exists('support_tickets')) {
@@ -139,7 +139,7 @@ if ($query !== '' && mb_strlen($query) >= 2) {
                     $stmt = db()->prepare('SELECT ti.invoice_no, ti.total_amount, ti.status FROM task_invoices ti INNER JOIN client_tasks ct ON ct.id = ti.task_id WHERE ct.client_id = :client_id AND ti.invoice_no LIKE :q ORDER BY ti.id DESC LIMIT 5');
                     $stmt->execute(['client_id' => $clientId, 'q' => $like]);
                     foreach ($stmt->fetchAll() as $row) {
-                        $recordResults[] = ['kind' => 'Invoice', 'label' => $row['invoice_no'] . ' — ' . site_currency_symbol() . number_format((float) $row['total_amount'], 2) . ' (' . $row['status'] . ')', 'url' => 'dashboard.php?view=invoices'];
+                        $recordResults[] = ['kind' => 'Invoice', 'label' => $row['invoice_no'] . ' — ' . money_text((float) $row['total_amount']) . ' (' . $row['status'] . ')', 'url' => 'dashboard.php?view=invoices'];
                     }
                 }
                 if (table_exists('documents')) {

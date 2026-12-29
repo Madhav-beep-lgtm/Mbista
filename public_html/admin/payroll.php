@@ -280,7 +280,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($result['ok']) {
             log_activity('payroll_run', $runId, 'paid', 'Salary payment voucher posted (' . number_format((float) $result['amount'], 2) . ').', $userId);
             security_event('payroll_payment_recorded', 'success', 'Payment recorded for payroll run #' . $runId . '.', $companyId, $userId);
-            flash('success', 'Salary payment recorded: ' . $sym . number_format((float) $result['amount'], 2) . ' paid from bank.');
+            flash('success', 'Salary payment recorded: ' . money_text((float) $result['amount'], $sym) . ' paid from bank.');
         } else {
             flash('error', (string) $result['error']);
         }
@@ -645,10 +645,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 /* Payroll processing. Scoped to .prx-* so nothing leaks to other pages; the
    buttons and fields keep the app's shared 3D look. */
 .prx-links { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-4); }
-.prx-links nav { display: flex; gap: var(--space-1); flex-wrap: wrap; flex: 1; min-width: 0; }
-.prx-links nav a { padding: 8px 12px; border-radius: var(--radius-control); color: var(--color-text-muted); font-weight: 600; text-decoration: none; white-space: nowrap; }
-.prx-links nav a:hover { background: var(--color-surface-muted); color: var(--color-text); }
-.prx-links nav a[aria-current] { background: var(--color-surface); color: var(--color-primary); box-shadow: inset 0 1px 0 var(--color-surface), 0 2px 0 var(--color-border), 0 6px 12px -8px rgba(15, 40, 60, .35); }
+.prx-links nav { flex: 1; min-width: 0; }
 .prx-run { padding: 0; overflow: visible; }
 .prx-pick { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3) var(--space-4); padding: var(--space-4) var(--space-5); }
 .prx-pick > form { display: contents; }
@@ -732,7 +729,11 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 .prx-switch { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .prx-scroll { overflow-x: auto; }
 .prx-sheet .pr-table { width: 100%; }
-.prx-sheet .pr-table th, .prx-sheet .pr-table td { white-space: nowrap; }
+.prx-sheet .pr-table th, .prx-sheet .pr-table td { padding: 8px 7px; font-size: 12.5px; white-space: nowrap; }
+.prx-sheet .pr-table thead th { white-space: normal; }
+/* The pay itself stays in view while the columns between scroll. */
+.prx-sheet .pr-table .pr-net { position: sticky; right: 0; z-index: 1; background: var(--color-primary-soft); box-shadow: -1px 0 0 var(--color-border); }
+.prx-sheet .pr-table .pr-actions { flex-wrap: wrap; justify-content: flex-start; width: 172px; }
 .prx-sheet .pr-table th:first-child, .prx-sheet .pr-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-surface); box-shadow: 1px 0 0 var(--color-border); }
 .prx-sheet .pr-table thead th:first-child { background: var(--color-surface-muted); }
 .prx-sheet .pr-table .yr { display: none; }
@@ -743,7 +744,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 .prx-sheet .pr-line-warning td:first-child { box-shadow: inset 3px 0 0 var(--color-warning), 1px 0 0 var(--color-border); }
 .prx-sheet .pr-line-error td:first-child { box-shadow: inset 3px 0 0 var(--color-danger), 1px 0 0 var(--color-border); }
 .prx-days { display: inline-flex; align-items: center; gap: 6px; }
-.prx-sheet input[type=number] { flex: 0 0 76px; width: 76px; min-width: 76px; min-height: 36px; text-align: right; }
+.prx-sheet input[type=number] { flex: 0 0 60px; width: 60px; min-width: 60px; min-height: 36px; text-align: right; }
 .prx-emp { display: grid; gap: 1px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; transform: none; min-height: 0; }
 .prx-emp b { color: var(--color-primary); font-weight: 700; }
 .prx-emp:hover b { text-decoration: underline; }
@@ -828,7 +829,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 <?php endif; ?>
 
 <div class="prx-links">
-    <nav aria-label="Payroll pages">
+    <nav class="page-tabs" aria-label="Payroll pages">
         <a href="<?= e(url('admin/payroll.php')) ?>" aria-current="page">Payroll run</a>
         <a href="<?= e(url('admin/payroll-employees.php')) ?>">Employees</a>
         <a href="<?= e(url('admin/payroll-overtime.php' . ($run ? '?run=' . $runIdView : ''))) ?>">Overtime review</a>
@@ -919,7 +920,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <button type="button" data-open="prx-pay"><?= icon('bank') ?>Record payment</button>
                 <?php elseif ($runStatus === 'paid'): ?>
                     <?php include __DIR__ . '/../../app/views/partials/_payroll_reopen.php'; ?>
-                    <span class="prx-done"><?= icon('badge-check') ?>Salaries paid<?= $run['paid_at'] ? ' ' . e(date('d M Y', strtotime((string) $run['paid_at']))) : '' ?></span>
+                    <span class="prx-done"><?= icon('badge-check') ?>Salaries paid<?= $run['paid_at'] ? ' ' . e(app_date((string) $run['paid_at'])) : '' ?></span>
                 <?php elseif ($runStatus === 'cancelled'): ?>
                     <span class="mbw-pill tone-red">Cancelled</span>
                 <?php endif; ?>
@@ -1063,7 +1064,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <?php foreach ($otherColumns as $sheetComponent): ?><?= $sheetHead($sheetComponent) ?><?php endforeach; ?>
             <th class="is-numeric">Retirement (emp)</th><th class="is-numeric">Advance</th>
             <th class="is-numeric">Adjustment</th>
-            <th class="is-numeric">Net payable</th><th><span class="sr-only">Actions</span></th>
+            <th class="is-numeric pr-net">Net payable</th><th><span class="sr-only">Actions</span></th>
         </tr></thead>
         <tbody>
             <?php if ($lines === []): ?><tr><td colspan="<?= (int) $sheetColumns ?>">No calculated lines. Enrol employees, then create or recalculate a run.</td></tr><?php endif; ?>
@@ -1160,7 +1161,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                             <?php if ((string) ($line['adj_remark'] ?? '') !== ''): ?><small class="prx-muted" style="display:block"><?= e((string) $line['adj_remark']) ?></small><?php endif; ?>
                         <?php else: ?>&ndash;<?php endif; ?>
                     </td>
-                    <td class="is-numeric" data-cell="net_pay"><strong><?= e($fmt((float) $line['net_pay'])) ?></strong></td>
+                    <td class="is-numeric pr-net" data-cell="net_pay"><strong><?= e($fmt((float) $line['net_pay'])) ?></strong></td>
                     <td onclick="event.stopPropagation()">
                         <div class="pr-actions">
                         <a class="button secondary" target="_blank" href="<?= e(url('admin/payroll-payslip.php?line=' . (int) $line['id'])) ?>" title="Open payslip">Payslip</a>
@@ -1291,7 +1292,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <?php if ($sheetTotals['adj_deduction'] > 0): ?><span class="mbw-pill tone-amber">&minus;<?= e($fmt($sheetTotals['adj_deduction'])) ?></span><?php endif; ?>
                     <?php if ($sheetTotals['adj_earning'] <= 0 && $sheetTotals['adj_deduction'] <= 0): ?>&ndash;<?php endif; ?>
                 </td>
-                <?= $totalCell('net_pay') ?>
+                <?= $totalCell('net_pay', ' pr-net') ?>
                 <td></td>
             </tr>
         </tfoot>
@@ -1380,7 +1381,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <div class="prx-act">
                 <?php if ($scSummary): ?>
                     <span class="mbw-pill <?= (string) $scSummary['status'] === 'approved' ? 'tone-green' : 'tone-amber' ?>">
-                        Service charge <?= e((string) $scSummary['status']) ?>: <?= e($sym . number_format((float) $scSummary['employee_pool'], 2)) ?> to employees
+                        Service charge <?= e((string) $scSummary['status']) ?>: <?= e(money_text((float) $scSummary['employee_pool'], $sym)) ?> to employees
                     </span>
                 <?php endif; ?>
                 <?php if ($isEditable): ?>

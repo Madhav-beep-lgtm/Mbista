@@ -66,16 +66,16 @@ $fabDepreciation=static function() use($fabIn,$fabLedgers,$companyId): void {
 };
 $pageTitle=$fabMode==='asset'?(string)$selected['name']:['new'=>'New Asset','books'=>'Assets Missing from the Register'][$fabMode] ?? 'Fixed Assets';
 $pageHero=false;$bodyClass='admin-layout accounting-module-page';
+$pageHeadActions=$fabCanAdd&&$fabMode!=='new'?'<a class="button" href="'.e($fabUrl(['view'=>'new'])).'">'.icon('plus').'New asset</a>':'';
 include __DIR__.'/partials/admin_header.php';
 ?>
 <div class="tk-page">
-<nav class="tk-tools" aria-label="Fixed assets">
-    <a class="button tk-soft-blue <?= $fabMode==='list'?'is-on':'' ?>" href="<?= e($fabUrl()) ?>"><?= icon('layers') ?>Register</a>
-    <a class="button tk-soft-amber <?= $fabMode==='books'?'is-on':'' ?>" href="<?= e($fabUrl(['view'=>'books'])) ?>"><?= icon('reconcile') ?>Books and register<?php if($fabBooks['missing_count']): ?> <b class="tk-count"><?= $fabBooks['missing_count'] ?></b><?php endif; ?></a>
-    <a class="button tk-soft-violet" href="<?= e($fabUrl(['legacy'=>1])) ?>#depreciation"><?= icon('trend-down') ?>Depreciation</a>
-    <a class="button tk-soft-teal" href="<?= e($fabUrl(['view'=>'revaluation'])) ?>"><?= icon('trend-up') ?>Revaluation</a>
-    <a class="button tk-soft-gray" href="<?= e($fabUrl(['view'=>'categories'])) ?>"><?= icon('tag') ?>Categories</a>
-    <?php if($fabCanAdd): ?><a class="button tk-green tk-push" href="<?= e($fabUrl(['view'=>'new'])) ?>"><?= icon('plus') ?>New asset</a><?php endif; ?>
+<nav class="page-tabs" aria-label="Fixed assets">
+    <a class="<?= $fabMode==='list'?'is-active':'' ?>" href="<?= e($fabUrl()) ?>"><?= icon('layers') ?>Register</a>
+    <a class="<?= $fabMode==='books'?'is-active':'' ?>" href="<?= e($fabUrl(['view'=>'books'])) ?>"><?= icon('reconcile') ?>Books and register<?php if($fabBooks['missing_count']): ?> <b class="tk-count"><?= $fabBooks['missing_count'] ?></b><?php endif; ?></a>
+    <a href="<?= e($fabUrl(['legacy'=>1])) ?>#depreciation"><?= icon('trend-down') ?>Depreciation</a>
+    <a href="<?= e($fabUrl(['view'=>'revaluation'])) ?>"><?= icon('trend-up') ?>Revaluation</a>
+    <a href="<?= e($fabUrl(['view'=>'categories'])) ?>"><?= icon('tag') ?>Categories</a>
 </nav>
 
 <?php if($fabMode!=='new' && $fabMode!=='asset'): ?>
@@ -93,7 +93,7 @@ include __DIR__.'/partials/admin_header.php';
 <?php endif; ?>
 <section class="mbw-card">
     <div class="mbw-card-head"><h2>Asset register</h2>
-        <form method="get" class="tk-search"><input type="search" name="q" value="<?= e($search) ?>" aria-label="Search by code or name"><button class="button tk-blue"><?= icon('filter') ?>Search</button></form>
+        <form method="get" class="tk-search"><input type="search" name="q" value="<?= e($search) ?>" placeholder="Code or name" aria-label="Search by code or name"><button class="button tk-blue"><?= icon('filter') ?>Search</button></form>
     </div>
     <div class="att-scroll"><table class="tk-table"><thead><tr><th>Code</th><th>Asset</th><th>Bought on</th><th class="is-numeric">Cost</th><th class="is-numeric">Depreciation</th><th class="is-numeric">Value today</th><th>Method</th><th>Status</th><th></th></tr></thead><tbody>
     <?php foreach($assets as $asset): ?><tr>

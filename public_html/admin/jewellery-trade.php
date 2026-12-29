@@ -1154,13 +1154,13 @@ $renderLineRows = static function (string $prefix, array $existing, int $slots, 
                 <div style="overflow-x:auto"><table><thead><tr><th>Ledger</th><th>Memo</th><th class="is-numeric">Debit (<?= e($sym) ?>)</th><th class="is-numeric">Credit (<?= e($sym) ?>)</th></tr></thead><tbody>
                 <?php $pjDebit = 0.0; $pjCredit = 0.0; foreach ($purchaseJournalEntries as $entry): ?>
                     <?php $isDebit = (string) $entry['entry_type'] === 'debit'; $amount = (float) $entry['amount']; $pjDebit += $isDebit ? $amount : 0; $pjCredit += $isDebit ? 0 : $amount; ?>
-                    <tr><td><?= e(trim((string) $entry['code'] . ' — ' . (string) $entry['name'])) ?></td><td><?= e((string) ($entry['memo'] ?? '')) ?></td><td class="is-numeric"><?= $isDebit ? e($fmt($amount)) : '—' ?></td><td class="is-numeric"><?= !$isDebit ? e($fmt($amount)) : '—' ?></td></tr>
+                    <tr><td><?= e(trim((string) $entry['code'] . ' — ' . (string) $entry['name'])) ?></td><td><?= e((string) ($entry['memo'] ?? '')) ?></td><td class="is-numeric"><?= $isDebit ? e($fmt($amount)) : '–' ?></td><td class="is-numeric"><?= !$isDebit ? e($fmt($amount)) : '–' ?></td></tr>
                 <?php endforeach; ?>
                 </tbody><tfoot><tr><th colspan="2">Totals</th><th class="is-numeric"><?= e($fmt($pjDebit)) ?></th><th class="is-numeric"><?= e($fmt($pjCredit)) ?></th></tr><tr><td colspan="4" style="text-align:right"><strong><?= abs($pjDebit - $pjCredit) < 0.005 ? 'Balanced' : 'Difference: ' . e($sym) . e($fmt(abs($pjDebit - $pjCredit))) ?></strong></td></tr></tfoot></table></div>
             <?php elseif ($purchaseJournalPreview && !empty($purchaseJournalPreview['ok'])): ?>
                 <div style="overflow-x:auto"><table><thead><tr><th>Ledger</th><th>Memo</th><th class="is-numeric">Debit (<?= e($sym) ?>)</th><th class="is-numeric">Credit (<?= e($sym) ?>)</th></tr></thead><tbody>
                 <?php foreach ((array) $purchaseJournalPreview['legs'] as $leg): ?>
-                    <tr><td><?= e(((string) ($leg['ledger_code'] ?? '') !== '' ? (string) $leg['ledger_code'] . ' — ' : '') . (string) ($leg['ledger_name'] ?? '')) ?></td><td><?= e((string) ($leg['memo'] ?? '')) ?></td><td class="is-numeric"><?= (string) ($leg['entry_type'] ?? '') === 'debit' ? e($fmt((float) $leg['amount'])) : '—' ?></td><td class="is-numeric"><?= (string) ($leg['entry_type'] ?? '') === 'credit' ? e($fmt((float) $leg['amount'])) : '—' ?></td></tr>
+                    <tr><td><?= e(((string) ($leg['ledger_code'] ?? '') !== '' ? (string) $leg['ledger_code'] . ' — ' : '') . (string) ($leg['ledger_name'] ?? '')) ?></td><td><?= e((string) ($leg['memo'] ?? '')) ?></td><td class="is-numeric"><?= (string) ($leg['entry_type'] ?? '') === 'debit' ? e($fmt((float) $leg['amount'])) : '–' ?></td><td class="is-numeric"><?= (string) ($leg['entry_type'] ?? '') === 'credit' ? e($fmt((float) $leg['amount'])) : '–' ?></td></tr>
                 <?php endforeach; ?>
                 </tbody><tfoot><tr><th colspan="2">Totals</th><th class="is-numeric"><?= e($fmt((float) $purchaseJournalPreview['debit_total'])) ?></th><th class="is-numeric"><?= e($fmt((float) $purchaseJournalPreview['credit_total'])) ?></th></tr><tr><td colspan="4" style="text-align:right"><strong><?= abs((float) $purchaseJournalPreview['debit_total'] - (float) $purchaseJournalPreview['credit_total']) < 0.005 ? 'Balanced — ready to post' : 'Difference: ' . e($sym) . e($fmt(abs((float) $purchaseJournalPreview['debit_total'] - (float) $purchaseJournalPreview['credit_total']))) ?></strong></td></tr></tfoot></table></div>
                 <?php if ($canPost && abs((float) $purchaseJournalPreview['debit_total'] - (float) $purchaseJournalPreview['credit_total']) < 0.005): ?>
@@ -1206,7 +1206,7 @@ $renderLineRows = static function (string $prefix, array $existing, int $slots, 
                         <td><?= e((string) ($row['party_name'] ?? 'Walk-in')) ?></td>
                         <td><?= (string) $row['source'] === 'customer_old_gold' ? '<span class="mbw-pill tone-amber">Old gold</span>' : 'Supplier' ?></td>
                         <td>
-                            <?= e((string) ($row['item_codes'] ?? '') !== '' ? $row['item_codes'] : '—') ?>
+                            <?= e((string) ($row['item_codes'] ?? '') !== '' ? $row['item_codes'] : '–') ?>
                             <?php if ((int) ($row['line_count'] ?? 0) > 1): ?>
                                 <small style="color:var(--mbw-muted)">(<?= (int) $row['line_count'] ?> lines)</small>
                             <?php endif; ?>
@@ -1215,7 +1215,7 @@ $renderLineRows = static function (string $prefix, array $existing, int $slots, 
                             <?php endif; ?>
                         </td>
                         <td>
-                            <?= e((string) ($row['purity_codes'] ?? '') !== '' ? $row['purity_codes'] : '—') ?>
+                            <?= e((string) ($row['purity_codes'] ?? '') !== '' ? $row['purity_codes'] : '–') ?>
                             <?php if ((string) ($row['metal_names'] ?? '') !== ''): ?>
                                 <br><small style="color:var(--mbw-muted)"><?= e((string) $row['metal_names']) ?></small>
                             <?php endif; ?>
@@ -1410,7 +1410,7 @@ $renderLineRows = static function (string $prefix, array $existing, int $slots, 
                                             <div><small><?= e((string) ($line['item_name'] ?? 'Item')) ?> — <?= $fmt((float) ($line['qty_pieces'] ?? 1), 2) ?> pc, <?= $fmt((float) ($line['gross_weight'] ?? 0), 4) ?> <?= e((string) ($line['unit_code'] ?? '')) ?> · <?= e((string) ($line['purity_code'] ?? '')) ?></small></div>
                                         <?php endforeach; ?>
                                     <?php else: ?>
-                                        <?= e((string) ($ord['item_name'] ?? $ord['description'] ?? '—')) ?>
+                                        <?= e((string) ($ord['item_name'] ?? $ord['description'] ?? '–')) ?>
                                         <small><?= e((string) $ord['purity_code']) ?></small>
                                     <?php endif; ?>
                                 </td>
@@ -1480,7 +1480,7 @@ $renderLineRows = static function (string $prefix, array $existing, int $slots, 
                         <tr>
                             <td><?= e(app_date((string) $adv['settlement_date'])) ?></td>
                             <td><?= e((string) $adv['settlement_no']) ?></td>
-                            <td><?= e((string) ($adv['order_no'] ?? '—')) ?></td>
+                            <td><?= e((string) ($adv['order_no'] ?? '–')) ?></td>
                             <td><?= e(jw_tender_mode_label((string) $adv['mode'])) ?>
                                 <?php if ((string) $adv['mode'] === 'metal'): ?>
                                     <small><?= e((string) ($adv['item_code'] ?? '')) ?> <?= e((string) ($adv['purity_code'] ?? '')) ?></small>
@@ -1628,13 +1628,13 @@ $renderLineRows = static function (string $prefix, array $existing, int $slots, 
                 <div style="overflow-x:auto"><table><thead><tr><th>Ledger</th><th>Memo</th><th class="is-numeric">Debit (<?= e($sym) ?>)</th><th class="is-numeric">Credit (<?= e($sym) ?>)</th></tr></thead><tbody>
                 <?php $journalDebit = 0.0; $journalCredit = 0.0; foreach ($saleJournalEntries as $entry): ?>
                     <?php $isDebit = (string) $entry['entry_type'] === 'debit'; $amount = (float) $entry['amount']; $journalDebit += $isDebit ? $amount : 0; $journalCredit += $isDebit ? 0 : $amount; ?>
-                    <tr><td><?= e(trim((string) $entry['code'] . ' — ' . (string) $entry['name'])) ?></td><td><?= e((string) ($entry['memo'] ?? '')) ?></td><td class="is-numeric"><?= $isDebit ? e($fmt($amount)) : '—' ?></td><td class="is-numeric"><?= !$isDebit ? e($fmt($amount)) : '—' ?></td></tr>
+                    <tr><td><?= e(trim((string) $entry['code'] . ' — ' . (string) $entry['name'])) ?></td><td><?= e((string) ($entry['memo'] ?? '')) ?></td><td class="is-numeric"><?= $isDebit ? e($fmt($amount)) : '–' ?></td><td class="is-numeric"><?= !$isDebit ? e($fmt($amount)) : '–' ?></td></tr>
                 <?php endforeach; ?>
                 </tbody><tfoot><tr><th colspan="2">Totals</th><th class="is-numeric"><?= e($fmt($journalDebit)) ?></th><th class="is-numeric"><?= e($fmt($journalCredit)) ?></th></tr><tr><td colspan="4" style="text-align:right"><strong><?= abs($journalDebit - $journalCredit) < 0.005 ? 'Balanced' : 'Difference: ' . e($sym) . e($fmt(abs($journalDebit - $journalCredit))) ?></strong></td></tr></tfoot></table></div>
             <?php elseif ($saleJournalPreview && !empty($saleJournalPreview['ok'])): ?>
                 <div style="overflow-x:auto"><table><thead><tr><th>Ledger</th><th>Memo</th><th class="is-numeric">Debit (<?= e($sym) ?>)</th><th class="is-numeric">Credit (<?= e($sym) ?>)</th></tr></thead><tbody>
                 <?php foreach ((array) $saleJournalPreview['legs'] as $leg): ?>
-                    <tr><td><?= e(((string) ($leg['ledger_code'] ?? '') !== '' ? (string) $leg['ledger_code'] . ' — ' : '') . (string) ($leg['ledger_name'] ?? '')) ?></td><td><?= e((string) ($leg['memo'] ?? '')) ?></td><td class="is-numeric"><?= (string) ($leg['entry_type'] ?? '') === 'debit' ? e($fmt((float) $leg['amount'])) : '—' ?></td><td class="is-numeric"><?= (string) ($leg['entry_type'] ?? '') === 'credit' ? e($fmt((float) $leg['amount'])) : '—' ?></td></tr>
+                    <tr><td><?= e(((string) ($leg['ledger_code'] ?? '') !== '' ? (string) $leg['ledger_code'] . ' — ' : '') . (string) ($leg['ledger_name'] ?? '')) ?></td><td><?= e((string) ($leg['memo'] ?? '')) ?></td><td class="is-numeric"><?= (string) ($leg['entry_type'] ?? '') === 'debit' ? e($fmt((float) $leg['amount'])) : '–' ?></td><td class="is-numeric"><?= (string) ($leg['entry_type'] ?? '') === 'credit' ? e($fmt((float) $leg['amount'])) : '–' ?></td></tr>
                 <?php endforeach; ?>
                 </tbody><tfoot><tr><th colspan="2">Totals</th><th class="is-numeric"><?= e($fmt((float) $saleJournalPreview['debit_total'])) ?></th><th class="is-numeric"><?= e($fmt((float) $saleJournalPreview['credit_total'])) ?></th></tr><tr><td colspan="4" style="text-align:right"><strong><?= abs((float) $saleJournalPreview['debit_total'] - (float) $saleJournalPreview['credit_total']) < 0.005 ? 'Balanced — ready to post' : 'Difference: ' . e($sym) . e($fmt(abs((float) $saleJournalPreview['debit_total'] - (float) $saleJournalPreview['credit_total']))) ?></strong></td></tr></tfoot></table></div>
                 <?php if ($canPost && abs((float) $saleJournalPreview['debit_total'] - (float) $saleJournalPreview['credit_total']) < 0.005): ?><form method="post" style="margin-top:16px;display:flex;justify-content:flex-end;gap:8px"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="post_sale"><input type="hidden" name="back_view" value="sales"><input type="hidden" name="doc_id" value="<?= (int) $journalSaleId ?>"><button type="submit" class="button" data-confirm="Post this draft sale using the journal entry shown above?">Confirm &amp; Post</button></form><?php endif; ?>
@@ -1655,7 +1655,7 @@ $renderLineRows = static function (string $prefix, array $existing, int $slots, 
                     <?php $isDraft = (string) $row['status'] === 'draft'; ?>
                     <tr>
                         <td><?= e($row['sale_no']) ?></td>
-                        <td><?= e(trim((string) ($row['order_no'] ?? '')) ?: 'N/A') ?></td>
+                        <td><?= e(trim((string) ($row['order_no'] ?? '')) ?: '–') ?></td>
                         <td><?= e(app_date((string) $row['sale_date'])) ?></td>
                         <?php
                         // The register answers "whose ledger", so it names the
@@ -1679,12 +1679,12 @@ $renderLineRows = static function (string $prefix, array $existing, int $slots, 
                         $rowNet = (float) $row['total_amount'] - $rowSpt - $rowVat;
                         ?>
                         <td class="is-numeric"><?= $fmt($rowNet) ?></td>
-                        <td class="is-numeric"><?= $rowSpt > 0 ? $fmt($rowSpt) : '—' ?></td>
-                        <td class="is-numeric"><?= $rowVat > 0 ? $fmt($rowVat) : '—' ?></td>
+                        <td class="is-numeric"><?= $rowSpt > 0 ? $fmt($rowSpt) : '–' ?></td>
+                        <td class="is-numeric"><?= $rowVat > 0 ? $fmt($rowVat) : '–' ?></td>
                         <td class="is-numeric"><strong><?= e($sym) ?><?= $fmt((float) $row['total_amount']) ?></strong></td>
                         <td class="is-numeric"><?= $fmt((float) $row['received_amount']) ?></td>
                         <td class="is-numeric"><?= $fmt((float) ($row['advance_amount'] ?? 0)) ?></td>
-                        <td class="is-numeric"><?= (float) $row['exchange_amount'] > 0 ? '<span class="mbw-pill tone-amber">' . $fmt((float) $row['exchange_amount']) . '</span>' : '—' ?></td>
+                        <td class="is-numeric"><?= (float) $row['exchange_amount'] > 0 ? '<span class="mbw-pill tone-amber">' . $fmt((float) $row['exchange_amount']) . '</span>' : '–' ?></td>
                         <td class="is-numeric"><?= $fmt((float) $row['balance_amount']) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $row['cogs_amount']) ?></td>
                         <td><span class="mbw-pill <?= $isDraft ? 'tone-amber' : 'tone-green' ?>"><?= $isDraft ? 'Draft' : 'Posted' ?></span></td>
@@ -1857,8 +1857,8 @@ $renderLineRows = static function (string $prefix, array $existing, int $slots, 
                             <?php // WHAT WENT OUT AND WHAT CAME BACK. The bill is raised on
                                   // the second of the two; they differ by the wastage and by
                                   // any metal the kaligad added out of his own. ?>
-                            <td class="is-numeric"><?= $hasJob ? $fmt((float) $metal['ordered_fine'], 4) : '—' ?></td>
-                            <td class="is-numeric"><?= $hasJob ? '<strong>' . $fmt((float) $metal['received_fine'], 4) . '</strong>' : '—' ?></td>
+                            <td class="is-numeric"><?= $hasJob ? $fmt((float) $metal['ordered_fine'], 4) : '–' ?></td>
+                            <td class="is-numeric"><?= $hasJob ? '<strong>' . $fmt((float) $metal['received_fine'], 4) . '</strong>' : '–' ?></td>
                             <td class="is-numeric"><?= $fmt((float) $bill['bill_amount']) ?></td>
                             <td class="is-numeric">
                                 <?php if ($metal === null || $metal['settled_metal_amount'] < 0.005): ?>—

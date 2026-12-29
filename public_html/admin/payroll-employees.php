@@ -435,7 +435,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('admin/payroll-employees.php');
         }
         log_activity('payroll_loan', $loanId, 'created', 'Advance of ' . number_format($principal, 2) . ' recorded.' . $glNote, $userId);
-        flash('success', 'Advance recorded. It will be recovered at ' . $sym . number_format($installment, 2) . '/month through payroll.' . $glNote);
+        flash('success', 'Advance recorded. It will be recovered at ' . money_text((float) $installment, $sym) . '/month through payroll.' . $glNote);
         redirect('admin/payroll-employees.php');
     }
 
@@ -491,7 +491,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             db()->commit();
             log_activity('payroll_loan', $loanId, 'repaid', 'Manual repayment ' . number_format($applied, 2) . '.' . $glNote, $userId);
-            flash('success', 'Repayment of ' . $sym . number_format($applied, 2) . ' recorded. Remaining balance: ' . $sym . number_format($newBalance, 2) . '.' . $glNote);
+            flash('success', 'Repayment of ' . money_text((float) $applied, $sym) . ' recorded. Remaining balance: ' . money_text((float) $newBalance, $sym) . '.' . $glNote);
         } catch (Throwable $repayException) {
             if (db()->inTransaction()) {
                 db()->rollBack();
@@ -774,7 +774,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <tbody>
                         <?php foreach ($editRevisions as $revision): ?>
                             <tr>
-                                <td><?= e($revision['effective_from']) ?></td>
+                                <td><?= e(app_date((string) $revision['effective_from'])) ?></td>
                                 <td class="is-numeric"><?= e(number_format((float) $revision['basic_salary'], 2)) ?></td>
                                 <td><small><?= e($revision['reason'] ?? '') ?></small></td>
                                 <td>
@@ -859,7 +859,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     $peRoleLabel = $employee['person_role'] === 'customer' ? 'Client' : ($employee['person_role'] === 'employee' ? 'Employee (no login)' : ucfirst((string) $employee['person_role']));
                     ?>
                     <td><span class="mbw-pill <?= $peRoleTone ?>"><?= e($peRoleLabel) ?></span></td>
-                    <td><?= e($employee['department'] ?? '-') ?></td>
+                    <td><?= e($employee['department'] ?? '–') ?></td>
                     <td><?= e(ucfirst((string) $employee['marital_status'])) ?></td>
                     <td><?= e(strtoupper((string) $employee['retirement_scheme'])) ?></td>
                     <td class="is-numeric"><?= e(number_format((float) $employee['basic_salary'], 2)) ?></td>

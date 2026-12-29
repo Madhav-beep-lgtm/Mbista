@@ -164,7 +164,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $booksBusinessType = company_accounting_business_type($booksCompanyId);
 $booksProfile = accounting_business_profile($booksBusinessType);
 $snapshot = $booksFyId > 0 ? company_financials_snapshot($booksCompanyId, $booksFyId) : ['cash' => 0.0, 'receivables' => 0.0, 'payables' => 0.0, 'income' => 0.0, 'expenses' => 0.0, 'net' => 0.0];
-$fmtMoney = static fn (float $a): string => $currency . number_format($a, 2);
+$fmtMoney = static fn (float $a): string => money_text($a, $currency);
 
 $ledgerStmt = db()->prepare("SELECT id, code, name FROM ledgers WHERE company_id = :cid AND status = 'active' ORDER BY name ASC");
 $ledgerStmt->execute(['cid' => $booksCompanyId]);
@@ -217,7 +217,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <tbody>
             <?php if ($booksVouchers === []): ?><tr><td colspan="6" style="color:var(--mbw-muted)">No entries yet in this client's books.</td></tr><?php endif; ?>
             <?php foreach (array_slice($booksVouchers, 0, 6) as $v): ?>
-                <tr><td><?= e(date('d M Y', strtotime((string) ($v['voucher_date'] ?? $v['created_at'])))) ?></td><td><?= e($v['voucher_no']) ?></td><td><span class="mbw-pill tone-blue"><?= e(ucfirst((string) $v['voucher_type'])) ?></span></td><td><?= e((string) ($v['narration'] ?: '—')) ?></td><td class="is-numeric"><?= e($fmtMoney((float) $v['total_amount'])) ?></td><td><?= (string) $v['status'] === 'posted' ? '<span class="mbw-pill tone-green">Posted</span>' : ((string) $v['approval_state'] === 'pending_approval' ? '<span class="mbw-pill tone-amber">Awaiting client</span>' : '<span class="mbw-pill tone-red">' . e(ucfirst((string) $v['status'])) . '</span>') ?></td></tr>
+                <tr><td><?= e(app_date((string) ($v['voucher_date'] ?? $v['created_at']))) ?></td><td><?= e($v['voucher_no']) ?></td><td><span class="mbw-pill tone-blue"><?= e(ucfirst((string) $v['voucher_type'])) ?></span></td><td><?= e((string) ($v['narration'] ?: '–')) ?></td><td class="is-numeric"><?= e($fmtMoney((float) $v['total_amount'])) ?></td><td><?= (string) $v['status'] === 'posted' ? '<span class="mbw-pill tone-green">Posted</span>' : ((string) $v['approval_state'] === 'pending_approval' ? '<span class="mbw-pill tone-amber">Awaiting client</span>' : '<span class="mbw-pill tone-red">' . e(ucfirst((string) $v['status'])) . '</span>') ?></td></tr>
             <?php endforeach; ?>
             </tbody>
         </table></div>
@@ -255,10 +255,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <?php if ($booksVouchers === []): ?><tr><td colspan="7" style="color:var(--mbw-muted)">No vouchers yet.</td></tr><?php endif; ?>
             <?php foreach ($booksVouchers as $v): ?>
                 <tr>
-                    <td><?= e(date('d M Y', strtotime((string) ($v['voucher_date'] ?? $v['created_at'])))) ?></td>
+                    <td><?= e(app_date((string) ($v['voucher_date'] ?? $v['created_at']))) ?></td>
                     <td><?= e($v['voucher_no']) ?></td>
                     <td><span class="mbw-pill tone-blue"><?= e(ucfirst((string) $v['voucher_type'])) ?></span></td>
-                    <td><?= e((string) ($v['narration'] ?: '—')) ?></td>
+                    <td><?= e((string) ($v['narration'] ?: '–')) ?></td>
                     <td class="is-numeric"><?= e($fmtMoney((float) $v['total_amount'])) ?></td>
                     <td><?= (string) $v['status'] === 'posted' ? '<span class="mbw-pill tone-green">Posted</span>' : ((string) $v['approval_state'] === 'pending_approval' ? '<span class="mbw-pill tone-amber">Awaiting client</span>' : '<span class="mbw-pill tone-red">' . e(ucfirst((string) $v['status'])) . '</span>') ?></td>
                     <td>

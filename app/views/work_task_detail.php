@@ -124,7 +124,7 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
                 <?php if ($tkTask['team_name']): ?><div><dt>Team</dt><dd><?= e((string) $tkTask['team_name']) ?></dd></div><?php endif; ?>
                 <?php if ($tkTask['contract_no']): ?><div><dt>Contract</dt><dd><?= e((string) $tkTask['contract_no']) ?></dd></div><?php endif; ?>
                 <?php if (!empty($tkTask['linked_agreement_id'])): ?><div><dt>Agreement</dt><dd><a href="<?= e(url('admin/agreement-builder.php?id=' . (int) $tkTask['linked_agreement_id'])) ?>"><?= e((string) $tkTask['linked_agreement_no']) ?></a></dd></div><?php endif; ?>
-                <div><dt>Created by</dt><dd><?= e((string) ($tkTask['created_by_name'] ?? '-')) ?></dd></div>
+                <div><dt>Created by</dt><dd><?= e((string) ($tkTask['created_by_name'] ?? '–')) ?></dd></div>
             </dl>
         </section>
     </aside>

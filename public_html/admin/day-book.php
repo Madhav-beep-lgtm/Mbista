@@ -102,7 +102,7 @@ foreach ($entries as &$entry) {
 }
 unset($entry);
 
-$fmtMoney = static fn (float $amount): string => $currency . number_format($amount, 2);
+$fmtMoney = static fn (float $amount): string => money_text($amount, $currency);
 $pageTitle = 'Day Book';
 $pageHero = false;
 $bodyClass = 'admin-layout accounting-module-page';
@@ -118,27 +118,27 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 
 <section class="mbw-card">
     <form method="get" action="<?= e(url('admin/day-book.php')) ?>" class="mbw-filter-bar">
-        <input type="date" name="from" value="<?= e($fromDate) ?>" class="field-compact" aria-label="From date">
-        <input type="date" name="to" value="<?= e($toDate) ?>" class="field-compact" aria-label="To date">
-        <select name="vtype" class="field-compact" aria-label="Voucher type">
+        <label><span>From date</span><input type="date" name="from" value="<?= e($fromDate) ?>"></label>
+        <label><span>To date</span><input type="date" name="to" value="<?= e($toDate) ?>"></label>
+        <label><span>Voucher type</span><select name="vtype">
             <option value="">All types</option>
             <?php foreach ($voucherTypes as $voucherType): ?>
-                <option value="<?= e($voucherType) ?>" <?= $typeFilter === $voucherType ? 'selected' : '' ?>><?= e(ucfirst($voucherType)) ?></option>
+                <option value="<?= e($voucherType) ?>" <?= $typeFilter === $voucherType ? 'selected' : '' ?>><?= e(voucher_type_label((string) $voucherType)) ?></option>
             <?php endforeach; ?>
-        </select>
-        <select name="ledger_id" class="field-compact" aria-label="Ledger">
+        </select></label>
+        <label><span>Ledger</span><select name="ledger_id">
             <option value="0">All ledgers</option>
             <?php foreach ($allLedgers as $ledgerRow): ?>
                 <option value="<?= (int) $ledgerRow['id'] ?>" <?= $ledgerFilter === (int) $ledgerRow['id'] ? 'selected' : '' ?>><?= e($ledgerRow['code'] . ' — ' . $ledgerRow['name']) ?></option>
             <?php endforeach; ?>
-        </select>
-        <select name="status" class="field-compact" aria-label="Status">
+        </select></label>
+        <label><span>Status</span><select name="status">
             <option value="posted" <?= $statusFilter === 'posted' ? 'selected' : '' ?>>Posted</option>
             <option value="draft" <?= $statusFilter === 'draft' ? 'selected' : '' ?>>Draft</option>
             <option value="cancelled" <?= $statusFilter === 'cancelled' ? 'selected' : '' ?>>Cancelled</option>
             <option value="" <?= $statusFilter === '' ? 'selected' : '' ?>>All statuses</option>
-        </select>
-        <input type="search" name="q" value="<?= e($searchQuery) ?>" class="field-compact" style="min-width:230px" placeholder="Search narration, memo, voucher, reference, party, ledger">
+        </select></label>
+        <label class="search-filter"><span>Search</span><input type="search" name="q" value="<?= e($searchQuery) ?>" placeholder="Voucher, narration, party"></label>
         <button type="submit" class="button secondary"><?= icon('filter') ?>Apply</button>
         <?php if ($searchQuery !== '' || $typeFilter !== '' || $ledgerFilter > 0): ?><a class="button secondary" href="<?= e(url('admin/day-book.php')) ?>">Clear</a><?php endif; ?>
     </form>
@@ -151,7 +151,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <tr>
                     <td><?= e(app_date((string) $entry['entry_date'])) ?></td>
                     <td><a class="reference-link" data-voucher-preview href="<?= e(url('admin/voucher-view.php?id=' . (int) $entry['voucher_id'])) ?>"><?= e($entry['voucher_no']) ?></a></td>
-                    <td><?= e($entry['voucher_type']) ?></td>
+                    <td><?= e(preg_replace('/ Voucher$/', '', voucher_type_label((string) $entry['voucher_type']))) ?></td>
                     <td><?= e((string) $entry['narration']) ?></td>
                     <td class="is-numeric"><?= e($fmtMoney((float) $entry['total'])) ?></td>
                 </tr>

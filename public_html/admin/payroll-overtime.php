@@ -52,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $reason = trim((string) ($_POST['adjust_reason'] ?? ''));
         $result = payroll_ot_approve_week($weekId, $approved, $reason, $userId);
         flash($result['ok'] ? 'success' : 'error', $result['ok']
-            ? 'Overtime week approved at ' . $sym . number_format((float) $result['amount'], 2) . '. Recalculate the payroll run to pull it in.'
+            ? 'Overtime week approved at ' . money_text((float) $result['amount'], $sym) . '. Recalculate the payroll run to pull it in.'
             : (string) ($result['error'] ?? 'Could not approve the week.'));
         redirect($back);
     }

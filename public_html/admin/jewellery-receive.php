@@ -62,9 +62,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     ], $userId);
 
     flash($result['ok'] ? 'success' : 'error', $result['ok']
-        ? ('Received. Wages ' . $sym . number_format((float) $result['making_amount'], 2)
-           . ', wastage recovery ' . $sym . number_format((float) $result['recovery_amount'], 2)
-           . ', net payable ' . $sym . number_format((float) $result['net_payable'], 2) . '.')
+        ? ('Received. Wages ' . money_text((float) $result['making_amount'], $sym)
+           . ', wastage recovery ' . money_text((float) $result['recovery_amount'], $sym)
+           . ', net payable ' . money_text((float) $result['net_payable'], $sym) . '.')
         : $result['error']);
     redirect('admin/jewellery-receive.php?kind=' . $postKind);
 }
@@ -204,11 +204,11 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <td><strong><?= e((string) $row['assignment_no']) ?></strong></td>
                     <td><?= e(trim((string) $row['karigar_code'] . ' — ' . (string) $row['karigar_name'])) ?></td>
                     <?php if ($isCustomer): ?>
-                        <td><?= e((string) ($row['order_no'] ?? '')) ?: '—' ?></td>
-                        <td><?= e((string) ($row['customer_name'] ?? '')) ?: '—' ?></td>
+                        <td><?= e((string) ($row['order_no'] ?? '')) ?: '–' ?></td>
+                        <td><?= e((string) ($row['customer_name'] ?? '')) ?: '–' ?></td>
                     <?php endif; ?>
                     <td><?= e((string) ($row['expected_ornament'] ?: $row['item_name'] ?? '')) ?></td>
-                    <td><?= e((string) ($row['size_design'] ?? '')) ?: '—' ?></td>
+                    <td><?= e((string) ($row['size_design'] ?? '')) ?: '–' ?></td>
                     <td class="is-numeric"><?= $fmt((float) $row['expected_net_weight'], 4) ?></td>
                     <td class="is-numeric"><?= $fmt((float) $row['issued_fine_weight'], 4) ?>
                         <?php if ((float) $row['issued_stone_carat'] > 0.0005): ?>
@@ -216,7 +216,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <?php endif; ?>
                     </td>
                     <td><?= e(app_date((string) $row['issue_date'])) ?></td>
-                    <td><?= $row['expected_return_date'] ? e(app_date((string) $row['expected_return_date'])) : '—' ?></td>
+                    <td><?= $row['expected_return_date'] ? e(app_date((string) $row['expected_return_date'])) : '–' ?></td>
                     <td>
                         <?php if ($canPost): ?>
                             <a class="button secondary" style="min-height:30px;padding:3px 10px"
@@ -250,7 +250,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <label>Purity<input type="text" value="<?= e((string) ($target['purity_code'] ?? '')) ?>" disabled></label>
         <label>Making charge<input type="text" value="<?= e(jewellery_assign_making_charge_label($target, $sym)) ?>" disabled></label>
         <label>Assigned date<input type="text" value="<?= e(app_date((string) $target['issue_date'])) ?>" disabled></label>
-        <label>Expected delivery<input type="text" value="<?= $target['expected_return_date'] ? e(app_date((string) $target['expected_return_date'])) : '—' ?>" disabled></label>
+        <label>Expected delivery<input type="text" value="<?= $target['expected_return_date'] ? e(app_date((string) $target['expected_return_date'])) : '–' ?>" disabled></label>
     </div>
 
     <?php // The three figures that are actually typed, and nothing else. ?>
@@ -399,8 +399,8 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <td><strong><?= e((string) $row['assignment_no']) ?></strong><br><small><?= e((string) ($row['receipt_no'] ?? '')) ?></small></td>
                     <td><?= e((string) ($row['karigar_name'] ?? '')) ?></td>
                     <?php if ($isCustomer): ?>
-                        <td><?= e((string) ($row['order_no'] ?? '')) ?: '—' ?></td>
-                        <td><?= e((string) ($row['customer_name'] ?? '')) ?: '—' ?></td>
+                        <td><?= e((string) ($row['order_no'] ?? '')) ?: '–' ?></td>
+                        <td><?= e((string) ($row['customer_name'] ?? '')) ?: '–' ?></td>
                     <?php endif; ?>
                     <td><?= e((string) ($row['expected_ornament'] ?: $row['item_name'] ?? '')) ?></td>
                     <td><?= e(app_date((string) $row['receive_date'])) ?></td>

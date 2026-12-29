@@ -127,6 +127,7 @@ function rc_row_style(array $row): string
  */
 function rc_pdf_section(array $report, string $title, string $note = ''): array
 {
+    $report = rc_without_blank_code($report);
     $columns = [];
     foreach (array_values((array) ($report['columns'] ?? [])) as $index => $column) {
         $declared = (string) ($column[1] ?? 'left');
@@ -743,6 +744,106 @@ function rc_entry_lines(int $scopeCompanyId, array $ledgerIds, string $from, str
 // ---------------------------------------------------------------------------
 function rc_generate(string $reportId, int $scopeCompanyId, string $from, string $to, array $ctx): array
 {
+    return rc_tidy_report(rc_build_report($reportId, $scopeCompanyId, $from, $to, $ctx));
+}
+
+/**
+ * One way of writing things in every report, whoever wrote the query: "–" for
+ * nothing, brackets for a negative figure, readable dates, and no program
+ * codes. The screen, the print page, the PDF and the workbook all follow it.
+ */
+function rc_tidy_report(array $report): array
+{
+    $columns = (array) ($report['columns'] ?? []);
+    $tidy = static function ($cells) use ($columns): array {
+        $out = [];
+        foreach (array_values((array) $cells) as $index => $cell) {
+            $text = is_array($cell) ? $cell : trim((string) $cell);
+            if (is_string($text)) {
+                $isFigure = ($columns[$index][1] ?? 'left') === 'right';
+                if ($text === '-' || $text === '—' || ($isFigure && preg_match('/^-?0\.0+$/', $text) === 1)) {
+                    $text = '–';
+                } elseif ($isFigure && preg_match('/^-([\d,]+(?:\.\d+)?)(%?)$/', $text, $m) === 1) {
+                    $text = '(' . $m[1] . ')' . $m[2];
+                } elseif (preg_match('/^\d{4}-\d{2}-\d{2}$/', $text) === 1) {
+                    $text = app_date($text);
+                } elseif (($columns[$index][0] ?? '') === 'Code') {
+                    $text = account_code_text($text);
+                }
+            }
+            $out[$index] = $text;
+        }
+        return $out;
+    };
+    foreach ((array) ($report['rows'] ?? []) as $key => $row) {
+        if (isset($row['cells'])) {
+            $report['rows'][$key]['cells'] = $tidy($row['cells']);
+        } else {
+            $report['rows'][$key] = $tidy($row);
+        }
+    }
+    if (($report['totals'] ?? null) !== null) {
+        // A row of dashes under "No data" says nothing.
+        $report['totals'] = ($report['rows'] ?? []) === [] ? null : $tidy($report['totals']);
+    }
+
+    return $report;
+}
+
+/** The cells of one row for a CSV file: a spreadsheet reads -1,234.00 as a number, brackets only sometimes. */
+function rc_csv_cells(array $cells): array
+{
+    return array_map(static fn ($cell): string => (string) preg_replace('/^\(([\d,]+(?:\.\d+)?)\)(%?)$/', '-$1$2', (string) $cell), $cells);
+}
+
+/**
+ * When no account has a readable code the column is only empty space, so it is
+ * left out where the report is shown. The report itself keeps every column, so
+ * code that reads a cell by its position is never one out.
+ */
+function rc_without_blank_code(array $report): array
+{
+    if (($report['columns'][0][0] ?? '') === 'Code' && ($report['rows'] ?? []) !== []) {
+        foreach ($report['rows'] as $row) {
+            if ((string) (rc_row_cells($row)[0] ?? '') !== '') {
+                return $report;
+            }
+        }
+        array_shift($report['columns']);
+        foreach ($report['rows'] as $key => $row) {
+            $cells = rc_row_cells($row);
+            array_shift($cells);
+            $meta = rc_row_meta($row);
+            if (isset($meta['label_cell'])) {
+                $meta['label_cell'] = max(0, (int) $meta['label_cell'] - 1);
+            }
+            $report['rows'][$key] = rc_row($cells, rc_row_style($row), $meta);
+        }
+        if (($report['totals'] ?? null) !== null) {
+            array_shift($report['totals']);
+        }
+        if (isset($report['name_cell'])) {
+            $report['name_cell'] = max(0, (int) $report['name_cell'] - 1);
+        }
+    }
+    return $report;
+}
+
+/** How a column behaves when space is short: figures and short facts stay on one line, words wrap. */
+function rc_column_kind(array $column): string
+{
+    if (($column[1] ?? 'left') === 'right') {
+        return 'figure';
+    }
+    $name = trim((string) ($column[0] ?? ''));
+    if ($name === 'Note') {
+        return 'note';
+    }
+    return preg_match('~^(date|received on|paid on|due|due date|due status|due days|voucher|voucher no\.?|voucher type|voucher / ref\.?|code|item code|asset code|type|status|invoice|dr/cr|unit|uom|started|completed|sku|order|case)$~i', $name) === 1 ? 'short' : 'words';
+}
+
+function rc_build_report(string $reportId, int $scopeCompanyId, string $from, string $to, array $ctx): array
+{
     if (function_exists('company_report_module') && ($module = company_report_module($reportId))) require_company_module($module, $scopeCompanyId);
     $sym = $ctx['currency'];
     $ctx += ['vtype' => '', 'group_id' => 0, 'ledger_id' => 0, 'item_id' => 0, 'biz' => 'all', 'dims' => [],
@@ -1033,8 +1134,8 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
 
         case 'balance-sheet': {
             $balances = rc_ledger_balances($scopeCompanyId, $from, $to, '', 0, 0, (array) ($ctx['dims'] ?? []), rc_ctx_fy_start($ctx));
-            $asAtCur = date('d M Y', strtotime($to));
-            $asAtPrev = date('d M Y', strtotime($from . ' -1 day'));
+            $asAtCur = app_date((string) $to);
+            $asAtPrev = app_date(date('Y-m-d', strtotime($from . ' -1 day')));
 
             // Profit for the period folds into equity.
             $profitCur = 0.0;
@@ -1201,7 +1302,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             $running = (float) $target['opening_net'];
             $drCr = static fn (float $bal): string => $bal >= 0 ? 'Dr' : 'Cr';
             $rows = [
-                rc_row([date('d M Y', strtotime($from)), 'Opening', '–', 'Opening Balance', '–', rc_fmt(max(0, $running)), rc_fmt(max(0, -$running)), number_format(abs($running), 2), $drCr($running)], 'bold'),
+                rc_row([app_date((string) $from), 'Opening', '–', 'Opening Balance', '–', rc_fmt(max(0, $running)), rc_fmt(max(0, -$running)), number_format(abs($running), 2), $drCr($running)], 'bold'),
             ];
             $totalDr = 0.0;
             $totalCr = 0.0;
@@ -1212,7 +1313,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                 $totalDr += $isDebit ? $amount : 0;
                 $totalCr += $isDebit ? 0 : $amount;
                 $rows[] = [
-                    date('d M Y', strtotime((string) $lineRow['vdate'])),
+                    app_date((string) $lineRow['vdate']),
                     ucwords(str_replace('_', ' ', (string) $lineRow['voucher_type'])),
                     (string) $lineRow['voucher_no'],
                     (string) ($lineRow['memo'] ?: ($lineRow['narration'] ?: '–')),
@@ -1226,7 +1327,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             return [
                 'number' => '5',
                 'title' => 'Ledger Report',
-                'entity_line' => 'Account: ' . $target['name'] . ' (' . $target['code'] . ')',
+                'entity_line' => 'Account: ' . $target['name'] . (account_code_text((string) $target['code']) !== '' ? ' (' . $target['code'] . ')' : ''),
                 'subtitle' => 'Account statement with running balance for ' . $target['name'] . '.',
                 'columns' => [
                     ['Date', 'left', ''], ['Voucher Type', 'left', ''], ['Voucher No.', 'left', ''],
@@ -1398,8 +1499,8 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             return [
                 'title' => 'Unpaid Bills',
                 'as_at' => true,
-                'subtitle' => $rows === [] ? 'No unpaid bills as at ' . date('d M Y', strtotime($to)) . '.'
-                    : 'Accounts with bills still open as at ' . date('d M Y', strtotime($to)) . '. A payment that named no bill is taken off the oldest bills first.',
+                'subtitle' => $rows === [] ? 'No unpaid bills as at ' . app_date((string) $to) . '.'
+                    : 'Accounts with bills still open as at ' . app_date((string) $to) . '. A payment that named no bill is taken off the oldest bills first.',
                 'columns' => [['Ledger Name', 'left', ''], ['Total Billed Amount', 'right', ''], ['Number of Bills', 'right', ''],
                     ['Paid up to this date', 'right', ''], ['Unpaid', 'right', '']],
                 'rows' => $rows,
@@ -1435,7 +1536,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                 $cells[] = $late($line);
                 $rows[] = rc_row($cells, '', ['details' => (int) $ledgerId]);
             }
-            $asAt = date('d M Y', strtotime($to));
+            $asAt = app_date((string) $to);
 
             return [
                 'title' => $isPayable ? 'Payables Aging Report' : 'Receivables Aging Report',
@@ -1476,7 +1577,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             $rows = [];
             $total = 0.0;
             foreach ($stmt->fetchAll() as $r) {
-                $rows[] = [date('d M Y', strtotime((string) $r['received_on'])), $r['invoice_no'], $r['party_name'], ucfirst((string) ($r['payment_method'] ?: '-')), rc_fmt((float) $r['payment_amount']), (string) $r['status'] === 'partial' ? 'Partially Paid' : ucfirst((string) $r['status'])];
+                $rows[] = [app_date((string) $r['received_on']), $r['invoice_no'], $r['party_name'], ucfirst((string) ($r['payment_method'] ?: '-')), rc_fmt((float) $r['payment_amount']), (string) $r['status'] === 'partial' ? 'Partially Paid' : ucfirst((string) $r['status'])];
                 $total += (float) $r['payment_amount'];
             }
             return [
@@ -1504,7 +1605,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             $rows = [];
             $total = 0.0;
             foreach ($stmt->fetchAll() as $r) {
-                $rows[] = [date('d M Y', strtotime((string) $r['paid_on'])), $r['voucher_no'], $r['party_name'], (string) ($r['reference_no'] ?: '-'), rc_fmt((float) $r['total_amount']), (string) ($r['narration'] ?: '-')];
+                $rows[] = [app_date((string) $r['paid_on']), $r['voucher_no'], $r['party_name'], (string) ($r['reference_no'] ?: '-'), rc_fmt((float) $r['total_amount']), (string) ($r['narration'] ?: '-')];
                 $total += (float) $r['total_amount'];
             }
             return [
@@ -1529,7 +1630,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                 $dr = $line['entry_type'] === 'debit' ? (float) $line['amount'] : 0.0;
                 $cr = $line['entry_type'] === 'credit' ? (float) $line['amount'] : 0.0;
                 $running += $dr - $cr;
-                $rows[] = [date('d M Y', strtotime((string) $line['vdate'])), $line['voucher_no'], $line['ledger_code'], $line['memo'] ?: ($line['narration'] ?? ''), rc_fmt($dr), rc_fmt($cr), rc_fmt(abs($running)) . ($running >= 0 ? ' Dr' : ' Cr')];
+                $rows[] = [app_date((string) $line['vdate']), $line['voucher_no'], $line['ledger_name'], $line['memo'] ?: ($line['narration'] ?? ''), rc_fmt($dr), rc_fmt($cr), rc_fmt(abs($running)) . ($running >= 0 ? ' Dr' : ' Cr')];
             }
             return [
                 'subtitle' => 'Cash and bank account transactions with running balance.',
@@ -1559,7 +1660,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             $rows = [];
             $total = 0.0;
             foreach ($stmt->fetchAll() as $v) {
-                $rows[] = [date('d M Y', strtotime((string) $v['vdate'])), $v['voucher_no'], ucfirst((string) $v['voucher_type']), $v['reference_no'] ?? '-', $v['narration'] ?? '', (string) (int) $v['line_count'], rc_fmt((float) $v['total_amount'])];
+                $rows[] = [app_date((string) $v['vdate']), $v['voucher_no'], ucfirst((string) $v['voucher_type']), $v['reference_no'] ?? '-', $v['narration'] ?? '', (string) (int) $v['line_count'], rc_fmt((float) $v['total_amount'])];
                 $total += (float) $v['total_amount'];
             }
             return [
@@ -1611,7 +1712,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                 }
             }
             foreach ($salesRows as $inv) {
-                $row = [date('d M Y', strtotime((string) $inv['idate'])), $inv['invoice_no'], $inv['party_name'], ucfirst((string) $inv['invoice_category']), ucfirst((string) ($inv['invoice_source_type'] ?? 'task')), rc_fmt((float) $inv['taxable_amount'])];
+                $row = [app_date((string) $inv['idate']), $inv['invoice_no'], $inv['party_name'], ucfirst((string) $inv['invoice_category']), ucfirst((string) ($inv['invoice_source_type'] ?? 'task')), rc_fmt((float) $inv['taxable_amount'])];
                 if ($showExcise) {
                     $row[] = rc_fmt((float) $inv['excise_amount']);
                 }
@@ -1650,7 +1751,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             $rows = [];
             $total = 0.0;
             foreach ($stmt->fetchAll() as $v) {
-                $rows[] = [date('d M Y', strtotime((string) $v['vdate'])), $v['voucher_no'], $v['party_name'], $v['reference_no'] ?? '-', $v['narration'] ?? '', rc_fmt((float) $v['total_amount'])];
+                $rows[] = [app_date((string) $v['vdate']), $v['voucher_no'], $v['party_name'], $v['reference_no'] ?? '-', $v['narration'] ?? '', rc_fmt((float) $v['total_amount'])];
                 $total += (float) $v['total_amount'];
             }
             return [
@@ -1698,7 +1799,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                 'number' => '7',
                 'title' => 'Inventory Summary Report',
                 'as_at' => true,
-                'subtitle' => 'Stock summary by item as at ' . date('d M Y', strtotime($to)) . '.',
+                'subtitle' => 'Stock summary by item as at ' . app_date((string) $to) . '.',
                 'columns' => [
                     ['Item Code', 'left', ''], ['Item Name', 'left', ''], ['Category', 'left', ''], ['Unit', 'left', ''],
                     ['Opening Qty', 'right', ''], ['In Qty', 'right', ''], ['Out Qty', 'right', ''], ['Damage Qty', 'right', ''],
@@ -1729,12 +1830,12 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                 return ['title' => 'Stock Ledger', 'subtitle' => 'Pick an item in the filter bar.', 'columns' => [['Info', 'left', '']], 'rows' => [], 'totals' => null];
             }
             $opening = $ledger['opening'];
-            $rows = [rc_row([date('d M Y', strtotime($from)), 'Opening balance', '', '', '', '', '', number_format((float) $opening['qty'], 3), rc_fmt((float) $opening['value'])], 'section')];
+            $rows = [rc_row([app_date((string) $from), 'Opening balance', '', '', '', '', '', number_format((float) $opening['qty'], 3), rc_fmt((float) $opening['value'])], 'section')];
             $totals = ['in' => 0.0, 'in_value' => 0.0, 'out' => 0.0, 'out_value' => 0.0];
             $closing = ['qty' => (float) $opening['qty'], 'value' => (float) $opening['value']];
             foreach ($ledger['rows'] as $line) {
                 $rows[] = [
-                    date('d M Y', strtotime($line['date'])),
+                    app_date((string) $line['date']),
                     ucfirst(str_replace('_', ' ', $line['type'])) . ($line['party'] !== '' ? ' — ' . $line['party'] : ''),
                     $line['document_no'] !== '' ? $line['document_no'] : ($line['ref_no'] !== '' ? $line['ref_no'] : '-'),
                     $line['in_qty'] > 0 ? number_format($line['in_qty'], 3) : '–',
@@ -1777,7 +1878,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             $rows = [];
             foreach ($stmt->fetchAll() as $mo) {
                 $unitCost = (float) $mo['quantity'] > 0 ? (float) $mo['input_cost'] / (float) $mo['quantity'] : 0.0;
-                $rows[] = [$mo['order_no'], $mo['sku'] . ' - ' . $mo['item_name'], ucfirst(str_replace('_', ' ', (string) $mo['status'])), number_format((float) $mo['quantity'], 2), rc_fmt((float) $mo['input_cost']), rc_fmt($unitCost), $mo['started_on'] ? date('d M Y', strtotime((string) $mo['started_on'])) : '-', $mo['completed_on'] ? date('d M Y', strtotime((string) $mo['completed_on'])) : '-'];
+                $rows[] = [$mo['order_no'], $mo['sku'] . ' - ' . $mo['item_name'], ucfirst(str_replace('_', ' ', (string) $mo['status'])), number_format((float) $mo['quantity'], 2), rc_fmt((float) $mo['input_cost']), rc_fmt($unitCost), $mo['started_on'] ? app_date((string) $mo['started_on']) : '-', $mo['completed_on'] ? app_date((string) $mo['completed_on']) : '-'];
             }
             return [
                 'subtitle' => 'Manufacturing orders with input costs.',
@@ -1812,14 +1913,14 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                     $currentItem = (int) $line['item_id'];
                     $running = (float) $line['opening_qty'] + (float) $line['net_before'];
                     $rows[] = rc_row([(string) $line['sku'] . ' — ' . (string) $line['name'] . ' (' . (string) $line['unit'] . ')', '', '', '', '', '', '', ''], 'section');
-                    $rows[] = rc_row(['Opening balance as at ' . date('d M Y', strtotime($from)), '', '', '', '', '', '', number_format($running, 2)], 'bold');
+                    $rows[] = rc_row(['Opening balance as at ' . app_date((string) $from), '', '', '', '', '', '', number_format($running, 2)], 'bold');
                 }
                 $running += (float) $line['qty_in'] - (float) $line['qty_out'];
                 $totals['in'] += (float) $line['qty_in'];
                 $totals['out'] += (float) $line['qty_out'];
                 $totals['amount'] += (float) $line['amount'];
                 $rows[] = [
-                    date('d M Y', strtotime((string) $line['transaction_date'])),
+                    app_date((string) $line['transaction_date']),
                     ucfirst(str_replace('_', ' ', (string) $line['transaction_type'])),
                     (string) ($line['ref_no'] ?? '-') ?: '-',
                     (float) $line['qty_in'] > 0 ? number_format((float) $line['qty_in'], 2) : '–',
@@ -1831,7 +1932,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             }
             return [
                 'title' => 'Stock Movement Report',
-                'subtitle' => 'Every stock transaction between ' . date('d M Y', strtotime($from)) . ' and ' . date('d M Y', strtotime($to)) . ', item-wise with running balances.',
+                'subtitle' => 'Every stock transaction between ' . app_date((string) $from) . ' and ' . app_date((string) $to) . ', item-wise with running balances.',
                 'columns' => [
                     ['Date', 'left', ''], ['Type', 'left', ''], ['Ref.', 'left', ''],
                     ['Qty In', 'right', ''], ['Qty Out', 'right', ''], ['Rate (' . $sym . ')', 'right', ''],
@@ -1876,7 +1977,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             return [
                 'title' => 'Stock Valuation Report',
                 'as_at' => true,
-                'subtitle' => 'Closing stock at cost, by each item\'s own valuation method, as at ' . date('d M Y', strtotime($to)) . '.',
+                'subtitle' => 'Closing stock at cost, by each item\'s own valuation method, as at ' . app_date((string) $to) . '.',
                 'columns' => [
                     ['Item Code', 'left', ''], ['Item Name', 'left', ''], ['Category', 'left', ''], ['Unit', 'left', ''],
                     ['Closing Qty', 'right', ''], ['Cost Rate (' . $sym . ')', 'right', ''], ['Stock Value (' . $sym . ')', 'right', ''],
@@ -1907,7 +2008,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                 $rows[] = rc_row([
                     $mo['order_no'] . ' — ' . $mo['sku'] . ' ' . $mo['item_name']
                         . ' (output ' . number_format((float) $mo['quantity'], 2) . ' ' . $mo['unit'] . ')'
-                        . ($mo['completed_on'] ? ', completed ' . date('d M Y', strtotime((string) $mo['completed_on'])) : ''),
+                        . ($mo['completed_on'] ? ', completed ' . app_date((string) $mo['completed_on']) : ''),
                     '', '', '',
                 ], 'section');
                 $inputStmt->execute(['mo' => (int) $mo['id']]);
@@ -1921,12 +2022,12 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                     ];
                 }
                 $unitCost = (float) $mo['quantity'] > 0 ? $orderCost / (float) $mo['quantity'] : 0.0;
-                $rows[] = rc_row(['Total input cost — unit cost ' . $sym . number_format($unitCost, 2), '', '', rc_fmt($orderCost)], 'bold');
+                $rows[] = rc_row(['Total input cost — unit cost ' . money_text((float) $unitCost, $sym), '', '', rc_fmt($orderCost)], 'bold');
                 $grandCost += $orderCost;
             }
             return [
                 'title' => 'Manufacturing Cost Report',
-                'subtitle' => 'Completed production orders with per-material cost breakdown, ' . date('d M Y', strtotime($from)) . ' to ' . date('d M Y', strtotime($to)) . '.',
+                'subtitle' => 'Completed production orders with per-material cost breakdown, ' . app_date((string) $from) . ' to ' . app_date((string) $to) . '.',
                 'columns' => [['Particulars', 'left', ''], ['Qty', 'right', ''], ['Rate (' . $sym . ')', 'right', ''], ['Amount (' . $sym . ')', 'right', '']],
                 'rows' => $rows,
                 'totals' => ['Total production cost', '', '', rc_fmt($grandCost)],
@@ -1956,7 +2057,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
                     $mo['order_no'] . ' — ' . $mo['sku'] . ' ' . $mo['item_name']
                         . ' (planned ' . number_format((float) $mo['quantity'], 2) . ' ' . $mo['unit'] . ') — '
                         . ucfirst(str_replace('_', ' ', (string) $mo['status']))
-                        . ', started ' . date('d M Y', strtotime($startedOn)) . ' (' . $daysInWip . ' days in WIP)',
+                        . ', started ' . app_date((string) $startedOn) . ' (' . $daysInWip . ' days in WIP)',
                     '', '', '',
                 ], 'section');
                 $inputStmt->execute(['mo' => (int) $mo['id']]);
@@ -1979,7 +2080,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             return [
                 'title' => 'Work in Progress (WIP) Report',
                 'as_at' => true,
-                'subtitle' => 'Open production orders and materials issued, as at ' . date('d M Y', strtotime($to)) . '.',
+                'subtitle' => 'Open production orders and materials issued, as at ' . app_date((string) $to) . '.',
                 'columns' => [['Particulars', 'left', ''], ['Qty', 'right', ''], ['Rate (' . $sym . ')', 'right', ''], ['Amount (' . $sym . ')', 'right', '']],
                 'rows' => $rows,
                 'totals' => ['Total work in progress', '', '', rc_fmt($wipTotal)],
@@ -2151,7 +2252,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             return [
                 'title' => 'Salary Sheet — ' . $payrollRun['period_label'],
                 'subtitle' => 'Payroll register for ' . $payrollRun['period_label'] . ' — status ' . str_replace('_', ' ', ucfirst((string) $payrollRun['status']))
-                    . ($payrollRun['pay_date'] ? ', pay date ' . date('d M Y', strtotime((string) $payrollRun['pay_date'])) : '')
+                    . ($payrollRun['pay_date'] ? ', pay date ' . app_date((string) $payrollRun['pay_date']) : '')
                     . '. Employer retirement contribution is an employer expense and does not reduce net pay.',
                 'columns' => $columns,
                 'rows' => $rows,
@@ -2511,7 +2612,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             }
             return [
                 'title' => 'Consolidated Salary Sheet',
-                'subtitle' => count($csRuns) . ' payroll run(s) from ' . date('d M Y', strtotime($from)) . ' to ' . date('d M Y', strtotime($to))
+                'subtitle' => count($csRuns) . ' payroll run(s) from ' . app_date((string) $from) . ' to ' . app_date((string) $to)
                     . '. Dynamic columns show every pay component used; employee totals consolidate across periods.',
                 'columns' => $columns,
                 'rows' => $rows,
@@ -2726,7 +2827,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             }
             return [
                 'title' => 'Lower of Cost & NRV (IAS 2)', 'as_at' => true,
-                'subtitle' => 'Each item measured at the lower of cost and net realisable value as at ' . date('d M Y', strtotime($to)) . '.',
+                'subtitle' => 'Each item measured at the lower of cost and net realisable value as at ' . app_date((string) $to) . '.',
                 'columns' => [
                     ['Item Code', 'left', ''], ['Item Name', 'left', ''], ['Method', 'left', ''], ['Qty', 'right', ''],
                     ['Unit Cost (' . $sym . ')', 'right', ''], ['Cost Value (' . $sym . ')', 'right', ''],
@@ -2861,7 +2962,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             }
             return [
                 'title' => 'Inventory-to-GL Reconciliation', 'as_at' => true,
-                'subtitle' => 'Detailed automatic reconciliation as at ' . date('d M Y', strtotime($to))
+                'subtitle' => 'Detailed automatic reconciliation as at ' . app_date((string) $to)
                     . '. The report matches item openings and movements to posted vouchers, identifies GL-only entries and cost-layer shortages, and recommends the controlled correction path.',
                 'columns' => [['Reference / Ledger', 'left', ''], ['Description and cause', 'left', ''], ['Classification', 'left', ''], ['Impact / Amount (' . $sym . ')', 'right', '']],
                 'rows' => $rows,
@@ -2889,7 +2990,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             }
             return [
                 'title' => 'Fixed Asset Register', 'as_at' => true,
-                'subtitle' => 'Cost, accumulated depreciation/impairment and carrying amount as at ' . date('d M Y', strtotime($to)) . '.',
+                'subtitle' => 'Cost, accumulated depreciation/impairment and carrying amount as at ' . app_date((string) $to) . '.',
                 'columns' => [
                     ['Code', 'left', ''], ['Asset', 'left', ''], ['Class', 'left', ''], ['Method', 'left', ''],
                     ['Cost (' . $sym . ')', 'right', ''], ['Accum. Dep. (' . $sym . ')', 'right', ''],
@@ -2917,7 +3018,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             }
             return [
                 'title' => 'Depreciation Schedule',
-                'subtitle' => 'Depreciation posted between ' . date('d M Y', strtotime($from)) . ' and ' . date('d M Y', strtotime($to)) . '.',
+                'subtitle' => 'Depreciation posted between ' . app_date((string) $from) . ' and ' . app_date((string) $to) . '.',
                 'columns' => [['Code', 'left', ''], ['Asset', 'left', ''], ['Period', 'right', ''], ['Date', 'left', ''], ['Depreciation (' . $sym . ')', 'right', ''], ['Accumulated (' . $sym . ')', 'right', ''], ['Carrying (' . $sym . ')', 'right', ''], ['Voucher', 'left', '']],
                 'rows' => $rows,
                 'totals' => ['', '', '', 'Total', rc_fmt($tDep), '', '', ''],
@@ -2964,7 +3065,7 @@ function rc_generate(string $reportId, int $scopeCompanyId, string $from, string
             $rows[] = ['DIFFERENCE (register − GL)', rc_fmt($diff) . (abs($diff) < 0.005 ? '  ✓ reconciled' : '  ⚠ investigate')];
             return [
                 'title' => 'Asset-to-GL Reconciliation', 'as_at' => true,
-                'subtitle' => 'Fixed-asset register carrying amount vs the general ledger as at ' . date('d M Y', strtotime($to)) . '.',
+                'subtitle' => 'Fixed-asset register carrying amount vs the general ledger as at ' . app_date((string) $to) . '.',
                 'columns' => [['Description', 'left', ''], ['Amount (' . $sym . ')', 'right', '']],
                 'rows' => $rows,
                 'totals' => null,
@@ -2981,18 +3082,26 @@ function rc_has_group_columns(array $report): bool
 
 function rc_render_table(array $report, bool $hasGroups, string $ledgerLinkBase = ''): void
 {
+    $report = rc_without_blank_code($report);
     $isTrialBalance = ($report['title'] ?? '') === 'Trial Balance';
     $isProfitLoss = str_starts_with((string)($report['title'] ?? ''), 'Profit or Loss Statement');
     // Set for the screen only: a printed or exported report has nothing to press.
     $detailsUrl = (string) ($report['details_url'] ?? '');
+    $columnTotal = count($report['columns']);
+    $columnClass = [];
+    $columnLabel = [];
+    $titleCell = -1;
+    foreach ($report['columns'] as $index => $column) {
+        $kind = rc_column_kind($column);
+        $columnClass[$index] = 'align-' . $column[1] . ' rc-col-' . $kind;
+        // On a phone each line becomes a card, so the label carries its group.
+        $columnLabel[$index] = trim(($column[2] ?? '') . ' ' . $column[0]);
+        if ($titleCell < 0 && ($kind === 'words' || preg_match('/^(voucher|voucher no\.?|invoice|order)$/i', (string) $column[0]) === 1)) {
+            $titleCell = $index;
+        }
+    }
     ?>
-    <table class="rc-table<?= $isTrialBalance ? ' rc-trial-balance' : ($isProfitLoss ? ' rc-profit-loss' : '') ?>">
-        <?php if ($isTrialBalance): ?>
-            <colgroup><col style="width:16%"><col style="width:24%"><?php for ($i = 0; $i < 6; $i++): ?><col style="width:10%"><?php endfor; ?></colgroup>
-        <?php endif; ?>
-        <?php if ($isProfitLoss): ?>
-            <colgroup><col style="width:16%"><col style="width:36%"><?php for ($i = 2; $i < count($report['columns']); $i++): ?><col style="width:<?= 48 / (count($report['columns']) - 2) ?>%"><?php endfor; ?></colgroup>
-        <?php endif; ?>
+    <table class="rc-table<?= $isTrialBalance ? ' rc-trial-balance' : ($isProfitLoss ? ' rc-profit-loss' : '') ?><?= $columnTotal >= 9 ? ' is-dense' : '' ?>">
         <thead>
             <?php if ($hasGroups): ?>
                 <tr>
@@ -3006,7 +3115,7 @@ function rc_render_table(array $report, bool $hasGroups, string $ledgerLinkBase 
                             $span++;
                         }
                         if ($group === '') {
-                            echo '<th rowspan="2" class="align-' . e($report['columns'][$index][1]) . '">' . e($report['columns'][$index][0]) . '</th>';
+                            echo '<th rowspan="2" class="' . e($columnClass[$index]) . '">' . e($report['columns'][$index][0]) . '</th>';
                             $index++;
                         } else {
                             echo '<th colspan="' . $span . '" class="rc-group-head">' . e($group) . '</th>';
@@ -3016,14 +3125,14 @@ function rc_render_table(array $report, bool $hasGroups, string $ledgerLinkBase 
                     ?>
                 </tr>
                 <tr>
-                    <?php foreach ($report['columns'] as $col): ?>
-                        <?php if ($col[2] !== ''): ?><th class="align-<?= e($col[1]) ?>"><?= e($col[0]) ?></th><?php endif; ?>
+                    <?php foreach ($report['columns'] as $colIndex => $col): ?>
+                        <?php if ($col[2] !== ''): ?><th class="<?= e($columnClass[$colIndex]) ?>"><?= e($col[0]) ?></th><?php endif; ?>
                     <?php endforeach; ?>
                 </tr>
             <?php else: ?>
                 <tr>
-                    <?php foreach ($report['columns'] as $col): ?>
-                        <th class="align-<?= e($col[1]) ?>"><?= e($col[0]) ?></th>
+                    <?php foreach ($report['columns'] as $colIndex => $col): ?>
+                        <th class="<?= e($columnClass[$colIndex]) ?>"><?= e($col[0]) ?></th>
                     <?php endforeach; ?>
                     <?php if ($detailsUrl !== ''): ?><th class="align-right">Details</th><?php endif; ?>
                 </tr>
@@ -3057,10 +3166,21 @@ function rc_render_table(array $report, bool $hasGroups, string $ledgerLinkBase 
                     $attrs .= ' data-ledger-id="' . (int) $meta['ledger_id'] . '"';
                 }
                 ?>
-                <?php $labelCell = isset($meta['level']) ? (int) ($meta['label_cell'] ?? 0) : -1; ?>
+                <?php
+                $labelCell = isset($meta['level']) ? (int) ($meta['label_cell'] ?? 0) : -1;
+                $cardTitle = $labelCell >= 0 ? $labelCell : $titleCell;
+                if (in_array((string) ($cells[$cardTitle] ?? ''), ['', '–'], true)) {
+                    foreach ($cells as $cellIndex => $cell) {
+                        if (rc_column_kind($report['columns'][$cellIndex] ?? []) === 'words' && !in_array((string) $cell, ['', '–'], true)) {
+                            $cardTitle = $cellIndex;
+                            break;
+                        }
+                    }
+                }
+                ?>
                 <tr class="<?= e(implode(' ', $classes)) ?>"<?= $attrs ?>>
                     <?php foreach ($cells as $cellIndex => $cell): ?>
-                        <td class="align-<?= e($report['columns'][$cellIndex][1] ?? 'left') ?><?= $cellIndex === $labelCell ? ' rpt-cell-main' : '' ?>"><?php if ($ledgerLinkBase !== '' && (int) ($meta['ledger_id'] ?? 0) > 0 && $cellIndex === $labelCell): ?><a class="rc-ledger-link" href="<?= e($ledgerLinkBase . (int) $meta['ledger_id']) ?>"><?= e((string) $cell) ?></a><?php else: ?><?= e((string) $cell) ?><?php endif; ?></td>
+                        <td class="<?= e($columnClass[$cellIndex] ?? 'align-left') ?><?= $cellIndex === $labelCell ? ' rpt-cell-main' : '' ?><?= in_array((string) $cell, ['', '–'], true) ? ' is-blank' : '' ?>" data-label="<?= e($columnLabel[$cellIndex] ?? '') ?>"<?= $cellIndex === $cardTitle ? ' data-card-title' : '' ?>><?php if ($ledgerLinkBase !== '' && (int) ($meta['ledger_id'] ?? 0) > 0 && $cellIndex === $labelCell): ?><a class="rc-ledger-link" href="<?= e($ledgerLinkBase . (int) $meta['ledger_id']) ?>"><?= e((string) $cell) ?></a><?php else: ?><?= e((string) $cell) ?><?php endif; ?></td>
                     <?php endforeach; ?>
                     <?php if ($detailsUrl !== ''): ?><td class="align-right"><?php if (!empty($meta['details'])): ?><a class="button secondary is-compact" href="<?= e($detailsUrl . (int) $meta['details']) ?>" title="View details" aria-label="View details of <?= e((string) ($cells[(int) ($report['name_cell'] ?? 0)] ?? '')) ?>"><?= icon('eye') ?><?= empty($report['name_cell']) ? 'View details' : '' ?></a><?php endif; ?></td><?php endif; ?>
                 </tr>
@@ -3068,7 +3188,7 @@ function rc_render_table(array $report, bool $hasGroups, string $ledgerLinkBase 
             <?php if ($report['totals'] !== null): ?>
                 <tr class="rc-total-row">
                     <?php foreach ($report['totals'] as $cellIndex => $cell): ?>
-                        <td class="align-<?= e($report['columns'][$cellIndex][1] ?? 'left') ?>"><?= e((string) $cell) ?></td>
+                        <td class="<?= e($columnClass[$cellIndex] ?? 'align-left') ?><?= in_array((string) $cell, ['', '–'], true) ? ' is-blank' : '' ?>" data-label="<?= e($columnLabel[$cellIndex] ?? '') ?>"<?= (string) $cell === 'Total' ? ' data-card-title' : '' ?>><?= e((string) $cell) ?></td>
                     <?php endforeach; ?>
                 </tr>
             <?php endif; ?>
@@ -3184,6 +3304,7 @@ function rc_render_report_foot(array $meta): void
  */
 function rc_workbook(array $report, array $meta): array
 {
+    $report = rc_without_blank_code($report);
     require_once __DIR__ . '/export_engine.php';
 
     $columns = array_values((array) ($report['columns'] ?? []));

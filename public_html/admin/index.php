@@ -424,7 +424,7 @@ $ovTrend = static function (array $trend): string {
                             <td><?= e($invoice['organization_name']) ?></td>
                             <td><?= e($invoice['task_title']) ?></td>
                             <td><?= $ovPill((string) $invoice['status']) ?></td>
-                            <td><?= e($invoice['due_on'] ?? '-') ?></td>
+                            <td><?= e(app_date((string) ($invoice['due_on'] ?? '')) ?: '–') ?></td>
                             <td>Rs.<?= e(number_format((float) ($invoice['amount'] ?? 0), 2)) ?></td>
                         </tr>
                     <?php endforeach; ?>
@@ -461,8 +461,8 @@ $ovTrend = static function (array $trend): string {
                         <td><?= e($task['organization_name']) ?></td>
                         <td><?= $ovPill((string) $task['status']) ?></td>
                         <td><?= $ovPill((string) $task['priority']) ?></td>
-                        <td><?= e($task['due_date'] ?? '-') ?></td>
-                        <td><?= e($task['created_at']) ?></td>
+                        <td><?= e(app_date((string) ($task['due_date'] ?? '')) ?: '–') ?></td>
+                        <td><?= e(app_date_time((string) $task['created_at'])) ?></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>

@@ -41,7 +41,7 @@ if ($held && ($held['company_id'] ?? 0)===$companyId && ($held['user_id'] ?? 0)=
    <div><dt>Menu code</dt><dd><?= e($h['menu_code']) ?></dd></div>
    <div><dt>Effective dates</dt><dd><?= e(app_date($h['effective_from'])) ?><?= $h['effective_to'] ? ' — '.e(app_date($h['effective_to'])) : '' ?></dd></div>
    <div><dt>Batch yield / portions</dt><dd><?= e($h['yield_qty'].' / '.$h['portions']) ?></dd></div>
-   <div><dt>Portion size</dt><dd><?= e($h['portion_size'] ?: '—') ?></dd></div>
+   <div><dt>Portion size</dt><dd><?= e($h['portion_size'] ?: '–') ?></dd></div>
    <div><dt>Preparation wastage</dt><dd><?= e($h['prep_wastage_pct']) ?>%</dd></div>
    <div><dt>Packaging / other cost</dt><dd><?= e(number_format($h['packaging_cost'],2).' / '.number_format($h['other_cost'],2)) ?></dd></div>
   </dl>

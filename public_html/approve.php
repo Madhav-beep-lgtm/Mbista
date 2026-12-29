@@ -95,7 +95,7 @@ $isApprove = $action === 'approve';
             <p>
                 <strong><?= e((string) $voucher['company_name']) ?></strong><br>
                 <?= e(ucfirst(str_replace('_', ' ', (string) $voucher['voucher_type']))) ?>
-                <strong><?= e((string) $voucher['voucher_no']) ?></strong>, <?= e((string) $voucher['voucher_date']) ?><br>
+                <strong><?= e((string) $voucher['voucher_no']) ?></strong>, <?= e(app_date((string) $voucher['voucher_date'])) ?><br>
                 Amount: <strong>Rs <?= e(number_format((float) $voucher['total_amount'], 2)) ?></strong>
             </p>
             <?php if (!empty($voucher['narration'])): ?><p><?= nl2br(e((string) $voucher['narration'])) ?></p><?php endif; ?>

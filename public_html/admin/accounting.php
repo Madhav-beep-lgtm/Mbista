@@ -307,6 +307,15 @@ $ledgerDebitTotal = (float) ($fyTotals['dr'] ?? 0);
 $ledgerCreditTotal = (float) ($fyTotals['cr'] ?? 0);
 $fiscalYears = table_exists('fiscal_years') ? fiscal_years_for_company((int) $company['id']) : [];
 $bodyClass = 'admin-layout accounting-module-page';
+ob_start(); ?>
+    <?php $entryWorkflow=company_business_workflow(company_business_type($companyId)); ?>
+    <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=sales')) ?>"><?= e($entryWorkflow['sales_label']) ?></a>
+    <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=purchase')) ?>"><?= e($entryWorkflow['purchase_label']) ?></a>
+    <?php if (company_business_type($companyId)==='jewellery'): ?>
+    <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=purchase&entry=expense')) ?>">Expense purchase</a>
+    <?php endif; ?>
+    <a class="button" href="<?= e(url('admin/voucher-form.php')) ?>">＋ New Voucher</a>
+<?php $pageHeadActions = ob_get_clean();
 include __DIR__ . '/../../app/views/partials/admin_header.php';
 ?>
 <?php // The fiscal-year switcher lives in the topbar — no duplicate card here. ?>
@@ -317,9 +326,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 </nav>
 
 <section class="mbw-kpi-grid">
-    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Posted vouchers</span><div class="mbw-kpi-value"><?= e(number_format((int) $postedTotals['n'])) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= e(site_currency_symbol()) ?><?= e(number_format((float) $postedTotals['amount'], 2)) ?> total</span></span></div><span class="mbw-chip tone-blue"><?= icon('journal') ?></span></article>
-    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Total debits</span><div class="mbw-kpi-value"><?= e(site_currency_symbol()) ?><?= e(number_format($ledgerDebitTotal, 2)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Selected fiscal year</span></span></div><span class="mbw-chip tone-green"><?= icon('trend-up') ?></span></article>
-    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Total credits</span><div class="mbw-kpi-value"><?= e(site_currency_symbol()) ?><?= e(number_format($ledgerCreditTotal, 2)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Selected fiscal year</span></span></div><span class="mbw-chip tone-red"><?= icon('trend-down') ?></span></article>
+    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Posted vouchers</span><div class="mbw-kpi-value"><?= e(number_format((int) $postedTotals['n'])) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= e(money_text((float) $postedTotals['amount'])) ?> total</span></span></div><span class="mbw-chip tone-blue"><?= icon('journal') ?></span></article>
+    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Total debits</span><div class="mbw-kpi-value"><?= e(money_text((float) $ledgerDebitTotal)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Selected fiscal year</span></span></div><span class="mbw-chip tone-green"><?= icon('trend-up') ?></span></article>
+    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Total credits</span><div class="mbw-kpi-value"><?= e(money_text((float) $ledgerCreditTotal)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Selected fiscal year</span></span></div><span class="mbw-chip tone-red"><?= icon('trend-down') ?></span></article>
     <a class="mbw-kpi" href="<?= e(url('admin/accounting-parties.php')) ?>"><div><span class="mbw-kpi-label">Active parties</span><div class="mbw-kpi-value"><?= e((string) $partyCount) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Available for voucher posting</span></span></div><span class="mbw-chip tone-purple"><?= icon('users') ?></span></a>
 </section>
 
@@ -332,7 +341,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     <?php if ($waitingHere && $vStatus === 'unapproved') { continue; } ?>
     <div class="alert warning">
         <strong><?= (int) $waiting['n'] ?> <?= (int) $waiting['n'] === 1 ? 'voucher is' : 'vouchers are' ?> unapproved<?= $waitingHere ? '' : ' in ' . e((string) ($waiting['label'] ?? 'another year')) ?></strong>
-        (<?= e(site_currency_symbol()) ?><?= e(number_format((float) $waiting['amount'], 2)) ?>). Reports leave them out until they are approved.
+        (<?= e(money_text((float) $waiting['amount'])) ?>). Reports leave them out until they are approved.
         <a href="<?= e(url('admin/accounting.php?vstatus=unapproved' . ($waitingHere ? '' : '&fiscal_year_id=' . (int) $waiting['fiscal_year_id']))) ?>">Show them</a>
     </div>
 <?php endforeach; ?>
@@ -359,15 +368,6 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <label class="voucher-search-label"><span>Search vouchers</span><input type="search" name="q" value="<?= e($vSearch) ?>" class="field-compact voucher-register-search" aria-label="Search vouchers" placeholder="Search vouchers…"></label>
         <button type="submit" class="button secondary"><?= icon('filter') ?>Apply</button>
         <?php if ($vSearch !== '' || $vType !== '' || $vStatus !== '' || $vDateOk($vFrom) || $vDateOk($vTo)): ?><a class="button secondary" href="<?= e(url('admin/accounting.php')) ?>">Clear</a><?php endif; ?>
-        <div class="actions" style="margin-left:auto">
-            <?php $entryWorkflow=company_business_workflow(company_business_type($companyId)); ?>
-            <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=sales')) ?>"><?= e($entryWorkflow['sales_label']) ?></a>
-            <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=purchase')) ?>"><?= e($entryWorkflow['purchase_label']) ?></a>
-            <?php if (company_business_type($companyId)==='jewellery'): ?>
-            <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=purchase&entry=expense')) ?>">Expense purchase</a>
-            <?php endif; ?>
-            <a class="button" href="<?= e(url('admin/voucher-form.php')) ?>">＋ New Voucher</a>
-        </div>
     </form>
     <div style="overflow-x:auto">
     <table>
@@ -388,7 +388,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <td><a href="<?= e(url('admin/voucher-view.php?id=' . (int) $voucher['id'])) ?>" data-voucher-preview><?= e($voucher['voucher_no']) ?></a></td>
                     <td><?php $vRowType = voucher_type_spec((string) $voucher['voucher_type']); ?><span class="mbw-pill tone-<?= e((string) $vRowType['tone']) ?>"><?= e((string) $vRowType['short']) ?></span></td>
                     <td><?= e($voucher['reference_no'] ?? '') ?></td>
-                    <td class="is-numeric"><?= e(site_currency_symbol()) ?><?= e(number_format((float) $voucher['total_amount'], 2)) ?></td>
+                    <td class="is-numeric"><?= e(money_text((float) $voucher['total_amount'])) ?></td>
                     <td><?php
                         [$statusLabel, $statusTone] = voucher_status_label((string) $voucher['status']);
                     ?><span class="mbw-pill tone-<?= e($statusTone) ?>"><?= e($statusLabel) ?></span></td>
@@ -474,7 +474,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                             </details>
                         <?php endif; ?>
                         </div>
-                        <?php else: ?><span class="muted">—</span><?php endif; ?>
+                        <?php else: ?><span class="muted">–</span><?php endif; ?>
                     </td>
                 </tr>
             <?php endforeach; ?>

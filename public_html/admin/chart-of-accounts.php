@@ -381,7 +381,7 @@ $coaRowPill = static function (string $status): string {
                             <td><?= e((string) $row['raw_code']) ?: '<span class="frm-optional">auto</span>' ?></td>
                             <td><?= e((string) $row['raw_name']) ?></td>
                             <td><?= e((string) $row['raw_master'] !== '' ? (string) $row['raw_master'] : (string) $row['raw_type']) ?></td>
-                            <td><?= e((string) $row['raw_group_code']) ?: '—' ?></td>
+                            <td><?= e((string) $row['raw_group_code']) ?: '–' ?></td>
                             <td class="num"><?= (float) $row['opening_dr'] > 0 ? e(number_format((float) $row['opening_dr'], 2)) : '' ?></td>
                             <td class="num"><?= (float) $row['opening_cr'] > 0 ? e(number_format((float) $row['opening_cr'], 2)) : '' ?></td>
                             <td><?= e((string) ($row['raw_pan_no'] ?? '')) ?></td>
@@ -520,7 +520,7 @@ $coaRowPill = static function (string $status): string {
                     <thead><tr><th>Date and time</th><th>User</th><th>Module</th><th>Action</th><th>Details</th></tr></thead>
                     <tbody>
                     <?php foreach ($coaAuditRows as $row): ?>
-                        <tr data-coa-search-row><td><?= e((string) $row['created_at']) ?></td><td><?= e((string) ($row['actor_name'] ?? 'System')) ?></td><td><?= e((string) $row['entity_type']) ?></td><td><?= e((string) $row['action']) ?></td><td><?= e((string) ($row['details'] ?? '')) ?></td></tr>
+                        <tr data-coa-search-row><td><?= e(app_date_time((string) $row['created_at'])) ?></td><td><?= e((string) ($row['actor_name'] ?? 'System')) ?></td><td><?= e((string) $row['entity_type']) ?></td><td><?= e((string) $row['action']) ?></td><td><?= e((string) ($row['details'] ?? '')) ?></td></tr>
                     <?php endforeach; ?>
                     </tbody>
                 </table>

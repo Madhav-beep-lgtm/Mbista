@@ -71,9 +71,9 @@ $fmt = static fn (float $n): string => number_format($n, 2);
 </div>
 <div class="ps-box ps-grid">
     <div><span>Employee</span><b><?= e($line['employee_code'] . ' — ' . $line['person_name']) ?></b></div>
-    <div><span>Department / Designation</span><b><?= e(trim(($line['department'] ?? '') . ' / ' . ($line['designation'] ?? ''), ' /')) ?: '-' ?></b></div>
-    <div><span>PAN</span><b><?= e($line['pan_no'] ?? '-') ?></b></div>
-    <div><span>Bank</span><b><?= e(trim(($line['bank_name'] ?? '') . ' ' . ($line['bank_account'] ?? ''))) ?: '-' ?></b></div>
+    <div><span>Department / Designation</span><b><?= e(trim(($line['department'] ?? '') . ' / ' . ($line['designation'] ?? ''), ' /')) ?: '–' ?></b></div>
+    <div><span>PAN</span><b><?= e($line['pan_no'] ?? '–') ?></b></div>
+    <div><span>Bank</span><b><?= e(trim(($line['bank_name'] ?? '') . ' ' . ($line['bank_account'] ?? ''))) ?: '–' ?></b></div>
     <div><span>Tax category</span><b><?= e(ucfirst((string) $line['marital_status'])) ?></b></div>
     <div><span>Retirement scheme</span><b><?= e(strtoupper((string) $line['retirement_scheme'])) ?></b></div>
 </div>
@@ -206,7 +206,7 @@ $fmt = static fn (float $n): string => number_format($n, 2);
     <p class="ps-note">
         Taxable remuneration this month: <?= e($sym) ?><?= $fmt($taxableRemuneration) ?> <?= (float) $line['retirement_employer_month'] > 0 ? '(includes the employer retirement contribution)' : '' ?>.
         Run status: <?= e(ucfirst((string) $line['run_status'])) ?>.
-        Calculated under rule version: <?= e((string) ($trace['tax_version_label'] ?? '-')) ?>. This is a system-generated payslip.
+        Calculated under rule version: <?= e((string) ($trace['tax_version_label'] ?? '–')) ?>. This is a system-generated payslip.
     </p>
 </div>
 <button class="print-button" onclick="window.print()">Print / Save as PDF</button>

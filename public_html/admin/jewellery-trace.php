@@ -88,8 +88,8 @@ $fmt = static fn (float $number, int $places = 4): string => number_format($numb
         <div><small>Origin</small><br><strong><?= e(ucwords(str_replace('_', ' ', (string) $selected['origin_type']))) ?></strong></div>
         <div><small>Stock type</small><br><strong><?= e((string) $selected['stock_kind'] === 'showroom' ? 'Showroom' : 'Customer ordered') ?></strong></div>
         <div><small>Physical facts</small><br><strong><?= $fmt((float) $selected['gross_weight']) ?> <?= e((string) $selected['unit_code']) ?></strong> · <?= $fmt((float) $selected['qty_pieces'], 3) ?> pc</div>
-        <div><small>Cost</small><br><strong><?= e(site_currency_symbol()) ?> <?= number_format((float) $selected['cost_amount'], 2) ?></strong></div>
-        <div><small>Reference</small><br><strong><?= e((string) ($selected['stock_order_no'] ?: $selected['customer_order_no'] ?: '—')) ?></strong></div>
+        <div><small>Cost</small><br><strong><?= e(money_text((float) $selected['cost_amount'])) ?></strong></div>
+        <div><small>Reference</small><br><strong><?= e((string) ($selected['stock_order_no'] ?: $selected['customer_order_no'] ?: '–')) ?></strong></div>
     </div>
     <h3 style="font-size:1rem;margin:0 0 8px">Lifecycle</h3>
     <div class="mbw-tablewrap"><table>
@@ -99,8 +99,8 @@ $fmt = static fn (float $number, int $places = 4): string => number_format($numb
             <tr>
                 <td><?= e(app_date((string) $event['event_date'])) ?></td>
                 <td><strong><?= e(ucwords(str_replace('_', ' ', (string) $event['event_type']))) ?></strong></td>
-                <td><?= e((string) ($event['from_status'] ?: 'Start')) ?> → <?= e((string) ($event['to_status'] ?: '—')) ?></td>
-                <td><?= e((string) ($event['from_holder_type'] ?: '—')) ?> → <?= e((string) ($event['to_holder_type'] ?: '—')) ?></td>
+                <td><?= e((string) ($event['from_status'] ?: 'Start')) ?> → <?= e((string) ($event['to_status'] ?: '–')) ?></td>
+                <td><?= e((string) ($event['from_holder_type'] ?: '–')) ?> → <?= e((string) ($event['to_holder_type'] ?: '–')) ?></td>
                 <td><?= e((string) ($event['reference_no'] ?? '')) ?></td>
                 <td><?= e((string) ($event['notes'] ?? '')) ?></td>
                 <td><?= e((string) ($event['user_name'] ?? 'System')) ?></td>
@@ -133,7 +133,7 @@ $fmt = static fn (float $number, int $places = 4): string => number_format($numb
                 <td><?= e(ucfirst((string) $row['current_holder_type'])) ?></td>
                 <td class="is-numeric"><?= $fmt((float) $row['qty_pieces'], 3) ?></td>
                 <td class="is-numeric"><?= $fmt((float) $row['gross_weight']) ?> <?= e((string) $row['unit_code']) ?></td>
-                <td><?= e((string) ($row['reserved_order_no'] ?: $row['sold_sale_no'] ?: '—')) ?><br><small><?= e((string) ($row['reserved_customer'] ?? '')) ?></small></td>
+                <td><?= e((string) ($row['reserved_order_no'] ?: $row['sold_sale_no'] ?: '–')) ?><br><small><?= e((string) ($row['reserved_customer'] ?? '')) ?></small></td>
             </tr>
         <?php endforeach; ?>
         </tbody>

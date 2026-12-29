@@ -662,9 +662,9 @@ ok(str_contains($componentsCss, 'tbody td, tfoot td { white-space: nowrap; }')
     && str_contains($componentsCss, 'thead th')
     && str_contains($componentsCss, 'white-space: normal'),
     'Data cells stay on one line while headings may wrap');
-ok(str_contains($componentsCss, '.free-text-cell')
-    && str_contains($mainJs, 'cell.title = fullText'),
-    'Free-text columns are capped and retain their full text in a title attribute');
+ok(str_contains($mainJs, 'cell-wrap')
+    && !str_contains($mainJs, 'cell.title = fullText'),
+    'Long text wraps inside its column and is never cut short');
 ok(str_contains($mainJs, "table.classList.add('responsive-list')")
     && str_contains($componentsCss, '@media (max-width: 640px)')
     && str_contains($componentsCss, 'content: attr(data-label)'),

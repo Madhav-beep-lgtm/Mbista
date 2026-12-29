@@ -1255,7 +1255,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 // Pieces more than one screen uses
 // ---------------------------------------------------------------------------
 /** Money and percentages, with a dash where the answer is not known. */
-$money = static fn (?float $n): string => $n === null ? '—' : $sym . number_format($n, 2);
+$money = static fn (?float $n): string => $n === null ? '—' : money_text($n, $sym);
 $pct = static fn (?float $n): string => $n === null ? '—' : number_format($n, 1) . '%';
 $dateSpan = static fn (string $a, string $b): string => $a === $b ? app_date($a) : app_date($a) . ' – ' . app_date($b);
 
@@ -1377,8 +1377,8 @@ $problemTable = static function (array $rows, int $limit = 0) use ($fmt, $canEdi
             <div class="mbw-stat-row">
                 <div class="mbw-stat"><span>Sales</span><strong><?= e($money($daySales['net_sales'])) ?></strong></div>
                 <div class="mbw-stat"><span>Items sold</span><strong><?= e(rtrim(rtrim(number_format($daySales['qty'], 3), '0'), '.')) ?></strong></div>
-                <div class="mbw-stat"><span>Recipe cost</span><strong><?= e($daySummary['costed_net_sales'] > 0.004 ? $money($daySummary['est_cost']) : '—') ?></strong></div>
-                <div class="mbw-stat"><span>Gross profit</span><strong><?= e($daySummary['costed_net_sales'] > 0.004 ? $money($daySummary['est_gp']) : '—') ?></strong></div>
+                <div class="mbw-stat"><span>Recipe cost</span><strong><?= e($daySummary['costed_net_sales'] > 0.004 ? $money($daySummary['est_cost']) : '–') ?></strong></div>
+                <div class="mbw-stat"><span>Gross profit</span><strong><?= e($daySummary['costed_net_sales'] > 0.004 ? $money($daySummary['est_gp']) : '–') ?></strong></div>
                 <div class="mbw-stat"><span>Gross profit %</span><strong><?= e($pct($daySummary['weighted_gp_pct'])) ?></strong></div>
             </div>
         </section>
@@ -1517,7 +1517,7 @@ $problemTable = static function (array $rows, int $limit = 0) use ($fmt, $canEdi
                             <td class="is-numeric"><?= $unitCost['ok']
                                 ? $fmt($unitCost['unit_cost'], 4)
                                 : '<span class="mbw-pill tone-red">' . e((string) $unitCost['error']) . '</span>' ?></td>
-                            <td><?= (int) $ingredient['used_in'] > 0 ? '<span class="mbw-pill tone-blue">' . (int) $ingredient['used_in'] . ((int) $ingredient['used_in'] === 1 ? ' recipe' : ' recipes') . '</span>' : '—' ?></td>
+                            <td><?= (int) $ingredient['used_in'] > 0 ? '<span class="mbw-pill tone-blue">' . (int) $ingredient['used_in'] . ((int) $ingredient['used_in'] === 1 ? ' recipe' : ' recipes') . '</span>' : '–' ?></td>
                             <td><span class="mbw-pill <?= (int) $ingredient['active'] === 1 ? 'tone-green' : 'tone-gray' ?>"><?= (int) $ingredient['active'] === 1 ? 'Active' : 'Inactive' ?></span></td>
                         </tr>
                     <?php endforeach; ?>
@@ -1686,7 +1686,7 @@ $problemTable = static function (array $rows, int $limit = 0) use ($fmt, $canEdi
                         <?php foreach ($lineRows as $lineRow): ?>
                             <tr>
                                 <td><select name="line_ingredient[]">
-                                    <option value="">—</option>
+                                    <option value="">–</option>
                                     <?php foreach ($allIngredients as $ing): ?>
                                         <option value="<?= (int) $ing['id'] ?>" <?= $lineRow !== null && (int) $lineRow['ingredient_id'] === (int) $ing['id'] ? 'selected' : '' ?>><?= e($ing['code'] . ' — ' . $ing['name'] . ' (' . $ing['recipe_unit'] . ')') ?></option>
                                     <?php endforeach; ?>
@@ -1742,7 +1742,7 @@ $problemTable = static function (array $rows, int $limit = 0) use ($fmt, $canEdi
                 <button type="button" class="button secondary" onclick="window.print()"><?= icon('printer') ?>Print / PDF</button>
                 <?php if ($canEdit): ?>
                     <?php if ((string) $openRecipe['status'] === 'draft'): ?>
-                        <form method="post" data-confirm="Activate this recipe from <?= e($openRecipe['effective_from']) ?>? Any overlapping active version is end-dated the day before (history preserved).">
+                        <form method="post" data-confirm="Activate this recipe from <?= e(app_date((string) $openRecipe['effective_from'])) ?>? Any overlapping active version is end-dated the day before (history preserved).">
                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="recipe_status"><input type="hidden" name="target" value="activate"><input type="hidden" name="recipe_id" value="<?= (int) $openRecipe['id'] ?>">
                             <button type="submit" class="button"><?= icon('badge-check') ?>Activate</button>
                         </form>
@@ -1769,9 +1769,9 @@ $problemTable = static function (array $rows, int $limit = 0) use ($fmt, $canEdi
                         <td><?= e($line['code'] . ' — ' . $line['name']) ?><?= $line['error'] ? ' <span class="mbw-pill tone-red">' . e($line['error']) . '</span>' : '' ?></td>
                         <td class="is-numeric"><?= $fmt($line['quantity'], 3) ?></td>
                         <td><?= e($line['unit']) ?></td>
-                        <td class="is-numeric"><?= $line['unit_cost'] !== null ? $fmt($line['unit_cost'], 4) : 'N/A' ?></td>
+                        <td class="is-numeric"><?= $line['unit_cost'] !== null ? $fmt($line['unit_cost'], 4) : '–' ?></td>
                         <td><small><?= e(number_format($line['wastage_pct'], 1)) ?>% / <?= e(number_format($line['yield_pct'], 1)) ?>%</small></td>
-                        <td class="is-numeric"><?= $line['line_cost'] !== null ? $fmt($line['line_cost']) : 'N/A' ?></td>
+                        <td class="is-numeric"><?= $line['line_cost'] !== null ? $fmt($line['line_cost']) : '–' ?></td>
                     </tr>
                 <?php endforeach; ?>
                 <tr class="hosp-total"><td colspan="5">Total ingredient cost<?= $recipeCostSheet['prep_wastage_pct'] > 0 ? ' (+' . e(number_format($recipeCostSheet['prep_wastage_pct'], 1)) . '% prep wastage → ' . $fmt($recipeCostSheet['adjusted_ingredient_total']) . ')' : '' ?></td><td class="is-numeric"><?= $fmt($recipeCostSheet['ingredient_total']) ?></td></tr>
@@ -2072,7 +2072,7 @@ $problemTable = static function (array $rows, int $limit = 0) use ($fmt, $canEdi
                 ] as [$measureLabel, $cur, $prev]): ?>
                     <tr><td><?= e($measureLabel) ?></td><td class="is-numeric"><?= $fmt($cur) ?></td><td class="is-numeric"><?= $fmt($prev) ?></td>
                         <td class="is-numeric"><?= $fmt($cur - $prev) ?></td>
-                        <td class="is-numeric"><?= $prev != 0.0 ? $fmt(($cur - $prev) / abs($prev) * 100) . '%' : '—' ?></td></tr>
+                        <td class="is-numeric"><?= $prev != 0.0 ? $fmt(($cur - $prev) / abs($prev) * 100) . '%' : '–' ?></td></tr>
                 <?php endforeach; ?>
                 <?php if ($summary['weighted_gp_pct'] !== null && $prevSummary['weighted_gp_pct'] !== null): ?>
                 <tr><td>Gross profit %</td>
@@ -2114,7 +2114,7 @@ $problemTable = static function (array $rows, int $limit = 0) use ($fmt, $canEdi
                     </tr>
                 <?php endforeach; ?>
                 <?php if ($categoryRows !== []): ?>
-                    <tr class="hosp-total"><td colspan="6">Total</td><td class="is-numeric"><?= $fmt($catTotals['net']) ?></td><td class="is-numeric"><?= $fmt($catTotals['cost']) ?></td><td class="is-numeric"><?= $fmt($catTotals['gp']) ?></td><td class="is-numeric"><?= $catTotals['net'] != 0.0 ? $fmt($catTotals['gp'] / $catTotals['net'] * 100) . '%' : 'N/A' ?></td><td colspan="2"></td></tr>
+                    <tr class="hosp-total"><td colspan="6">Total</td><td class="is-numeric"><?= $fmt($catTotals['net']) ?></td><td class="is-numeric"><?= $fmt($catTotals['cost']) ?></td><td class="is-numeric"><?= $fmt($catTotals['gp']) ?></td><td class="is-numeric"><?= $catTotals['net'] != 0.0 ? $fmt($catTotals['gp'] / $catTotals['net'] * 100) . '%' : '–' ?></td><td colspan="2"></td></tr>
                 <?php endif; ?>
             </tbody>
         </table></div>
@@ -2166,7 +2166,7 @@ $problemTable = static function (array $rows, int $limit = 0) use ($fmt, $canEdi
             <thead><tr><th>Date</th><th class="is-numeric">Sales</th><th class="is-numeric">Sales with a cost</th><th class="is-numeric">Recipe cost</th><th class="is-numeric">Gross profit</th><th class="is-numeric">GP %</th></tr></thead>
             <tbody>
                 <?php foreach ($dayRows as $row): ?>
-                    <tr><td><?= e(app_date((string) $row['group'])) ?></td><td class="is-numeric"><?= $fmt($row['net_sales']) ?></td><td class="is-numeric"><?= $fmt($row['costed_net_sales']) ?></td><td class="is-numeric"><?= $row['est_cost'] !== null ? $fmt($row['est_cost']) : '—' ?></td><td class="is-numeric"><?= $row['est_gp'] !== null ? $fmt($row['est_gp']) : '—' ?></td><td class="is-numeric"><?= e($pct($row['gp_pct'])) ?></td></tr>
+                    <tr><td><?= e(app_date((string) $row['group'])) ?></td><td class="is-numeric"><?= $fmt($row['net_sales']) ?></td><td class="is-numeric"><?= $fmt($row['costed_net_sales']) ?></td><td class="is-numeric"><?= $row['est_cost'] !== null ? $fmt($row['est_cost']) : '–' ?></td><td class="is-numeric"><?= $row['est_gp'] !== null ? $fmt($row['est_gp']) : '–' ?></td><td class="is-numeric"><?= e($pct($row['gp_pct'])) ?></td></tr>
                 <?php endforeach; ?>
             </tbody>
         </table></div>
@@ -2568,7 +2568,7 @@ $problemTable = static function (array $rows, int $limit = 0) use ($fmt, $canEdi
                         <td class="is-numeric"><?= $fmt($runNet) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $savedRun['est_cost']) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $savedRun['est_gp']) ?></td>
-                        <td class="is-numeric"><?= $runNet != 0.0 ? $fmt((float) $savedRun['est_gp'] / $runNet * 100) . '%' : '—' ?></td>
+                        <td class="is-numeric"><?= $runNet != 0.0 ? $fmt((float) $savedRun['est_gp'] / $runNet * 100) . '%' : '–' ?></td>
                         <?php $workedOut = (string) (($savedRun['recalculated_at'] ?? '') ?: $savedRun['generated_at']); ?>
                         <td><small><?= e(app_date($workedOut) . date(', H:i', strtotime($workedOut))) ?></small></td>
                         <td class="hosp-row-action">
@@ -3258,7 +3258,7 @@ $problemTable = static function (array $rows, int $limit = 0) use ($fmt, $canEdi
                     <tr>
                         <td><strong>All other categories</strong></td>
                         <td><?= $ledgerSelect('post_sales_ledger_id', (int) ($settings['post_sales_ledger_id'] ?? 0)) ?></td>
-                        <td><small class="text-muted">—</small></td>
+                        <td><small class="text-muted">–</small></td>
                         <td><span class="mbw-pill tone-blue">Always</span></td>
                     </tr>
                     <?php foreach ($ledgerMapRows as $index => $mapRow): ?>

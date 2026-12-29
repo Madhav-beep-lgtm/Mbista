@@ -395,9 +395,9 @@ include __DIR__ . '/../../app/views/partials/' . ($role === 'admin' ? 'admin_hea
                         <tr>
                             <td><?= e($request['title']) ?><?= $request['document_title'] ? '<br>' : '' ?></td>
                             <td><?= e($request['organization_name']) ?></td>
-                            <td><span class="mbw-pill <?= e($statusTones[$request['status']] ?? 'tone-gray') ?>"><?= e(str_replace('_', ' ', (string) $request['status'])) ?></span></td>
-                            <td><span class="mbw-pill <?= e($priorityTones[$request['priority']] ?? 'tone-gray') ?>"><?= e($request['priority']) ?></span></td>
-                            <td><?= e($request['due_date'] ?? '-') ?></td>
+                            <td><span class="mbw-pill <?= e($statusTones[$request['status']] ?? 'tone-gray') ?>"><?= e(ucfirst(str_replace('_', ' ', (string) $request['status']))) ?></span></td>
+                            <td><span class="mbw-pill <?= e($priorityTones[$request['priority']] ?? 'tone-gray') ?>"><?= e(ucfirst((string) $request['priority'])) ?></span></td>
+                            <td><?= e(app_date((string) ($request['due_date'] ?? '')) ?: '–') ?></td>
                             <td>
                                 <?php if ($request['client_comment']): ?><small>Client: <?= e($request['client_comment']) ?></small><br><?php endif; ?>
                                 <?php if ($request['staff_comment']): ?><small>Staff: <?= e($request['staff_comment']) ?></small><?php endif; ?>
@@ -517,10 +517,10 @@ include __DIR__ . '/../../app/views/partials/' . ($role === 'admin' ? 'admin_hea
                             <td><?= e($allowedCategories[$document['category']] ?? $document['category']) ?></td>
                             <td><?= e($document['organization_name']) ?></td>
                             <td>v<?= e((string) $document['version_number']) ?><?= count($historyByLineage[$lineageId] ?? []) > 1 ? ' (' . e((string) count($historyByLineage[$lineageId])) . ' versions)' : '' ?></td>
-                            <td><span class="mbw-pill <?= $document['visibility'] === 'client' ? 'tone-green' : 'tone-gray' ?>"><?= e($document['visibility']) ?></span></td>
+                            <td><span class="mbw-pill <?= $document['visibility'] === 'client' ? 'tone-green' : 'tone-gray' ?>"><?= e(ucfirst((string) $document['visibility'])) ?></span></td>
                             <?php if ($hasDocumentApprovals): ?>
                                 <td>
-                                    <span class="mbw-pill <?= e($approvalTones[(string) ($document['approval_status'] ?? 'approved')] ?? 'tone-gray') ?>"><?= e(str_replace('_', ' ', (string) ($document['approval_status'] ?? 'approved'))) ?></span>
+                                    <span class="mbw-pill <?= e($approvalTones[(string) ($document['approval_status'] ?? 'approved')] ?? 'tone-gray') ?>"><?= e(ucfirst(str_replace('_', ' ', (string) ($document['approval_status'] ?? 'approved')))) ?></span>
                                     <?php if (user_can('approve') && in_array((string) ($document['approval_status'] ?? ''), ['draft', 'under_review'], true)): ?>
                                         <form method="post" class="inline-action-form">
                                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -532,7 +532,7 @@ include __DIR__ . '/../../app/views/partials/' . ($role === 'admin' ? 'admin_hea
                                     <?php endif; ?>
                                 </td>
                             <?php endif; ?>
-                            <td><?= e($document['uploaded_by_name'] ?? 'N/A') ?><br><small><?= e($document['created_at']) ?></small></td>
+                            <td><?= e($document['uploaded_by_name'] ?? '–') ?><br><small><?= e(app_date_time((string) $document['created_at'])) ?></small></td>
                             <td class="is-numeric"><?= e(number_format((int) $document['file_size'] / 1024, 1)) ?> KB</td>
                             <td>
                                 <a class="button secondary" href="<?= e(url('document-download.php?id=' . (int) $document['id'] . '&inline=1')) ?>" target="_blank" rel="noopener">Preview</a>

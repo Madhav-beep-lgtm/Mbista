@@ -169,7 +169,7 @@ function inventory_allowance_block_message(Throwable $e): ?string
     }
     $consumed = (float) substr($e->getMessage(), 19);
 
-    return 'This NRV write-down can no longer be undone: ' . site_currency_symbol() . number_format($consumed, 2)
+    return 'This NRV write-down can no longer be undone: ' . money_text((float) $consumed)
         . ' of the allowance it raised has already been released as the written-down stock left (sold, written off or issued). '
         . 'Reverse those outward movements first, then reverse the write-down.';
 }
@@ -729,7 +729,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('error', 'Could not allocate a voucher number for this entry. Try again.');
         } else {
             security_event('inventory_movement_posted', 'success', 'Purchase voucher ' . $voucherNo . ' posted.', $companyId, $userId);
-            flash('success', 'Posted as voucher ' . $voucherNo . ' — ' . site_currency_symbol() . number_format((float) $draft['total_amount'], 2) . ' now in the ledger.');
+            flash('success', 'Posted as voucher ' . $voucherNo . ' — ' . money_text((float) $draft['total_amount']) . ' now in the ledger.');
         }
         redirect(inv_back_url());
     }
@@ -749,8 +749,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $removed = inv_purchase_bill_delete($companyId, (int) ($_POST['voucher_id'] ?? 0), $userId);
         if ($removed['ok']) {
             flash('success', 'Purchase entry ' . ($removed['voucher_no'] !== '' ? $removed['voucher_no'] : '(draft)')
-                . ' deleted — ' . $removed['items'] . ' item(s) and ' . site_currency_symbol()
-                . number_format($removed['amount'], 2) . ' taken back out of the stock and the books.');
+                . ' deleted — ' . $removed['items'] . ' item(s) and ' . money_text((float) $removed['amount']) . ' taken back out of the stock and the books.');
         } else {
             flash('error', (string) $removed['error']);
         }
@@ -1099,16 +1098,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $movementVoucherId, $issueValue
             );
             db()->commit();
-            $costNote = $qtyOut > 0 ? ' Issue cost (' . strtoupper(str_replace('_', ' ', $method)) . '): ' . site_currency_symbol() . number_format($issueValue, 2) . '.' : '';
+            $costNote = $qtyOut > 0 ? ' Issue cost (' . strtoupper(str_replace('_', ' ', $method)) . '): ' . money_text((float) $issueValue) . '.' : '';
             $glNote = '';
             if ($movementVoucherId > 0) {
-                $glNote = ' GL voucher posted (' . site_currency_symbol() . number_format($postingValue, 2) . ').';
+                $glNote = ' GL voucher posted (' . money_text((float) $postingValue) . ').';
             } elseif ($mapMissing !== []) {
                 $labels = array_map(static fn (string $p): string => inventory_mapping_purposes()[$p]['label'] ?? $p, $mapMissing);
                 $glNote = ' Stock recorded — map ' . implode(' & ', $labels) . ' in the item\'s "This item posts to" panel (edit the item) to auto-post the accounting voucher.';
             }
             $relNote = $allowanceReleased > 0
-                ? ' NRV allowance released: ' . site_currency_symbol() . number_format($allowanceReleased, 2) . ' (expense reduced to the written-down carrying amount, IAS 2.34).'
+                ? ' NRV allowance released: ' . money_text((float) $allowanceReleased) . ' (expense reduced to the written-down carrying amount, IAS 2.34).'
                 : '';
             security_event('inventory_movement_posted', 'success', 'Movement #' . $txnId . ' (' . $type . ') posted for item #' . $itemId . '.', $companyId, $userId);
             flash('success', 'Inventory movement recorded: ' . ($direction === 'in' ? '+' : '−') . number_format($qty, 3) . ' ' . $item['unit'] . ' ' . $item['sku'] . '.' . $costNote . $glNote . $relNote);
@@ -1236,13 +1235,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $glNote = '';
             if ($movementVoucherId > 0) {
-                $glNote = ' GL voucher posted (' . site_currency_symbol() . number_format($postedValue, 2) . ').';
+                $glNote = ' GL voucher posted (' . money_text((float) $postedValue) . ').';
             } elseif ($mapMissing !== []) {
                 $labels = array_map(static fn (string $p): string => inventory_mapping_purposes()[$p]['label'] ?? $p, $mapMissing);
                 $glNote = ' Stock-only recorded — map ' . implode(' & ', $labels) . ' in the item\'s "This item posts to" panel (edit the item) to auto-post the accounting voucher.';
             }
             security_event('inventory_nrv_posted', 'success', ($isWriteDown ? 'NRV write-down ' : 'NRV reversal ') . number_format($postedValue, 2) . ' posted for item #' . $itemId . '.', $companyId, $userId);
-            flash('success', ($isWriteDown ? 'NRV write-down of ' : 'NRV reversal of ') . site_currency_symbol() . number_format($postedValue, 2) . ' posted for ' . $item['sku'] . '.' . $glNote);
+            flash('success', ($isWriteDown ? 'NRV write-down of ' : 'NRV reversal of ') . money_text((float) $postedValue) . ' posted for ' . $item['sku'] . '.' . $glNote);
         } catch (Throwable $exception) {
             if (db()->inTransaction()) {
                 db()->rollBack();
@@ -1810,7 +1809,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 db()->commit();
                 log_activity('manufacturing_order', $orderId, 'started', 'Production started (WIP)' . ($wipVoucherId > 0 ? ' — voucher MFG-WIP-' . $orderNo . ' posted.' : '.'), $userId);
-                flash('success', 'Production order ' . $orderNo . ' started: materials issued at actual cost ' . site_currency_symbol() . number_format($totalInputCost, 2) . '.'
+                flash('success', 'Production order ' . $orderNo . ' started: materials issued at actual cost ' . money_text((float) $totalInputCost) . '.'
                     . ($wipVoucherId > 0 ? ' WIP journal posted (Dr Work in Progress / Cr materials).' : $wipNote)
                     . ' Complete it from the orders table below.');
                 redirect(inv_back_url());
@@ -2428,10 +2427,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 </tbody>
                 <tfoot><tr>
                     <th colspan="5" class="align-right">Totals</th>
-                    <th class="align-right"><?= e(site_currency_symbol()) ?><?= e(number_format($stockValueAtCost, 2)) ?></th>
+                    <th class="align-right"><?= e(money_text((float) $stockValueAtCost)) ?></th>
                     <th></th>
-                    <th class="align-right"><?= e(site_currency_symbol()) ?><?= e(number_format($stockLowerOfCostNrv, 2)) ?></th>
-                    <th class="align-right" style="<?= $stockNrvWriteDown > 0 ? 'color:var(--mbw-amber)' : '' ?>"><?= e(site_currency_symbol()) ?><?= e(number_format($stockNrvWriteDown, 2)) ?></th>
+                    <th class="align-right"><?= e(money_text((float) $stockLowerOfCostNrv)) ?></th>
+                    <th class="align-right" style="<?= $stockNrvWriteDown > 0 ? 'color:var(--mbw-amber)' : '' ?>"><?= e(money_text((float) $stockNrvWriteDown)) ?></th>
                 </tr></tfoot>
             </table>
         </div>
@@ -2662,7 +2661,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <?php $whActive = (int) $warehouse['is_active'] === 1; ?>
                         <tr>
                             <td><?= e($warehouse['name']) ?></td>
-                            <td><?= e($warehouse['code'] ?? '-') ?></td>
+                            <td><?= e($warehouse['code'] ?? '–') ?></td>
                             <td><span class="mbw-pill <?= $whActive ? 'tone-green' : 'tone-red' ?>"><?= $whActive ? 'Active' : 'Inactive' ?></span></td>
                             <td>
                                 <form method="post" style="display:inline">
@@ -2727,7 +2726,7 @@ $invMoveItemOptions = static function () use ($items, $companyId): string {
             <label id="adjDirectionWrap" hidden>Direction<select name="direction" id="adjDirection"><option value="in">Stock in (+)</option><option value="out">Stock out (&#8722;)</option></select></label>
             <label>Date<input type="date" name="transaction_date" value="<?= e(date('Y-m-d')) ?>" required></label>
             <label>Quantity<input type="number" step="0.001" min="0.001" name="quantity" id="adjQty" required></label>
-            <label>Unit<select name="unit" id="adjUnit"><option value="">—</option></select></label>
+            <label>Unit<select name="unit" id="adjUnit"><option value="">–</option></select></label>
             <label id="adjRateWrap"><span>Cost per <span id="adjRateUnit">unit</span></span><input type="number" step="any" min="0" name="rate" id="adjRate" placeholder="Current average cost"></label>
             <label>Warehouse<select name="warehouse_id"><option value="0">— unassigned —</option><?php foreach ($warehouses as $warehouse): ?><option value="<?= e((int) $warehouse['id']) ?>"><?= e($warehouse['name']) ?></option><?php endforeach; ?></select></label>
             <label>Reference<input type="text" name="ref_no" maxlength="120"></label>
@@ -2907,7 +2906,7 @@ $invMoveItemOptions = static function () use ($items, $companyId): string {
                             <span class="mbw-pill tone-amber" title="Stock was recorded but no accounting entry was raised, because this item has no ledgers mapped. Map them in Ledger mapping, then reconcile from Stock Summary.">stock only</span>
                         <?php endif; ?>
                     </td>
-                    <td class="is-numeric"><?= (float) $movement['qty_in'] > 0 ? e(inv_qty_text((float) $movement['qty_in']) . ' ' . $movement['unit']) : '–' ?></td><td class="is-numeric"><?= (float) $movement['qty_out'] > 0 ? e(inv_qty_text((float) $movement['qty_out']) . ' ' . $movement['unit']) : '–' ?></td><td class="is-numeric"><?= e(inv_rate_text((float) $movement['rate'], 4)) ?></td><td class="is-numeric"><?= e(number_format((float) $movement['amount'], 2)) ?></td><td><?= e($movement['ref_no'] ?? '-') ?></td>
+                    <td class="is-numeric"><?= (float) $movement['qty_in'] > 0 ? e(inv_qty_text((float) $movement['qty_in']) . ' ' . $movement['unit']) : '–' ?></td><td class="is-numeric"><?= (float) $movement['qty_out'] > 0 ? e(inv_qty_text((float) $movement['qty_out']) . ' ' . $movement['unit']) : '–' ?></td><td class="is-numeric"><?= e(inv_rate_text((float) $movement['rate'], 4)) ?></td><td class="is-numeric"><?= e(number_format((float) $movement['amount'], 2)) ?></td><td><?= e($movement['ref_no'] ?? '–') ?></td>
                     <?php if (($currentUser['role'] ?? '') === 'admin'): ?>
                         <td style="white-space:nowrap">
                             <?php if (empty($movement['jewellery_stock_txn_id'])
@@ -2920,7 +2919,7 @@ $invMoveItemOptions = static function () use ($items, $companyId): string {
                                         <button type="submit" class="button secondary" title="Reverse this posted movement">Reverse</button>
                                     </form>
                                 <?php else: ?>
-                                    <form method="post" style="display:inline" data-confirm="Delete this <?= e(str_replace('_', ' ', $movement['transaction_type'])) ?> movement of <?= e($movement['sku']) ?> dated <?= e($movement['transaction_date']) ?>? Stock on hand recalculates immediately.">
+                                    <form method="post" style="display:inline" data-confirm="Delete this <?= e(str_replace('_', ' ', $movement['transaction_type'])) ?> movement of <?= e($movement['sku']) ?> dated <?= e(app_date((string) $movement['transaction_date'])) ?>? Stock on hand recalculates immediately.">
                                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><?= $invTaskField ?? '' ?>
                                         <input type="hidden" name="action" value="delete_movement">
                                         <input type="hidden" name="movement_id" value="<?= e((int) $movement['id']) ?>">
@@ -2959,7 +2958,7 @@ $invMoveItemOptions = static function () use ($items, $companyId): string {
                         <td><a href="<?= e(url('admin/production-voucher-view.php?id=' . (int) $order['id'])) ?>"><?= e($order['order_no']) ?></a></td>
                         <td><?= e($order['sku'] . ' - ' . $order['finished_item_name']) ?></td>
                         <td class="is-numeric"><?= e(number_format((float) $order['quantity'], 3)) ?></td>
-                        <td class="is-numeric"><?= e(site_currency_symbol()) ?><?= e(number_format((float) $order['input_cost'], 2)) ?> <small style="color:var(--mbw-muted)">(<?= e((int) $order['input_lines']) ?> lines)</small></td>
+                        <td class="is-numeric"><?= e(money_text((float) $order['input_cost'])) ?> <small style="color:var(--mbw-muted)">(<?= e((int) $order['input_lines']) ?> lines)</small></td>
                         <td><span class="mbw-pill <?= $order['status'] === 'completed' ? 'tone-green' : ($order['status'] === 'cancelled' ? 'tone-red' : 'tone-amber') ?>"><?= e(str_replace('_', ' ', ucfirst($order['status']))) ?></span></td>
                         <td><?= e(app_date($order['started_on'] ?? '')) ?></td>
                         <td><?= e(app_date($order['completed_on'] ?? '')) ?></td>

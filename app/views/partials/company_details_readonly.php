@@ -2,7 +2,7 @@
  <div class="mbw-card-head"><h2>Company details</h2><div class="actions"><a class="button secondary" href="<?= e(url($settingsRoute)) ?>">Fiscal years</a><?php if ($platformShell): ?><a class="button secondary" href="<?= e(url('platform/index.php')) ?>">Back to companies</a><?php endif; ?></div></div>
  <dl class="company-detail-grid">
  <?php $detailFields = ['Company name'=>$companyProfile['name'],'Company code'=>$companyProfile['code'],'PAN'=>setting('company_pan','',false,$settingsCompanyId),'Email'=>setting('support_email','',false,$settingsCompanyId),'Phone'=>setting('support_phone','',false,$settingsCompanyId),'Address'=>setting('office_address','',false,$settingsCompanyId),'Registered address'=>setting('registered_address','',false,$settingsCompanyId)]; ?>
- <?php foreach ($detailFields as $label=>$value): ?><div><dt><?= e($label) ?></dt><dd><?= e($value !== '' ? $value : '—') ?></dd></div><?php endforeach; ?>
+ <?php foreach ($detailFields as $label=>$value): ?><div><dt><?= e($label) ?></dt><dd><?= e($value !== '' ? $value : '–') ?></dd></div><?php endforeach; ?>
  <?php if ($detailOwner): ?><div><dt>Company owner</dt><dd><?= e($detailOwner['name']) ?></dd></div><div><dt>Login email</dt><dd><?= e($detailOwner['email']) ?></dd></div><?php endif; ?>
  <?php if (!empty($companyProfile['logo_path'])): ?><div><dt>Logo</dt><dd><img class="company-logo-preview" src="<?= e(url($companyProfile['logo_path'])) ?>" alt="Company logo" width="96" height="64"></dd></div><?php endif; ?>
  </dl>

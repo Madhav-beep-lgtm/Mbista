@@ -510,7 +510,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
             security_event('asset_acquisition_posted', 'success', 'Acquisition voucher posted retrospectively for asset #' . $assetId . '.', $companyId, $userId);
             log_activity('fixed_asset', $assetId, 'acquisition_posted', 'Acquisition voucher FA-ACQ-' . $asset['asset_code'] . ' (' . number_format($amount, 2) . ') posted retrospectively.', $userId);
-            flash('success', 'Acquisition voucher FA-ACQ-' . $asset['asset_code'] . ' posted: Dr ' . ($costLedger['name'] ?? 'Asset cost') . ' / Cr ' . ($creditLedger['name'] ?? 'funding') . ' ' . site_currency_symbol() . number_format($amount, 2) . '.');
+            flash('success', 'Acquisition voucher FA-ACQ-' . $asset['asset_code'] . ' posted: Dr ' . ($costLedger['name'] ?? 'Asset cost') . ' / Cr ' . ($creditLedger['name'] ?? 'funding') . ' ' . money_text($amount) . '.');
         } catch (Throwable $e) {
             flash('error', 'Could not post the acquisition: ' . $e->getMessage());
         }
@@ -587,7 +587,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             security_event('asset_acquisition_posted', 'success', 'Acquisition voucher ' . $voucherNo . ' posted for asset #' . $assetId . '.', $companyId, $userId);
             log_activity('fixed_asset', $assetId, 'acquisition_posted', 'Acquisition voucher ' . $voucherNo . ' (' . number_format((float) $draft['total_amount'], 2) . ') posted.', $userId);
-            flash('success', 'Posted as voucher ' . $voucherNo . ' — ' . site_currency_symbol() . number_format((float) $draft['total_amount'], 2) . ' now in the ledger.');
+            flash('success', 'Posted as voucher ' . $voucherNo . ' — ' . money_text((float) $draft['total_amount']) . ' now in the ledger.');
         }
         redirect('admin/fixed-assets.php?view=' . $assetId);
     }
@@ -645,7 +645,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->commit();
             security_event('asset_cost_added', 'success', 'Additional cost ' . number_format($amount, 2) . ' capitalized on asset #' . (int) $asset['id'] . '.', $companyId, $userId);
             log_activity('fixed_asset', (int) $asset['id'], 'cost_added', 'Additional cost ' . number_format($amount, 2) . ' capitalized.', $userId);
-            flash('success', 'Additional cost ' . site_currency_symbol() . number_format($amount, 2) . ' capitalized onto ' . $asset['asset_code'] . '.');
+            flash('success', 'Additional cost ' . money_text($amount) . ' capitalized onto ' . $asset['asset_code'] . '.');
         } catch (Throwable $e) { if (db()->inTransaction()) { db()->rollBack(); } flash('error', 'Could not add cost: ' . $e->getMessage()); }
         redirect('admin/fixed-assets.php?view=' . (int) $asset['id']);
     }
@@ -743,7 +743,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($postedCount === 0) {
                 flash('error', 'Nothing was charged for ' . $runFrom . ' to ' . $runTo . '.' . ($blocked !== [] ? ' Held up: ' . implode('; ', array_unique($blocked)) . '.' : ' Every month in the window is already charged.'));
             } else {
-                flash('success', $postedCount . ' monthly charge(s) posted for ' . $runFrom . ' to ' . $runTo . ', totalling ' . site_currency_symbol() . number_format($postedValue, 2) . '.' . ($blocked !== [] ? ' Held up: ' . implode('; ', array_unique($blocked)) . '.' : ''));
+                flash('success', $postedCount . ' monthly charge(s) posted for ' . $runFrom . ' to ' . $runTo . ', totalling ' . money_text((float) $postedValue) . '.' . ($blocked !== [] ? ' Held up: ' . implode('; ', array_unique($blocked)) . '.' : ''));
             }
         } catch (Throwable $e) {
             if (db()->inTransaction()) { db()->rollBack(); }
@@ -830,7 +830,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->commit();
             security_event('asset_depreciation_posted', 'success', 'Depreciation posted for asset #' . (int) $asset['id'] . '.', $companyId, $userId);
             log_activity('fixed_asset', (int) $asset['id'], 'depreciation_posted', 'Depreciation period ' . $periodNo . ' posted (' . number_format($charge, 2) . ').', $userId);
-            flash('success', 'Depreciation posted for ' . $asset['asset_code'] . ': ' . site_currency_symbol() . number_format($charge, 2) . ' (Dr Depreciation expense / Cr Accumulated depreciation). Carrying amount now ' . site_currency_symbol() . number_format($newCarrying, 2) . '.');
+            flash('success', 'Depreciation posted for ' . $asset['asset_code'] . ': ' . money_text((float) $charge) . ' (Dr Depreciation expense / Cr Accumulated depreciation). Carrying amount now ' . money_text((float) $newCarrying) . '.');
         } catch (Throwable $e) {
             if (db()->inTransaction()) { db()->rollBack(); }
             flash('error', 'Could not post depreciation: ' . $e->getMessage());
@@ -847,7 +847,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $carrying = (float) $asset['carrying_amount'];
         $imp = fa_impairment($carrying, $fvlcd, $viu);
         if ($imp['impairment'] <= 0) {
-            flash('error', 'No impairment: recoverable amount (' . site_currency_symbol() . number_format($imp['recoverable'], 2) . ') is at or above the carrying amount.');
+            flash('error', 'No impairment: recoverable amount (' . money_text((float) $imp['recoverable']) . ') is at or above the carrying amount.');
             redirect('admin/fixed-assets.php?view=' . (int) $asset['id']);
         }
         $lossL = fa_resolve_mapping($companyId, 'impairment_loss', (int) $asset['id']);
@@ -888,7 +888,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->commit();
             security_event('asset_impairment_posted', 'success', 'Impairment posted for asset #' . (int) $asset['id'] . '.', $companyId, $userId);
             log_activity('fixed_asset', (int) $asset['id'], 'impairment', 'Impairment ' . number_format($imp['impairment'], 2) . ' posted.', $userId);
-            flash('success', 'Impairment posted: ' . site_currency_symbol() . number_format($imp['impairment'], 2) . ' (Dr Impairment loss / Cr Accumulated impairment). Carrying amount now ' . site_currency_symbol() . number_format($imp['revised_carrying'], 2) . '.');
+            flash('success', 'Impairment posted: ' . money_text((float) $imp['impairment']) . ' (Dr Impairment loss / Cr Accumulated impairment). Carrying amount now ' . money_text((float) $imp['revised_carrying']) . '.');
         } catch (Throwable $e) { if (db()->inTransaction()) { db()->rollBack(); } flash('error', 'Could not post impairment: ' . $e->getMessage()); }
         redirect('admin/fixed-assets.php?view=' . (int) $asset['id']);
     }
@@ -956,7 +956,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->commit();
             security_event('asset_impairment_reversed', 'success', 'Impairment reversal ' . number_format($reversalAmount, 2) . ' posted for asset #' . (int) $asset['id'] . '.', $companyId, $userId);
             log_activity('fixed_asset', (int) $asset['id'], 'impairment_reversed', 'Impairment reversal ' . number_format($reversalAmount, 2) . ' posted.', $userId);
-            flash('success', 'Impairment reversal posted: ' . site_currency_symbol() . number_format($reversalAmount, 2) . ' (Dr Accumulated impairment / Cr Impairment reversal income). Carrying amount now ' . site_currency_symbol() . number_format($revisedCarrying, 2) . '.');
+            flash('success', 'Impairment reversal posted: ' . money_text((float) $reversalAmount) . ' (Dr Accumulated impairment / Cr Impairment reversal income). Carrying amount now ' . money_text((float) $revisedCarrying) . '.');
         } catch (Throwable $e) { if (db()->inTransaction()) { db()->rollBack(); } flash('error', 'Could not reverse impairment: ' . $e->getMessage()); }
         redirect('admin/fixed-assets.php?view=' . (int) $asset['id']);
     }
@@ -975,7 +975,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $lossL = fa_resolve_mapping($companyId, 'impairment_loss', (int) $asset['id']);
             $accL = fa_resolve_mapping($companyId, 'accumulated_impairment', (int) $asset['id']);
             if (!$lossL || !$accL) {
-                flash('error', 'Set the Impairment Loss and Accumulated Impairment ledgers in "This asset posts to" on this asset\'s page before classifying — the write-down of ' . site_currency_symbol() . number_format($hfs['impairment'], 2) . ' cannot post without them.');
+                flash('error', 'Set the Impairment Loss and Accumulated Impairment ledgers in "This asset posts to" on this asset\'s page before classifying — the write-down of ' . money_text((float) $hfs['impairment']) . ' cannot post without them.');
                 redirect('admin/fixed-assets.php?view=' . (int) $asset['id']);
             }
         }
@@ -1004,7 +1004,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->commit();
             security_event('asset_held_for_sale', 'success', 'Asset #' . (int) $asset['id'] . ' classified held-for-sale.', $companyId, $userId);
             log_activity('fixed_asset', (int) $asset['id'], 'held_for_sale', 'Classified held for sale.', $userId);
-            flash('success', 'Classified as held for sale at ' . site_currency_symbol() . number_format($hfs['measured'], 2) . ' (lower of carrying and FV less costs to sell). Depreciation stops (IFRS 5).' . ($hfs['impairment'] > 0 ? ' Impairment ' . site_currency_symbol() . number_format($hfs['impairment'], 2) . ' posted.' : ''));
+            flash('success', 'Classified as held for sale at ' . money_text((float) $hfs['measured']) . ' (lower of carrying and FV less costs to sell). Depreciation stops (IFRS 5).' . ($hfs['impairment'] > 0 ? ' Impairment ' . money_text((float) $hfs['impairment']) . ' posted.' : ''));
         } catch (Throwable $e) { if (db()->inTransaction()) { db()->rollBack(); } flash('error', 'Could not classify: ' . $e->getMessage()); }
         redirect('admin/fixed-assets.php?view=' . (int) $asset['id']);
     }
@@ -1084,7 +1084,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->commit();
             security_event('asset_disposed', 'success', 'Asset #' . (int) $asset['id'] . ' disposed.', $companyId, $userId);
             log_activity('fixed_asset', (int) $asset['id'], 'disposed', 'Asset disposed (' . ($gainLoss >= 0 ? 'gain' : 'loss') . ' ' . number_format(abs($gainLoss), 2) . ').', $userId);
-            flash('success', 'Asset disposed. Proceeds ' . site_currency_symbol() . number_format($proceeds, 2) . ', carrying ' . site_currency_symbol() . number_format($carrying, 2) . ', ' . ($gainLoss >= 0 ? 'gain ' : 'loss ') . site_currency_symbol() . number_format(abs($gainLoss), 2) . '.');
+            flash('success', 'Asset disposed. Proceeds ' . money_text((float) $proceeds) . ', carrying ' . money_text((float) $carrying) . ', ' . ($gainLoss >= 0 ? 'gain ' : 'loss ') . money_text((float) abs($gainLoss)) . '.');
         } catch (Throwable $e) { if (db()->inTransaction()) { db()->rollBack(); } flash('error', 'Could not dispose: ' . $e->getMessage()); }
         redirect('admin/fixed-assets.php?view=' . (int) $asset['id']);
     }
@@ -1607,7 +1607,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->commit();
             security_event('asset_borrowing_cost', 'success', 'Borrowing cost ' . number_format($interest, 2) . ' capitalized on CWIP asset #' . $assetId . '.', $companyId, $userId);
             log_activity('fixed_asset', $assetId, 'borrowing_cost_capitalized', 'Borrowing cost ' . number_format($interest, 2) . ' capitalized (IAS 23).', $userId);
-            flash('success', 'Borrowing cost ' . site_currency_symbol() . number_format($interest, 2) . ' capitalized onto ' . $asset['asset_code'] . ' (Dr Capital WIP / Cr ' . ($creditLedger['name'] ?? 'funding') . ').');
+            flash('success', 'Borrowing cost ' . money_text((float) $interest) . ' capitalized onto ' . $asset['asset_code'] . ' (Dr Capital WIP / Cr ' . ($creditLedger['name'] ?? 'funding') . ').');
         } catch (Throwable $e) {
             if (db()->inTransaction()) {
                 db()->rollBack();
@@ -1719,7 +1719,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->commit();
             security_event('lease_created', 'success', 'Lease created for asset/ROU #' . $rouAssetId . '.', $companyId, $userId);
             log_activity('lease', $leaseId, 'created', 'Lease ' . $ref . ' created (ROU ' . number_format($rou, 2) . ').', $userId);
-            flash('success', 'Lease ' . $ref . ' created. ROU asset ROU-' . $ref . ' = ' . site_currency_symbol() . number_format($rou, 2) . ' with a ' . $term . '-month liability schedule.' . (($rouL && $liabL) ? ' Commencement voucher posted (Dr ' . ($rouL['name'] ?? 'RoU') . ' / Cr ' . ($liabL['name'] ?? 'Lease liability') . ').' : ' NOT posted — set the RoU asset and Lease liability ledgers on the RoU asset\'s page, then re-create the lease.'));
+            flash('success', 'Lease ' . $ref . ' created. ROU asset ROU-' . $ref . ' = ' . money_text((float) $rou) . ' with a ' . $term . '-month liability schedule.' . (($rouL && $liabL) ? ' Commencement voucher posted (Dr ' . ($rouL['name'] ?? 'RoU') . ' / Cr ' . ($liabL['name'] ?? 'Lease liability') . ').' : ' NOT posted — set the RoU asset and Lease liability ledgers on the RoU asset\'s page, then re-create the lease.'));
         } catch (Throwable $e) { if (db()->inTransaction()) { db()->rollBack(); } flash('error', 'Could not create lease: ' . $e->getMessage()); }
         redirect('admin/fixed-assets.php?view=leases');
     }
@@ -1807,7 +1807,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->commit();
             security_event('lease_period_posted', 'success', 'Lease period ' . $line['period_no'] . ' posted for lease #' . (int) $line['lease_id'] . '.', $companyId, $userId);
             log_activity('lease', (int) $line['lease_id'], 'period_posted', 'Lease period ' . $line['period_no'] . ' posted (interest ' . number_format($interest, 2) . ', payment ' . number_format($payment, 2) . ').', $userId);
-            flash('success', 'Lease period ' . $line['period_no'] . ' posted: interest ' . site_currency_symbol() . number_format($interest, 2) . ', payment ' . site_currency_symbol() . number_format($payment, 2) . '.');
+            flash('success', 'Lease period ' . $line['period_no'] . ' posted: interest ' . money_text((float) $interest) . ', payment ' . money_text((float) $payment) . '.');
         } catch (Throwable $e) { if (db()->inTransaction()) { db()->rollBack(); } flash('error', 'Could not post lease period: ' . $e->getMessage()); }
         redirect('admin/fixed-assets.php?view=leases&lease_id=' . (int) $line['lease_id']);
     }
@@ -1934,7 +1934,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db()->commit();
             security_event('lease_modified', 'success', 'Lease #' . $leaseId . ' modified (liability ' . number_format($outstanding, 2) . ' → ' . number_format($newPv, 2) . ').', $companyId, $userId);
             log_activity('lease', $leaseId, 'modified', 'Lease modified: payment ' . number_format($newPayment, 2) . ', remaining term ' . $newRemainingTerm . 'm, rate ' . number_format($newRateAnnual, 2) . '%. Liability ' . number_format($outstanding, 2) . ' → ' . number_format($newPv, 2) . '.' . ($modGain > 0 ? ' Modification gain ' . number_format($modGain, 2) . '.' : ''), $userId);
-            flash('success', 'Lease modified. Liability remeasured from ' . site_currency_symbol() . number_format($outstanding, 2) . ' to ' . site_currency_symbol() . number_format($newPv, 2) . ($delta >= 0 ? ' (RoU increased ' : ' (RoU/P&L decreased ') . site_currency_symbol() . number_format(abs($delta), 2) . '). Remaining schedule regenerated over ' . $newRemainingTerm . ' months.');
+            flash('success', 'Lease modified. Liability remeasured from ' . money_text((float) $outstanding) . ' to ' . money_text((float) $newPv) . ($delta >= 0 ? ' (RoU increased ' : ' (RoU/P&L decreased ') . money_text((float) abs($delta)) . '). Remaining schedule regenerated over ' . $newRemainingTerm . ' months.');
         } catch (Throwable $e) {
             if (db()->inTransaction()) {
                 db()->rollBack();
@@ -2195,9 +2195,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 <?php if (company_module_enabled('fixed_assets')): ?>
 <section class="mbw-kpi-grid" aria-label="Fixed asset overview">
     <div class="mbw-kpi"><div><span class="mbw-kpi-label">Assets</span><div class="mbw-kpi-value"><?= e((string) count($assets)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Registered</span></span></div><span class="mbw-chip tone-blue"><?= icon('companies') ?></span></div>
-    <div class="mbw-kpi"><div><span class="mbw-kpi-label">Gross Cost</span><div class="mbw-kpi-value"><?= e(site_currency_symbol()) ?><?= e(number_format($totalCost, 2)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Original cost</span></span></div><span class="mbw-chip tone-green"><?= icon('wallet') ?></span></div>
-    <div class="mbw-kpi"><div><span class="mbw-kpi-label">Accumulated Dep.</span><div class="mbw-kpi-value"><?= e(site_currency_symbol()) ?><?= e(number_format($totalAccum + $totalImpair, 2)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Dep. + impairment</span></span></div><span class="mbw-chip tone-amber"><?= icon('download') ?></span></div>
-    <div class="mbw-kpi"><div><span class="mbw-kpi-label">Carrying Amount</span><div class="mbw-kpi-value"><?= e(site_currency_symbol()) ?><?= e(number_format($totalCarrying, 2)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Net book value</span></span></div><span class="mbw-chip tone-teal"><?= icon('reports') ?></span></div>
+    <div class="mbw-kpi"><div><span class="mbw-kpi-label">Gross Cost</span><div class="mbw-kpi-value"><?= e(money_text((float) $totalCost)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Original cost</span></span></div><span class="mbw-chip tone-green"><?= icon('wallet') ?></span></div>
+    <div class="mbw-kpi"><div><span class="mbw-kpi-label">Accumulated Dep.</span><div class="mbw-kpi-value"><?= e(money_text($totalAccum + $totalImpair)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Dep. + impairment</span></span></div><span class="mbw-chip tone-amber"><?= icon('download') ?></span></div>
+    <div class="mbw-kpi"><div><span class="mbw-kpi-label">Carrying Amount</span><div class="mbw-kpi-value"><?= e(money_text((float) $totalCarrying)) ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs">Net book value</span></span></div><span class="mbw-chip tone-teal"><?= icon('reports') ?></span></div>
 </section>
 
 <?php endif; ?>
@@ -2289,7 +2289,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     </label>
 
                     <div class="workspace-span-2 fa-model-meta">
-                        <span>Last approved: <?= e((string) ($modelRow['approved_at'] ?? 'Not yet approved')) ?></span>
+                        <span>Last approved: <?= e(app_date_time((string) ($modelRow['approved_at'] ?? '')) ?: 'Not yet approved') ?></span>
                         <button type="submit"><?= icon('settings') ?> Save class model</button>
                     </div>
                 </form>
@@ -2388,7 +2388,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <span class="fa-eyebrow"><?= e($revaluationBatch['batch_no']) ?></span>
                         <h2><?= e($assetClasses[$revaluationBatch['asset_class']] ?? $revaluationBatch['asset_class']) ?></h2>
                         <p>
-                            Revaluation date <?= e($revaluationBatch['revaluation_date']) ?>.
+                            Revaluation date <?= e(app_date((string) $revaluationBatch['revaluation_date'])) ?>.
                             Valuer <?= e($revaluationBatch['valuer_name']) ?>.
                         </p>
                     </div>
@@ -2554,13 +2554,13 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                                         name="line[<?= e((int) $line['id']) ?>][remarks]"
                                                         value="<?= e((string) ($line['remarks'] ?? '')) ?>">
                                                 <?php else: ?>
-                                                    <?= e((string) ($line['remarks'] ?? '—')) ?>
+                                                    <?= e((string) ($line['remarks'] ?? '–')) ?>
                                                 <?php endif; ?>
                                             </td>
                                             <?php if ($batchApproved): ?>
                                                 <td class="align-right"><?= e(number_format((float) $line['pnl_effect'], 2)) ?></td>
                                                 <td class="align-right"><?= e(number_format((float) $line['oci_effect'], 2)) ?></td>
-                                                <td><?= $line['voucher_id'] ? '#' . e((int) $line['voucher_id']) : '—' ?></td>
+                                                <td><?= $line['voucher_id'] ? '#' . e((int) $line['voucher_id']) : '–' ?></td>
                                             <?php endif; ?>
                                         </tr>
                                     <?php endforeach; ?>
@@ -2720,7 +2720,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                 <?php foreach ($revaluationBatches as $batchRow): ?>
                                     <tr>
                                         <td><strong><?= e($batchRow['batch_no']) ?></strong></td>
-                                        <td><?= e($batchRow['revaluation_date']) ?></td>
+                                        <td><?= e(app_date((string) $batchRow['revaluation_date'])) ?></td>
                                         <td><?= e($assetClasses[$batchRow['asset_class']] ?? $batchRow['asset_class']) ?></td>
                                         <td class="align-right"><?= e((int) $batchRow['asset_count']) ?></td>
                                         <td class="align-right"><?= e(number_format((float) $batchRow['previous_total'], 2)) ?></td>
@@ -2805,7 +2805,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="action" value="post_lease_period">
                     <input type="hidden" name="line_id" value="<?= e((int) $nextUnposted['id']) ?>">
-                    <button type="submit"><?= icon('accounting') ?>Post period <?= e((string) $nextUnposted['period_no']) ?> (interest <?= e(site_currency_symbol()) ?><?= e(number_format((float) $nextUnposted['interest'], 2)) ?> + principal <?= e(site_currency_symbol()) ?><?= e(number_format((float) $nextUnposted['principal'], 2)) ?>)</button>
+                    <button type="submit"><?= icon('accounting') ?>Post period <?= e((string) $nextUnposted['period_no']) ?> (interest <?= e(money_text((float) $nextUnposted['interest'])) ?> + principal <?= e(money_text((float) $nextUnposted['principal'])) ?>)</button>
                 </form>
             <?php else: ?>
                 
@@ -2832,7 +2832,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <?php foreach ($leaseLines as $ln): ?>
                         <tr>
                             <td><?= e((string) $ln['period_no']) ?></td>
-                            <td><?= e($ln['period_date']) ?></td>
+                            <td><?= e(app_date((string) $ln['period_date'])) ?></td>
                             <td class="align-right"><?= e(number_format((float) $ln['opening'], 2)) ?></td>
                             <td class="align-right"><?= e(number_format((float) $ln['interest'], 2)) ?></td>
                             <td class="align-right"><?= e(number_format((float) $ln['payment'], 2)) ?></td>
@@ -2909,7 +2909,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <thead><tr><th>Ref</th><th>ROU asset</th><th class="align-right">Initial liability</th><th class="align-right">ROU initial</th><th>Term</th><th>Rate</th><th>Status</th><th></th></tr></thead>
             <tbody>
                 <?php foreach ($leases as $l): ?>
-                    <tr><td><?= e($l['contract_ref']) ?></td><td><?= e($l['asset_code'] ?? '—') ?></td>
+                    <tr><td><?= e($l['contract_ref']) ?></td><td><?= e($l['asset_code'] ?? '–') ?></td>
                         <td class="align-right"><?= e(number_format((float) $l['initial_liability'], 2)) ?></td>
                         <td class="align-right"><?= e(number_format((float) $l['rou_initial'], 2)) ?></td>
                         <td><?= e((string) (int) $l['term_months']) ?>m</td><td><?= e(number_format((float) $l['discount_rate_annual'], 2)) ?>%</td>
@@ -3007,17 +3007,17 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <?php $detailModel = $classMeasurementModels[(string) $detailAsset['asset_class']] ?? fa_class_measurement_model($companyId, (string) $detailAsset['asset_class']); ?>
                 <p><strong>Measurement model:</strong> <span class="mbw-pill <?= (string) $detailModel['measurement_model'] === 'revaluation' ? 'tone-blue' : 'tone-gray' ?>"><?= e(fa_measurement_model_label($detailModel)) ?></span></p>
                 <p><strong>Method:</strong> <?= e($methods[$detailAsset['depreciation_method']] ?? $detailAsset['depreciation_method']) ?></p>
-                <p><strong>Cost:</strong> <?= e(site_currency_symbol()) ?><?= e(number_format((float) $detailAsset['cost'], 2)) ?></p>
-                <p><strong>Residual:</strong> <?= e(site_currency_symbol()) ?><?= e(number_format((float) $detailAsset['residual_value'], 2)) ?></p>
+                <p><strong>Cost:</strong> <?= e(money_text((float) $detailAsset['cost'])) ?></p>
+                <p><strong>Residual:</strong> <?= e(money_text((float) $detailAsset['residual_value'])) ?></p>
                 <p><strong>Useful life:</strong> <?= e((string) (int) $detailAsset['useful_life_months']) ?> months</p>
-                <p><strong>Available for use:</strong> <?= e($detailAsset['available_for_use_date'] ?? '—') ?></p>
+                <p><strong>Available for use:</strong> <?= e(app_date((string) ($detailAsset['available_for_use_date'] ?? '')) ?: '–') ?></p>
             </div>
             <div class="card">
-                <p><strong>Accumulated depreciation:</strong> <?= e(site_currency_symbol()) ?><?= e(number_format((float) $detailAsset['accumulated_depreciation'], 2)) ?></p>
-                <p><strong>Accumulated impairment:</strong> <?= e(site_currency_symbol()) ?><?= e(number_format((float) $detailAsset['accumulated_impairment'], 2)) ?></p>
-                <p><strong>Carrying amount:</strong> <?= e(site_currency_symbol()) ?><?= e(number_format((float) $detailAsset['carrying_amount'], 2)) ?></p>
+                <p><strong>Accumulated depreciation:</strong> <?= e(money_text((float) $detailAsset['accumulated_depreciation'])) ?></p>
+                <p><strong>Accumulated impairment:</strong> <?= e(money_text((float) $detailAsset['accumulated_impairment'])) ?></p>
+                <p><strong>Carrying amount:</strong> <?= e(money_text((float) $detailAsset['carrying_amount'])) ?></p>
                 <p><strong>Status:</strong> <span class="mbw-pill tone-blue"><?= e(str_replace('_', ' ', (string) $detailAsset['status'])) ?></span></p>
-                <p><strong>Next monthly charge:</strong> <?= e(site_currency_symbol()) ?><?= e(number_format($charge, 2)) ?></p>
+                <p><strong>Next monthly charge:</strong> <?= e(money_text((float) $charge)) ?></p>
                 <?php if ($charge > 0 && (string) $detailAsset['status'] !== 'held_for_sale' && (string) $detailAsset['status'] !== 'disposed'): ?>
                     <form method="post" style="margin-top:8px;display:grid;gap:8px">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -3197,11 +3197,11 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <thead><tr><th>Period</th><th>Date</th><th class="align-right">Depreciation</th><th class="align-right">Accumulated</th><th class="align-right">Carrying</th><th>Voucher</th></tr></thead>
             <tbody>
                 <?php foreach ($schedule as $s): ?>
-                    <tr><td><?= e((string) $s['period_no']) ?></td><td><?= e($s['period_date']) ?></td>
+                    <tr><td><?= e((string) $s['period_no']) ?></td><td><?= e(app_date((string) $s['period_date'])) ?></td>
                         <td class="align-right"><?= e(number_format((float) $s['depreciation'], 2)) ?></td>
                         <td class="align-right"><?= e(number_format((float) $s['accumulated'], 2)) ?></td>
                         <td class="align-right"><?= e(number_format((float) $s['carrying'], 2)) ?></td>
-                        <td><?= $s['voucher_id'] ? '#' . (int) $s['voucher_id'] : '—' ?></td></tr>
+                        <td><?= $s['voucher_id'] ? '#' . (int) $s['voucher_id'] : '–' ?></td></tr>
                 <?php endforeach; ?>
                 <?php if ($schedule === []): ?><tr><td colspan="6" style="text-align:center;color:var(--mbw-muted)">No depreciation posted yet.</td></tr><?php endif; ?>
             </tbody>
@@ -3308,9 +3308,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         </td>
                         <td><?= e((string) $acq['asset_code']) ?><br><span class="frm-optional"><?= e((string) $acq['asset_name']) ?></span></td>
                         <td>
-                            <span class="frm-optional">Purchased</span> <?= e((string) ($acq['voucher_date'] ?? '—')) ?><br>
-                            <span class="frm-optional">Posting</span> <?= e((string) ($acq['posting_date'] ?? '—')) ?><br>
-                            <span class="frm-optional">In use</span> <?= e((string) ($acq['available_for_use_date'] ?? '—')) ?>
+                            <span class="frm-optional">Purchased</span> <?= e(app_date((string) ($acq['voucher_date'] ?? '')) ?: '–') ?><br>
+                            <span class="frm-optional">Posting</span> <?= e(app_date((string) ($acq['posting_date'] ?? '')) ?: '–') ?><br>
+                            <span class="frm-optional">In use</span> <?= e(app_date((string) ($acq['available_for_use_date'] ?? '')) ?: '–') ?>
                         </td>
                         <td>
                             <?php foreach (($acqLines[(int) $acq['id']] ?? []) as $line): ?>
@@ -3394,7 +3394,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                         <summary><?= count($plan['months']) ?></summary>
                                         <div style="font-size:11px;text-align:left;padding-top:4px">
                                             <?php foreach ($plan['months'] as $month): ?>
-                                                <div><?= e($month['period_date']) ?> — <?= e(number_format((float) $month['charge'], 2)) ?></div>
+                                                <div><?= e(app_date((string) $month['period_date'])) ?> — <?= e(number_format((float) $month['charge'], 2)) ?></div>
                                             <?php endforeach; ?>
                                         </div>
                                     </details>
@@ -3598,7 +3598,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <tr>
                             <td><?= e($r['code']) ?></td>
                             <td><?= e($r['name']) ?></td>
-                            <td><?= e($r['category'] !== '' ? $r['category'] : '—') ?></td>
+                            <td><?= e($r['category'] !== '' ? $r['category'] : '–') ?></td>
                             <td><?= e($assetClasses[$r['class']] ?? $r['class']) ?></td>
                             <td><?php if ($r['tax_pool'] !== ''): ?><span class="mbw-pill tone-gray">Pool <?= e(strtoupper($r['tax_pool'])) ?></span><?php else: ?><span style="color:var(--mbw-muted)">not set</span><?php endif; ?></td>
                             <?php $rowModel = $classMeasurementModels[$r['class']] ?? fa_class_measurement_model($companyId, $r['class']); ?>
@@ -3619,7 +3619,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                             <td class="align-right"><?= e($money($r['reval_closing'])) ?></td>
                             <td class="align-right">
                                 <?php if ($r['gain_loss'] === null): ?>
-                                    <span style="color:var(--mbw-muted)"><?= $r['sold_in_window'] ? 'not recorded' : '—' ?></span>
+                                    <span style="color:var(--mbw-muted)"><?= $r['sold_in_window'] ? 'not recorded' : '–' ?></span>
                                 <?php else: ?>
                                     <span style="color:<?= $r['gain_loss'] >= 0 ? 'var(--mbw-green,#15803d)' : 'var(--mbw-red,#b91c1c)' ?>"><?= e(number_format($r['gain_loss'], 2)) ?></span>
                                 <?php endif; ?>

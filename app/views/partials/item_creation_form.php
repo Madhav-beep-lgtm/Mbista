@@ -28,7 +28,7 @@
                   // still accepts what does not. ?>
             <label>Category
                 <select name="category_id" required>
-                    <option value="">—</option>
+                    <option value="">–</option>
                     <?php foreach (inv_categories_list($companyId) as $categoryRow): ?>
                         <option value="<?= (int) $categoryRow['id'] ?>" <?= (int) ($editItem['category_id'] ?? 0) === $categoryRow['id'] ? 'selected' : '' ?>><?= e($categoryRow['name']) ?></option>
                     <?php endforeach; ?>
@@ -37,7 +37,7 @@
             <label>Status<select name="status"><option value="active" <?= ($editItem['status'] ?? 'active') === 'active' ? 'selected' : '' ?>>Active</option><option value="inactive" <?= ($editItem['status'] ?? '') === 'inactive' ? 'selected' : '' ?>>Inactive</option></select></label>
             <label>Unit
                 <select name="unit_id" required>
-                    <option value="">—</option>
+                    <option value="">–</option>
                     <?php foreach (inv_units_list($companyId) as $unitRow): ?>
                         <option value="<?= (int) $unitRow['id'] ?>" <?= (int) ($editItem['unit_id'] ?? 0) === $unitRow['id'] ? 'selected' : '' ?>><?= e($unitRow['name']) ?></option>
                     <?php endforeach; ?>

@@ -32,13 +32,10 @@ function jw_page_styles(): void
 function jw_page_head(string $title, string $subtitle = '', string $iconName = 'coins', string $aside = ''): void
 {
     jw_page_styles();
+    // The breadcrumb names the page; this line only says what it is for.
     ?>
-    <div class="jw-page-head">
-        <div class="jw-page-head-icon" aria-hidden="true"><?= icon($iconName) ?></div>
-        <div class="jw-page-head-text">
-            <h1><?= e($title) ?></h1>
-            <?php if ($subtitle !== ''): ?><p><?= e($subtitle) ?></p><?php endif; ?>
-        </div>
+    <div class="jw-page-line">
+        <p><?= e($subtitle !== '' ? $subtitle : $title) ?></p>
         <?php if ($aside !== ''): ?>
             <div class="jw-page-head-aside"><?= $aside ?></div>
         <?php endif; ?>

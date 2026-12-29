@@ -31,7 +31,7 @@ if ($requestedFiscalYearId > 0 && $requestedFiscalYearId !== (int) $fiscalYear['
 }
 $fiscalYearId = (int) $fiscalYear['id'];
 $currency = site_currency_symbol();
-$fmtMoney = static fn (float $amount): string => $currency . number_format($amount, 2);
+$fmtMoney = static fn (float $amount): string => money_text($amount, $currency);
 
 // Per-company matrix: the firm + Altiora and every company in its group.
 $groupEntries = group_dashboard_companies($fiscalYearId);

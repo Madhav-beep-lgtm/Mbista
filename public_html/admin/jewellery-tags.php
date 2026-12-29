@@ -193,7 +193,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <td><?= e((string) $row['name']) ?></td>
                         <td><?= e((string) ($row['purity_code'] ?? '')) ?></td>
                         <td class="num"><?= e(number_format((float) $row['gross_weight'], 3)) ?> <?= e($unit) ?></td>
-                        <td class="num"><?= (float) $row['stone_weight'] > 0 ? e(number_format((float) $row['stone_weight'], 3)) : '—' ?></td>
+                        <td class="num"><?= (float) $row['stone_weight'] > 0 ? e(number_format((float) $row['stone_weight'], 3)) : '–' ?></td>
                         <td class="num"><?= e(number_format((float) $row['net_weight'], 3)) ?> <?= e($unit) ?></td>
                         <td style="white-space:nowrap">
                             <button type="button" class="button secondary" data-zpl-url="<?= e(url('admin/jewellery-tags.php?zpl=items&items=' . $id)) ?>">Print</button>

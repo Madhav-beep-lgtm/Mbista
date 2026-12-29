@@ -29,7 +29,7 @@ include __DIR__ . '/../app/views/partials/header.php';
             <article class="card package-card <?= (int) $plan['sort_order'] === 1 ? 'featured' : '' ?>">
                 <div class="badge"><?= e(ucfirst($plan['billing_cycle'])) ?> billing</div>
                 <h3><?= e($plan['name']) ?></h3>
-                <div class="price"><?= e(site_currency_symbol()) ?><?= e(number_format((float) $plan['price'], 2)) ?> <small>/ <?= e($plan['billing_cycle']) ?></small></div>
+                <div class="price"><?= e(money_text((float) $plan['price'])) ?> <small>/ <?= e($plan['billing_cycle']) ?></small></div>
                 <ul class="package-list">
                     <li><?= e($plan['disk_space_gb']) ?> GB disk space</li>
                     <li><?= e($plan['bandwidth_gb']) ?> GB bandwidth</li>

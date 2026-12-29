@@ -1367,7 +1367,7 @@ function jewellery_output_export_rows(array $rows, string $currency = ''): array
             'Fine Weight' => number_format((float) ($row['received_fine_weight'] ?? 0), 4, '.', ''),
             'Purity' => (string) ($row['purity_code'] ?? ''),
             'Wastage (fine)' => number_format((float) ($row['wastage_fine_weight'] ?? 0), 4, '.', ''),
-            'Making Charge' => $currency . number_format((float) ($row['making_amount'] ?? 0), 2),
+            'Making Charge' => money_text((float) ($row['making_amount'] ?? 0), $currency),
             'Remarks' => (string) ($row['remark'] ?? ''),
         ];
     }
@@ -1512,8 +1512,8 @@ function jewellery_wage_statement(array $receipt, float $dayRate = 0.0): array
 function jewellery_wage_rate_note(array $statement, string $currency = ''): string
 {
     return match ((string) $statement['rate_basis']) {
-        'issue' => 'at ' . $currency . number_format((float) $statement['fine_rate'], 2) . ' per fine — the rate this metal went out at',
-        'board' => 'at ' . $currency . number_format((float) $statement['fine_rate'], 2) . ' per fine — today\'s board rate, as no metal was issued',
+        'issue' => 'at ' . money_text((float) $statement['fine_rate'], $currency) . ' per fine — the rate this metal went out at',
+        'board' => 'at ' . money_text((float) $statement['fine_rate'], $currency) . ' per fine — today\'s board rate, as no metal was issued',
         default => 'no gold rate available, so the wage stands in ' . ($currency !== '' ? 'rupees' : 'money') . ' alone',
     };
 }
@@ -1528,7 +1528,7 @@ function jewellery_assign_making_charge_label(array $row, string $currency = '')
 
     return match ((string) ($row['making_basis'] ?? 'flat')) {
         'percent_of_metal' => rtrim(rtrim(number_format($rate, 2), '0'), '.') . '% of metal',
-        'per_unit_weight' => $currency . number_format($rate, 2) . ' per ' . (string) ($row['unit_code'] ?? 'unit'),
-        default => 'Flat ' . $currency . number_format($rate, 2),
+        'per_unit_weight' => money_text((float) $rate, $currency) . ' per ' . (string) ($row['unit_code'] ?? 'unit'),
+        default => 'Flat ' . money_text((float) $rate, $currency),
     };
 }

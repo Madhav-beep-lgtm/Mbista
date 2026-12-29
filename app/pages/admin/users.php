@@ -989,7 +989,7 @@ $userCards = [
 <section class="mbw-card uw-directory-card">
     <form method="get" class="mbw-filter-bar" id="users-filter-form">
         <label class="search-filter">Name, email, phone or company
-            <input type="search" name="q" value="<?= e($search) ?>">
+            <input type="search" name="q" value="<?= e($search) ?>" placeholder="Name, email or phone">
         </label>
         <label>Type
             <select name="role">
@@ -1399,7 +1399,7 @@ $userCards = [
                                         <td><?= e($kycTypeLabels[$kycDoc['document_type']] ?? $kycDoc['document_type']) ?></td>
                                         <td>
                                             <a href="<?= e(url('admin/kyc-document.php?id=' . (int) $kycDoc['id'])) ?>" target="_blank" rel="noopener"><?= e($kycDoc['original_filename'] ?? 'Document') ?></a>
-                                            <br><small class="muted"><?= e(number_format(((int) $kycDoc['file_size']) / 1024, 0)) ?> KB &middot; uploaded <?= e($kycDoc['uploaded_at']) ?></small>
+                                            <br><small class="muted"><?= e(number_format(((int) $kycDoc['file_size']) / 1024, 0)) ?> KB &middot; uploaded <?= e(app_date_time((string) $kycDoc['uploaded_at'])) ?></small>
                                         </td>
                                         <td>
                                             <?php $kycTone = $kycDoc['verification_status'] === 'verified' ? 'tone-green' : ($kycDoc['verification_status'] === 'rejected' ? 'tone-red' : 'tone-amber'); ?>
@@ -1409,8 +1409,8 @@ $userCards = [
                                             <?php endif; ?>
                                         </td>
                                         <td>
-                                            <?= e($kycDoc['verified_by_name'] ?? '-') ?>
-                                            <?php if (!empty($kycDoc['verified_at'])): ?><br><small class="muted"><?= e($kycDoc['verified_at']) ?></small><?php endif; ?>
+                                            <?= e($kycDoc['verified_by_name'] ?? '–') ?>
+                                            <?php if (!empty($kycDoc['verified_at'])): ?><br><small class="muted"><?= e(app_date_time((string) $kycDoc['verified_at'])) ?></small><?php endif; ?>
                                         </td>
                                         <td>
                                             <form method="post" style="display: grid; gap: 6px; max-width: 220px; margin: 0;">
@@ -1459,7 +1459,7 @@ $userCards = [
                                 <td><?= e($log['action']) ?></td>
                                 <td><?= e($log['details'] ?? '') ?></td>
                                 <td><?= e($log['actor_name'] ?? 'System') ?></td>
-                                <td><?= e($log['created_at']) ?></td>
+                                <td><?= e(app_date_time((string) $log['created_at'])) ?></td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>

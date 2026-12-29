@@ -707,7 +707,7 @@ function attendance_request_result_email(int $id): void
             return;
         }
         $approved = $request['status'] === 'approved';
-        $html = '<p>Hello ' . e((string) $request['staff_name']) . ',</p><p>Your request for <strong>' . e(date('d M Y', strtotime((string) $request['attendance_date'])))
+        $html = '<p>Hello ' . e((string) $request['staff_name']) . ',</p><p>Your request for <strong>' . e(app_date((string) $request['attendance_date']))
             . '</strong> was <strong style="color:' . ($approved ? '#15803d' : '#b91c1c') . '">' . e((string) $request['status']) . '</strong>'
             . (!empty($request['reviewer_name']) ? ' by ' . e((string) $request['reviewer_name']) : '') . '.</p>'
             . (!empty($request['reviewer_remarks']) ? '<p>Reply: ' . nl2br(e((string) $request['reviewer_remarks'])) . '</p>' : '')

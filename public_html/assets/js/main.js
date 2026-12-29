@@ -2,21 +2,50 @@ document.addEventListener('DOMContentLoaded', () => {
   const isApplicationPage = document.body.classList.contains('admin-layout')
     || document.body.classList.contains('accounting-reference-layout');
 
+  // Ordinary fields have a label, so example text in them only gets in the
+  // way. A search box keeps its hint: it says what can be searched.
   if (isApplicationPage) {
     document.querySelectorAll('input[placeholder], textarea[placeholder]').forEach((field) => {
-      if (field.closest('.chat-app')) { return; }
+      if (field.closest('.chat-app') || field.matches('[type="search"], [name="q"], [name="search"]')) { return; }
       field.removeAttribute('placeholder');
     });
   }
 
+  // A plain scroll box with a table in it is a list like any other.
+  if (isApplicationPage) {
+    document.querySelectorAll('div[style*="overflow-x"] > table').forEach((table) => {
+      table.parentElement.classList.add('plain-tablewrap');
+    });
+  }
+
   const tableWrappers = document.querySelectorAll(
-    '.mbw-tablewrap, .rc-table-scroll, .table-responsive, .reference-table-wrap, .inv-item-grid-scroll'
+    '.mbw-tablewrap, .rc-table-scroll, .table-responsive, .reference-table-wrap, .inv-item-grid-scroll, .plain-tablewrap, .att-scroll'
   );
 
   tableWrappers.forEach((wrapper, tableIndex) => {
     const table = wrapper.querySelector('table');
-    if (!table || table.matches('.frm-entries, .vch-table, .jw-lines')
-      || table.querySelector('tbody select, tbody textarea, tbody input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])')) {
+    if (!table || table.matches('.frm-entries, .vch-table, .jw-lines')) {
+      return;
+    }
+
+    // Long words wrap inside their column, so they never push the amounts off
+    // the screen. Figures, dates and buttons stay on one line.
+    table.querySelectorAll('tbody td').forEach((cell) => {
+      const text = cell.textContent.replace(/\s+/g, ' ').trim();
+      if (text.length > 22 && /[a-z]{3}/i.test(text) && !cell.querySelector('button, form, input, select, .button, .actions, .row-menu')) {
+        cell.classList.add('cell-wrap');
+      }
+    });
+    table.classList.add('fit-list');
+    table.classList.toggle('dense-list', table.querySelectorAll('thead tr:last-child th').length >= 7);
+
+    // A table you type into stays a table. A small form inside one row, or a
+    // window opened from it, does not make it one.
+    const typedInto = Array.from(table.querySelectorAll('tbody select, tbody textarea, tbody input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])')).some((control) => {
+      const form = control.closest('form');
+      return !(form && table.contains(form)) && !control.hasAttribute('form') && !control.closest('dialog, .modal-overlay');
+    });
+    if (typedInto || table.querySelector('tbody td[rowspan]')) {
       return;
     }
 
@@ -29,24 +58,26 @@ document.addEventListener('DOMContentLoaded', () => {
     const recordIndex = headings.findIndex((heading) => /^(#|sn|no\.?|record|voucher|code|item code)$/i.test(heading));
     const statusIndex = headings.findIndex((heading) => /^(status|state)$/i.test(heading));
 
-    table.querySelectorAll('tbody tr').forEach((row) => {
-      Array.from(row.children).forEach((cell, cellIndex) => {
-        const heading = headings[cellIndex] || '';
-        cell.dataset.label = heading;
-
-        if (cellIndex === (recordIndex >= 0 ? recordIndex : 0)) {
-          cell.dataset.cardTitle = '';
-        }
-        if (cellIndex === statusIndex) {
-          cell.dataset.statusCell = '';
-        }
-        if (/^(narration|remarks|description|notes?)$/i.test(heading)) {
-          cell.classList.add('free-text-cell');
-          const fullText = cell.textContent.replace(/\s+/g, ' ').trim();
-          if (fullText !== '') {
-            cell.title = fullText;
+    table.querySelectorAll('tbody tr, tfoot tr').forEach((row) => {
+      // A report writes its own labels: its headings can span two rows.
+      if (row.querySelector('[data-label]') !== null) {
+        return;
+      }
+      let columnIndex = 0;
+      Array.from(row.children).forEach((cell) => {
+        const span = cell.colSpan || 1;
+        if (span === 1) {
+          cell.dataset.label = headings[columnIndex] || '';
+          if (row.parentElement.tagName === 'TBODY') {
+            if (columnIndex === (recordIndex >= 0 ? recordIndex : 0)) {
+              cell.dataset.cardTitle = '';
+            }
+            if (columnIndex === statusIndex && !cell.querySelector('form, select')) {
+              cell.dataset.statusCell = '';
+            }
           }
         }
+        columnIndex += span;
       });
     });
     table.classList.add('responsive-list');
@@ -56,6 +87,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     table.classList.add('wide-list');
+    if (wrapper.classList.contains('plain-tablewrap')) {
+      return;
+    }
     const secondaryIndexes = headings
       .map((heading, index) => index)
       .filter((index) => index > 5 && index !== statusIndex && index !== headings.length - 1);
@@ -116,6 +150,20 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
     applyColumnMode(columnMode);
+  });
+
+  // Voucher lines carry their heading with them, for the stacked phone layout.
+  document.querySelectorAll('.vch-grid table.frm-entries').forEach((table) => {
+    const names = Array.from(table.querySelectorAll('thead th')).map((heading) => heading.textContent.replace('*', '').replace(/\s+/g, ' ').trim());
+    const body = table.tBodies[0];
+    if (!body) {
+      return;
+    }
+    const label = () => Array.from(body.rows).forEach((row) => {
+      Array.from(row.cells).forEach((cell, index) => { cell.dataset.label = names[index] || ''; });
+    });
+    label();
+    new MutationObserver(label).observe(body, { childList: true });
   });
 
   const year = document.querySelector('[data-year]');

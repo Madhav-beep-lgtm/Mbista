@@ -49,12 +49,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // historical dates; every step is reported back.
         require_permission('accounting', 'post');
         $rec = sr_reconcile_stock_to_gl($companyId, $userId, isset($_POST['zero_direct_openings']));
-        $msg = 'Reconciliation run — before: stock ' . $sym . number_format($rec['before']['subledger'], 2) . ' vs GL ' . $sym . number_format($rec['before']['gl'], 2)
-            . ' · after: stock ' . $sym . number_format($rec['after']['subledger'], 2) . ' vs GL ' . $sym . number_format($rec['after']['gl'], 2) . '. '
+        $msg = 'Reconciliation run — before: stock ' . money_text((float) $rec['before']['subledger'], $sym) . ' vs GL ' . money_text((float) $rec['before']['gl'], $sym)
+            . ' · after: stock ' . money_text((float) $rec['after']['subledger'], $sym) . ' vs GL ' . money_text((float) $rec['after']['gl'], $sym) . '. '
             . 'Posted: ' . $rec['openings']['posted'] . ' opening voucher(s), '
-            . $rec['movements']['posted'] . ' movement voucher(s) (' . $sym . number_format($rec['movements']['posted_value'], 2) . '), '
+            . $rec['movements']['posted'] . ' movement voucher(s) (' . money_text((float) $rec['movements']['posted_value'], $sym) . '), '
             . $rec['production']['posted'] . ' production journal(s)'
-            . ($rec['direct_openings']['zeroed'] > 0 ? ', zeroed ' . $rec['direct_openings']['zeroed'] . ' duplicate direct opening(s) (' . $sym . number_format($rec['direct_openings']['value'], 2) . ')' : '') . '.';
+            . ($rec['direct_openings']['zeroed'] > 0 ? ', zeroed ' . $rec['direct_openings']['zeroed'] . ' duplicate direct opening(s) (' . money_text((float) $rec['direct_openings']['value'], $sym) . ')' : '') . '.';
         $issues = array_merge(
             $rec['openings']['notes'],
             array_map(static fn (array $s): string => $s['sku'] . '#' . $s['txn'] . ': ' . $s['reason'], $rec['movements']['skipped']),
@@ -66,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $msg .= $rec['reconciled']
             ? ' ✔ RECONCILED — stock and GL now match.'
-            : ' Remaining difference ' . $sym . number_format($rec['difference'], 2) . ' — open Reports Center → Inventory-to-GL Reconciliation for the cause rows.';
+            : ' Remaining difference ' . money_text((float) $rec['difference'], $sym) . ' — open Reports Center → Inventory-to-GL Reconciliation for the cause rows.';
         log_activity('inventory_item', $companyId, 'stock_gl_reconcile', $msg, $userId);
         security_event('inventory_movement_posted', 'success', 'Stock-to-GL reconciliation run.', $companyId, $userId);
         flash($rec['reconciled'] ? 'success' : 'error', $msg);
@@ -116,8 +116,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $chargeLabel = $chargeTo === 'cogs' ? 'Cost of Goods Sold' : 'Inventory Loss';
             $msg = 'Counted closing stock posted for ' . $countDate . ' (' . sc_scope_label($companyId, $countScope) . '): '
                 . $posted['posted'] . ' difference(s) recorded, ' . $posted['agreed'] . ' item(s) counted and already correct. '
-                . $chargeLabel . ' charged ' . $sym . number_format($posted['charged'], 2)
-                . ($posted['credited'] > 0 ? ', credited back ' . $sym . number_format($posted['credited'], 2) . ' for stock found over' : '') . '.';
+                . $chargeLabel . ' charged ' . money_text((float) $posted['charged'], $sym)
+                . ($posted['credited'] > 0 ? ', credited back ' . money_text((float) $posted['credited'], $sym) . ' for stock found over' : '') . '.';
             if ($posted['skipped'] !== []) {
                 $msg .= ' Left unposted: ' . implode(' | ', array_slice($posted['skipped'], 0, 4))
                     . (count($posted['skipped']) > 4 ? ' +' . (count($posted['skipped']) - 4) . ' more' : '') . '.';
@@ -488,7 +488,7 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
                 account, but points at <strong><?= e($gap['ledger_name']) ?></strong><?= $gap['ledger_code'] !== '' ? ' (' . e($gap['ledger_code']) . ')' : '' ?>,
                 which is <?= e(inv_nature_article($gap['actual'])) ?> account.
                 <?php if (abs($gap['posted']) > 0.004): ?>
-                    <?= e($sym . number_format(abs($gap['posted']), 2)) ?> has already been posted there.
+                    <?= e(money_text((float) abs($gap['posted']), $sym)) ?> has already been posted there.
                 <?php endif; ?>
                 <?php if ($gap['item_sku'] !== ''): ?><br><small>Items: <?= e($gap['item_sku']) ?></small><?php endif; ?>
             </li>
@@ -605,14 +605,14 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
             <span class="mbw-pill <?= $countSummary['open'] > 0 ? 'tone-amber' : 'tone-blue' ?>"><?= (int) $countSummary['open'] ?> pending</span>
             <?php if ($countSummary['shortfall_qty'] > 0): ?>
-                <span class="mbw-pill tone-red">Shortfall <?= e($sym . number_format($countSummary['shortfall_value'], 2)) ?></span>
+                <span class="mbw-pill tone-red">Shortfall <?= e(money_text((float) $countSummary['shortfall_value'], $sym)) ?></span>
             <?php endif; ?>
             <?php if ($countSummary['surplus_qty'] > 0): ?>
-                <span class="mbw-pill tone-green">Surplus <?= e($sym . number_format($countSummary['surplus_value'], 2)) ?></span>
+                <span class="mbw-pill tone-green">Surplus <?= e(money_text((float) $countSummary['surplus_value'], $sym)) ?></span>
             <?php endif; ?>
             <?php if ($countSummary['posted'] > 0): ?>
                 <span class="mbw-pill tone-green"><?= (int) $countSummary['posted'] ?> posted
-                    (<?= (int) $countSummary['agreed'] ?> agreed with the books) · charged <?= e($sym . number_format($countSummary['posted_charged'], 2)) ?><?= $countSummary['posted_credited'] > 0 ? ', credited ' . e($sym . number_format($countSummary['posted_credited'], 2)) : '' ?></span>
+                    (<?= (int) $countSummary['agreed'] ?> agreed with the books) · charged <?= e(money_text((float) $countSummary['posted_charged'], $sym)) ?><?= $countSummary['posted_credited'] > 0 ? ', credited ' . e(money_text((float) $countSummary['posted_credited'], $sym)) : '' ?></span>
             <?php endif; ?>
         </div>
         <?php if ($canPostCount && $countSummary['open'] > 0): ?>
@@ -744,7 +744,7 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
                 <tr style="background:var(--mbw-soft,#eef5f0);font-weight:700">
                     <td colspan="18"><?= icon('inventory') ?> <?= e($stockSub['label']) ?> — <?= (int) $stockSub['count'] ?> item(s)</td>
                     <td colspan="2" class="grp-close"></td>
-                    <td class="is-numeric grp-close"><?= e($sym . number_format($stockSub['closing'], 2)) ?></td>
+                    <td class="is-numeric grp-close"><?= e(money_text((float) $stockSub['closing'], $sym)) ?></td>
                     <td colspan="3" class="grp-count"></td>
                     <td colspan="3" class="grp-other" style="font-weight:500;color:var(--mbw-muted)">closing stock value</td>
                     <?php if ($showJw): ?><td colspan="<?= $jwCount ?>" class="grp-jw"></td><?php endif; ?>
@@ -758,7 +758,7 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
                     <td colspan="18"><?= icon('contracts') ?> <?= e($sub['label']) ?> — <?= (int) $sub['count'] ?> item(s)
                         <?php if ((int) $r['ledger_id'] > 0): ?><a class="mbw-view-all" style="margin-left:8px" href="<?= e(url('admin/ledgers.php?ledger_id=' . (int) $r['ledger_id'])) ?>">open GL ledger →</a><?php endif; ?></td>
                     <td colspan="2" class="grp-close"></td>
-                    <td class="is-numeric grp-close"><?= e($sym . number_format($sub['closing'], 2)) ?></td>
+                    <td class="is-numeric grp-close"><?= e(money_text((float) $sub['closing'], $sym)) ?></td>
                     <td colspan="3" class="grp-count"></td>
                     <td colspan="3" class="grp-other" style="font-weight:500;color:var(--mbw-muted)">= trial-balance line</td>
                     <?php if ($showJw): ?><td colspan="<?= $jwCount ?>" class="grp-jw"></td><?php endif; ?>
@@ -835,13 +835,13 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
             <?php if ($rows !== []): ?>
             <tr class="ssr-totals">
                 <td colspan="6">Total value</td>
-                <td colspan="2" class="grp-open"></td><td class="is-numeric grp-open"><?= e($sym . number_format($totals['opening_amount'], 2)) ?></td>
-                <td colspan="2" class="grp-in"></td><td class="is-numeric grp-in"><?= e($sym . number_format($totals['in_amount'], 2)) ?></td>
-                <td colspan="2" class="grp-out"></td><td class="is-numeric grp-out"><?= e($sym . number_format($totals['out_amount'], 2)) ?></td>
-                <td colspan="2" class="grp-dmg"></td><td class="is-numeric grp-dmg"><?= e($sym . number_format($totals['damage_amount'], 2)) ?></td>
-                <td colspan="2" class="grp-close"></td><td class="is-numeric grp-close"><?= e($sym . number_format($totals['closing_amount'], 2)) ?></td>
+                <td colspan="2" class="grp-open"></td><td class="is-numeric grp-open"><?= e(money_text((float) $totals['opening_amount'], $sym)) ?></td>
+                <td colspan="2" class="grp-in"></td><td class="is-numeric grp-in"><?= e(money_text((float) $totals['in_amount'], $sym)) ?></td>
+                <td colspan="2" class="grp-out"></td><td class="is-numeric grp-out"><?= e(money_text((float) $totals['out_amount'], $sym)) ?></td>
+                <td colspan="2" class="grp-dmg"></td><td class="is-numeric grp-dmg"><?= e(money_text((float) $totals['damage_amount'], $sym)) ?></td>
+                <td colspan="2" class="grp-close"></td><td class="is-numeric grp-close"><?= e(money_text((float) $totals['closing_amount'], $sym)) ?></td>
                 <td colspan="2" class="grp-count"></td>
-                <td class="is-numeric grp-count" title="The difference still waiting to be posted. Posted rows are excluded."><?= e($sym . number_format($totals['count_variance_amount'], 2)) ?></td>
+                <td class="is-numeric grp-count" title="The difference still waiting to be posted. Posted rows are excluded."><?= e(money_text((float) $totals['count_variance_amount'], $sym)) ?></td>
                 <td colspan="3" class="grp-other"></td>
                 <?php if ($showJw): foreach ($jwColumns as [, $jwKey, $jwKind]): ?>
                     <td class="grp-jw<?= $jwKind === 'weight' ? ' is-numeric' : '' ?>"><?= $jwKind === 'weight'
@@ -934,7 +934,7 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
         <h2><?= icon('reconcile') ?>Stock Reconciliation</h2>
         <div class="mbw-card-tools">
             <span class="mbw-pill <?= abs($glDiff) < 0.01 ? 'tone-green' : 'tone-red' ?>">
-                Stock <?= e($sym . number_format($subNow, 2)) ?> vs GL <?= e($sym . number_format($glNow, 2)) ?><?= abs($glDiff) < 0.01 ? ' — matched' : ' — off by ' . e($sym . number_format($glDiff, 2)) ?>
+                Stock <?= e(money_text((float) $subNow, $sym)) ?> vs GL <?= e(money_text((float) $glNow, $sym)) ?><?= abs($glDiff) < 0.01 ? ' — matched' : ' — off by ' . e(money_text((float) $glDiff, $sym)) ?>
             </span>
         </div>
     </div>
@@ -943,8 +943,8 @@ $mappingGaps = inventory_mapping_nature_gaps($companyId);
     <?php else: ?>
         <p style="margin:0 0 10px;color:var(--mbw-muted);font-size:12.5px">
             Posts what the stock subledger holds and the books do not, at historical cost:
-            <?= (int) $glGap['openings'] ?> opening-stock voucher(s) worth <?= e($sym . number_format($glGap['openings_value'], 2)) ?> ·
-            <?= (int) $glGap['movements'] ?> movement voucher(s) worth <?= e($sym . number_format($glGap['movements_value'], 2)) ?> ·
+            <?= (int) $glGap['openings'] ?> opening-stock voucher(s) worth <?= e(money_text((float) $glGap['openings_value'], $sym)) ?> ·
+            <?= (int) $glGap['movements'] ?> movement voucher(s) worth <?= e(money_text((float) $glGap['movements_value'], $sym)) ?> ·
             <?= (int) $glGap['manufacturing'] ?> manufacturing row(s) via retro production journal.
         </p>
         <form method="post" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"

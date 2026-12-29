@@ -668,7 +668,7 @@ $reportPager = static function (int $page, int $count, int $total) use ($reportP
                         <?php if ($bif['per_bill']): ?>
                             <td><?= e(app_date((string) $g['sale_date'])) ?></td>
                             <td><?= e((string) $g['bill_name']) ?></td>
-                            <td><?= (string) $g['ref_no'] !== '' ? e((string) $g['ref_no']) : '—' ?></td>
+                            <td><?= (string) $g['ref_no'] !== '' ? e((string) $g['ref_no']) : '–' ?></td>
                             <td><span class="mbw-pill tone-green"><?= e(ucfirst((string) $g['status'])) ?></span></td>
                         <?php endif; ?>
                         <td class="is-numeric"><?= $fmt((float) $g['pieces'], 3) ?></td>
@@ -725,7 +725,7 @@ $reportPager = static function (int $page, int $count, int $total) use ($reportP
                         <td class="is-numeric"><?= $fmt((float) $r['metal_amount']) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $r['making_amount']) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $r['stone_side']) ?></td>
-                        <td class="is-numeric"><?= (float) $r['vat_amount'] > 0 ? $fmt((float) $r['vat_amount']) . '<br>' : '—' ?></td>
+                        <td class="is-numeric"><?= (float) $r['vat_amount'] > 0 ? $fmt((float) $r['vat_amount']) . '<br>' : '–' ?></td>
                         <td class="is-numeric"><?= $fmt((float) $r['cogs_amount']) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $r['gross_profit']) ?></td>
                     </tr>
@@ -847,7 +847,7 @@ $reportPager = static function (int $page, int $count, int $total) use ($reportP
                         <td class="is-numeric"><strong><?= $fmt((float) $r['closing_fine'], 4) ?></strong></td>
                         <td class="is-numeric"><strong><?= $fmt((float) $r['closing_value']) ?></strong></td>
                         <td class="is-numeric"><?= $fmt((float) $r['own_fine'], 4) ?></td>
-                        <td class="is-numeric"><?= (float) $r['with_others_fine'] > 0 ? '<span class="mbw-pill tone-amber">' . $fmt((float) $r['with_others_fine'], 4) . '</span>' : '—' ?></td>
+                        <td class="is-numeric"><?= (float) $r['with_others_fine'] > 0 ? '<span class="mbw-pill tone-amber">' . $fmt((float) $r['with_others_fine'], 4) . '</span>' : '–' ?></td>
                         <td class="is-numeric"><?= $fmt((float) $r['avg_fine_rate']) ?></td>
                     </tr>
                 <?php endforeach; ?>
@@ -920,7 +920,7 @@ $reportPager = static function (int $page, int $count, int $total) use ($reportP
                             <td><?= e(app_date((string) $r['doc_date'])) ?></td>
                             <td><?= e($r['doc_no']) ?></td>
                             <td><?= e($r['party_label']) ?></td>
-                            <td><?= e((string) ($r['pan_no'] ?? '—')) ?></td>
+                            <td><?= e((string) ($r['pan_no'] ?? '–')) ?></td>
                             <td><?= e($r['item_code']) ?></td>
                             <td><?= e(str_replace('_', ' ', (string) $r['vat_base'])) ?></td>
                             <td class="is-numeric"><?= $fmt((float) $r['taxable_amount']) ?></td>
@@ -950,7 +950,7 @@ $reportPager = static function (int $page, int $count, int $total) use ($reportP
                         <td class="is-numeric"><?= $fmt((float) $w['received_fine'], 4) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $w['wastage_fine'], 4) ?></td>
                         <td class="is-numeric"><?= $w['wastage_pct'] === null ? '—' : $fmt((float) $w['wastage_pct'], 3) . '%' ?></td>
-                        <td class="is-numeric"><?= (float) $w['excess_fine'] > 0 ? '<span class="mbw-pill tone-red">' . $fmt((float) $w['excess_fine'], 4) . '</span>' : '—' ?></td>
+                        <td class="is-numeric"><?= (float) $w['excess_fine'] > 0 ? '<span class="mbw-pill tone-red">' . $fmt((float) $w['excess_fine'], 4) . '</span>' : '–' ?></td>
                         <td class="is-numeric"><?= $fmt((float) $w['making_amount']) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $w['recovery_amount']) ?></td>
                         <td class="is-numeric"><strong><?= $fmt((float) $w['net_payable']) ?></strong></td>
@@ -1185,7 +1185,7 @@ $reportPager = static function (int $page, int $count, int $total) use ($reportP
                     <tr>
                         <td><a href="<?= e(url('admin/jewellery-workshop.php?view=orders&edit=' . (int) $r['id'])) ?>"><?= e($r['order_no']) ?></a></td>
                         <td><?= e($r['party_label']) ?></td>
-                        <td><?= e($r['phone'] !== '' ? $r['phone'] : '—') ?></td>
+                        <td><?= e($r['phone'] !== '' ? $r['phone'] : '–') ?></td>
                         <td><?= e(app_date((string) $r['order_date'])) ?></td>
                         <td><?= e(app_date((string) $r['delivery_date'])) ?></td>
                         <td class="is-numeric">
@@ -1243,9 +1243,9 @@ $reportPager = static function (int $page, int $count, int $total) use ($reportP
                         <td class="is-numeric"><?= $fmt((float) $r['advance_held']) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $r['advance_applied']) ?><?php
                             if ((float) $r['advance_unapplied'] > 0.005): ?><br><small class="tone-amber"><?= $fmt((float) $r['advance_unapplied']) ?> unapplied</small><?php endif; ?></td>
-                        <td><?= $r['sale_no'] !== null ? e((string) $r['sale_no']) : '—' ?></td>
-                        <td class="is-numeric"><?= $r['balance_amount'] !== null ? $fmt((float) $r['balance_amount']) : '—' ?></td>
-                        <td><?= ($r['delivery_date'] ?? null) ? e(app_date((string) $r['delivery_date'])) : '—' ?></td>
+                        <td><?= $r['sale_no'] !== null ? e((string) $r['sale_no']) : '–' ?></td>
+                        <td class="is-numeric"><?= $r['balance_amount'] !== null ? $fmt((float) $r['balance_amount']) : '–' ?></td>
+                        <td><?= ($r['delivery_date'] ?? null) ? e(app_date((string) $r['delivery_date'])) : '–' ?></td>
                         <td><span class="mbw-pill tone-gray"><?= e(ucwords(str_replace('_', ' ', (string) $r['status']))) ?></span></td>
                     </tr>
                 <?php endforeach; ?>
@@ -1306,7 +1306,7 @@ $reportPager = static function (int $page, int $count, int $total) use ($reportP
                             <td><?= e($r['issue_no']) ?></td>
                             <td><?= e(app_date((string) $r['issue_date'])) ?></td>
                             <td><?= e($r['karigar_code']) ?> <small><?= e($r['karigar_name']) ?></small></td>
-                            <td><?= $r['order_no'] !== null ? e((string) $r['order_no']) : '—' ?></td>
+                            <td><?= $r['order_no'] !== null ? e((string) $r['order_no']) : '–' ?></td>
                             <td><?= e($r['item_code']) ?></td>
                             <td><?= e($r['purity_code']) ?></td>
                             <td class="is-numeric"><?= $fmt((float) $r['issued_gross_weight'], 4) ?> <small><?= e($r['unit_code']) ?></small>
@@ -1314,10 +1314,10 @@ $reportPager = static function (int $page, int $count, int $total) use ($reportP
                             <td class="is-numeric"><?php if ($r['receipt_no'] !== null): ?>
                                 <?= $fmt((float) $r['received_gross_weight'], 4) ?>
                                 <br><small><?= $fmt((float) $r['received_fine_weight'], 4) ?> fine</small>
-                            <?php else: ?>—<?php endif; ?></td>
-                            <td class="is-numeric"><?= (float) $r['pending_fine'] > 0 ? '<strong>' . $fmt((float) $r['pending_fine'], 4) . '</strong>' : '—' ?></td>
-                            <td class="is-numeric"><?= $r['wastage_fine_weight'] !== null ? $fmt((float) $r['wastage_fine_weight'], 4) : '—' ?></td>
-                            <td class="is-numeric"><?= $r['making_amount'] !== null ? $fmt((float) $r['making_amount']) : '—' ?></td>
+                            <?php else: ?>–<?php endif; ?></td>
+                            <td class="is-numeric"><?= (float) $r['pending_fine'] > 0 ? '<strong>' . $fmt((float) $r['pending_fine'], 4) . '</strong>' : '–' ?></td>
+                            <td class="is-numeric"><?= $r['wastage_fine_weight'] !== null ? $fmt((float) $r['wastage_fine_weight'], 4) : '–' ?></td>
+                            <td class="is-numeric"><?= $r['making_amount'] !== null ? $fmt((float) $r['making_amount']) : '–' ?></td>
                             <td><span class="mbw-pill <?= (string) $r['status'] === 'issued' ? 'tone-amber' : 'tone-green' ?>"><?= e(ucfirst((string) $r['status'])) ?></span></td>
                         </tr>
                     <?php endforeach; ?>
@@ -1353,7 +1353,7 @@ $reportPager = static function (int $page, int $count, int $total) use ($reportP
                         <td><?= e($r['settlement_no']) ?></td>
                         <td><?= e(app_date((string) $r['settlement_date'])) ?></td>
                         <td><?= e($r['party_label']) ?></td>
-                        <td><?= $r['order_no'] !== null ? e((string) $r['order_no']) : '—' ?></td>
+                        <td><?= $r['order_no'] !== null ? e((string) $r['order_no']) : '–' ?></td>
                         <td><span class="mbw-pill <?= $isRefund ? 'tone-red' : 'tone-green' ?>"><?= $isRefund ? 'Refunded' : 'Received' ?></span></td>
                         <td><?= e(jw_tender_mode_label((string) $r['mode'])) ?><?php if ((string) $r['mode'] === 'metal'): ?>
                             <small><?= e((string) ($r['item_code'] ?? '')) ?> <?= e((string) ($r['purity_code'] ?? '')) ?></small><?php endif; ?></td>
@@ -1423,7 +1423,7 @@ $reportPager = static function (int $page, int $count, int $total) use ($reportP
                         <td class="is-numeric"><?= $fmt((float) $r['karigar_wages']) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $r['wastage_borne']) ?></td>
                         <td class="is-numeric"><strong><?= $fmt((float) $r['profit']) ?></strong></td>
-                        <td class="is-numeric"><?= $r['margin_pct'] !== null ? $fmt((float) $r['margin_pct']) : 'N/A' ?></td>
+                        <td class="is-numeric"><?= $r['margin_pct'] !== null ? $fmt((float) $r['margin_pct']) : '–' ?></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
@@ -1434,7 +1434,7 @@ $reportPager = static function (int $page, int $count, int $total) use ($reportP
                 <th class="is-numeric"><?= $fmt($report['totals']['karigar_wages']) ?></th>
                 <th class="is-numeric"><?= $fmt($report['totals']['wastage_borne']) ?></th>
                 <th class="is-numeric"><?= $fmt($report['totals']['profit']) ?></th>
-                <th class="is-numeric"><?= $report['totals']['margin_pct'] !== null ? $fmt((float) $report['totals']['margin_pct']) : 'N/A' ?></th>
+                <th class="is-numeric"><?= $report['totals']['margin_pct'] !== null ? $fmt((float) $report['totals']['margin_pct']) : '–' ?></th>
             </tr></tfoot>
         </table></div>
     </section>

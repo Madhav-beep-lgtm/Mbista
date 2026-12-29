@@ -279,10 +279,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <td><strong><?= e((string) $row['assignment_no']) ?></strong></td>
                         <td><?= e(trim((string) $row['karigar_code'] . ' — ' . (string) $row['karigar_name'])) ?></td>
                         <?php if ($isCustomer): ?>
-                            <td><?= $row['order_no'] ? '<a class="reference-link" href="' . e(url('admin/jewellery-workshop.php?view=orders&edit=' . (int) $row['order_id'])) . '">' . e((string) $row['order_no']) . '</a>' : '—' ?></td>
+                            <td><?= $row['order_no'] ? '<a class="reference-link" href="' . e(url('admin/jewellery-workshop.php?view=orders&edit=' . (int) $row['order_id'])) . '">' . e((string) $row['order_no']) . '</a>' : '–' ?></td>
                             <td><?= e((string) ($row['customer_name'] ?? '')) ?></td>
                         <?php endif; ?>
-                        <td><?= e((string) ($row['size_design'] ?? '')) ?: '—' ?></td>
+                        <td><?= e((string) ($row['size_design'] ?? '')) ?: '–' ?></td>
                         <td><?= e((string) ($row['expected_ornament'] ?: $row['item_name'] ?? '')) ?></td>
                         <td><?= e(jewellery_assign_categories()[(string) $row['category']] ?? (string) $row['category']) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $row['expected_gross_weight'], 4) ?></td>
@@ -291,7 +291,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <td><?= e((string) ($row['purity_code'] ?? '')) ?></td>
                         <td><?= e(jewellery_assign_making_charge_label($row, $sym)) ?></td>
                         <td><?= e(app_date((string) $row['issue_date'])) ?></td>
-                        <td><?= $row['expected_return_date'] ? e(app_date((string) $row['expected_return_date'])) : '—' ?></td>
+                        <td><?= $row['expected_return_date'] ? e(app_date((string) $row['expected_return_date'])) : '–' ?></td>
                         <td><?= e((string) ($row['notes'] ?? '')) ?></td>
                         <td>
                             <?php

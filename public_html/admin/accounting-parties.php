@@ -436,7 +436,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $paymentLabel = $paymentKind === 'advance' ? 'Supplier advance' : 'Supplier payment';
             security_event('voucher_posted', 'success', $paymentLabel . ' recorded for party #' . $partyId . '.', $companyId, $userId);
             log_activity('supplier_payment', $voucherId, 'recorded', $paymentLabel . ' ' . $voucherNo . ' made to ' . $party['name'] . '.', $userId);
-            flash('success', $paymentLabel . ' ' . $voucherNo . ' of ' . site_currency_symbol() . number_format($amount, 2) . ' recorded for ' . $party['name'] . '.');
+            flash('success', $paymentLabel . ' ' . $voucherNo . ' of ' . money_text($amount) . ' recorded for ' . $party['name'] . '.');
         } catch (Throwable $exception) {
             flash('error', 'Could not record the supplier payment.');
         }
@@ -1314,7 +1314,7 @@ if (isset($_GET['statement']) && $selectedParty) {
         <div class="statement-head">
             <div>
                 <h1><?= e($company['name'] ?? app_name()) ?></h1>
-                <div class="muted">Party statement · Generated <?= e(date('d M Y')) ?> · Period <?= e(date('d M Y', strtotime($fromDate))) ?> to <?= e(date('d M Y', strtotime($toDate))) ?></div>
+                <div class="muted">Party statement · Generated <?= e(date('d M Y')) ?> · Period <?= e(app_date((string) $fromDate)) ?> to <?= e(app_date((string) $toDate)) ?></div>
             </div>
             <div>
                 <strong><?= e($selectedParty['name']) ?></strong><br>
@@ -1332,17 +1332,17 @@ if (isset($_GET['statement']) && $selectedParty) {
                 <?php endif; ?>
                 <?php foreach ($partyLedgerRows as $ledgerRow): ?>
                     <tr>
-                        <td><?= e(date('d M Y', strtotime($ledgerRow['date']))) ?></td>
+                        <td><?= e(app_date((string) $ledgerRow['date'])) ?></td>
                         <td><?= e($ledgerRow['ref']) ?></td>
                         <td><?= e($ledgerRow['label']) ?></td>
-                        <td class="num"><?= $ledgerRow['debit'] > 0 ? e(number_format($ledgerRow['debit'], 2)) : '-' ?></td>
-                        <td class="num"><?= $ledgerRow['credit'] > 0 ? e(number_format($ledgerRow['credit'], 2)) : '-' ?></td>
+                        <td class="num"><?= $ledgerRow['debit'] > 0 ? e(number_format($ledgerRow['debit'], 2)) : '–' ?></td>
+                        <td class="num"><?= $ledgerRow['credit'] > 0 ? e(number_format($ledgerRow['credit'], 2)) : '–' ?></td>
                         <td class="num"><?= e(number_format($ledgerRow['balance'], 2)) ?></td>
                     </tr>
                 <?php endforeach; ?>
                 <tr class="total-row">
                     <td colspan="5">Closing balance (<?= $statementBalance >= 0 ? 'receivable from' : 'payable to' ?> party)</td>
-                    <td class="num"><?= e(site_currency_symbol()) ?><?= e(number_format(abs($statementBalance), 2)) ?></td>
+                    <td class="num"><?= e(money_text((float) abs($statementBalance))) ?></td>
                 </tr>
             </tbody>
         </table>
@@ -1879,14 +1879,14 @@ $tabHeadings = [
                     <?php if ($pagedRows === []): ?><tr><td colspan="11">No invoices match the current filters.</td></tr><?php endif; ?>
                     <?php foreach ($pagedRows as $document): ?>
                         <tr>
-                            <td><?php if (($document['record_kind'] ?? 'invoice') === 'invoice'): ?><input type="checkbox" class="invoice-check" value="<?= e((int) $document['id']) ?>" aria-label="Select <?= e($document['voucher_no']) ?>"><?php else: ?>—<?php endif; ?></td>
+                            <td><?php if (($document['record_kind'] ?? 'invoice') === 'invoice'): ?><input type="checkbox" class="invoice-check" value="<?= e((int) $document['id']) ?>" aria-label="Select <?= e($document['voucher_no']) ?>"><?php else: ?>–<?php endif; ?></td>
                             <td><a class="reference-link" href="<?= e(($document['record_kind'] ?? 'invoice') === 'voucher' ? (string) $document['document_url'] : parties_page_url(['party_id' => (int) ($document['party_id'] ?? 0)])) ?>"><?= e($document['voucher_no']) ?></a></td>
                             <td><?= e($document['party_name'] ?: 'Direct entry') ?></td>
                             <td><span class="mbw-pill tone-blue"><?= e($document['display_type']) ?></span></td>
-                            <td><?= e($document['invoice_date']) ?></td>
-                            <td class="<?= $document['display_status'] === 'Overdue' ? 'text-danger' : '' ?>"><?= e($document['due_date']) ?></td>
-                            <td class="is-numeric"><?= e(site_currency_symbol()) ?><?= e(number_format((float) $document['total_amount'], 2)) ?></td>
-                            <td class="is-numeric"><?= $document['paid_amount'] !== null ? e(site_currency_symbol()) . e(number_format((float) $document['paid_amount'], 2)) : '—' ?></td>
+                            <td><?= e(app_date((string) $document['invoice_date'])) ?></td>
+                            <td class="<?= $document['display_status'] === 'Overdue' ? 'text-danger' : '' ?>"><?= e(app_date((string) $document['due_date'])) ?></td>
+                            <td class="is-numeric"><?= e(money_text((float) $document['total_amount'])) ?></td>
+                            <td class="is-numeric"><?= $document['paid_amount'] !== null ? e(site_currency_symbol()) . e(number_format((float) $document['paid_amount'], 2)) : '–' ?></td>
                             <td class="is-numeric"><?= $document['outstanding_amount'] !== null ? e(site_currency_symbol()) . e(number_format((float) $document['outstanding_amount'], 2)) : 'See ledger' ?></td>
                             <td><span class="mbw-pill tone-<?= e($statusPillTone((string) $document['display_status'])) ?>"><?= e($document['display_status']) ?></span></td>
                             <td><div class="reference-row-actions"><?php if ((int) ($document['party_id'] ?? 0) > 0): ?><a href="<?= e(parties_page_url(['party_id' => (int) $document['party_id'], 'ptab' => 'ledger'])) ?>" title="View party ledger"><?= icon('portal') ?></a><?php endif; ?><?php if (($document['record_kind'] ?? 'invoice') === 'voucher'): ?><a href="<?= e((string) $document['document_url']) ?>" title="Open voucher"><?= icon('journal') ?></a><?php else: ?><a href="<?= e(url('admin/export-invoice.php?id=' . (int) $document['id'])) ?>" title="Export invoice"><?= icon('documents') ?></a><?php endif; ?></div></td>
@@ -1908,10 +1908,10 @@ $tabHeadings = [
                             <td><a class="reference-link" href="<?= e(url('admin/voucher-form.php?edit=' . (int) $bill['id'])) ?>"><?= e($bill['voucher_no']) ?></a></td>
                             <td><?= e($bill['party_name'] ?: 'Direct entry') ?></td>
                             <td><span class="mbw-pill tone-blue"><?= e(match ((string) ($bill['source_type'] ?? '')) { 'jewellery_purchase' => 'Jewellery', 'fixed_asset_acquisition', 'fixed_asset_cost' => 'Fixed Assets', default => 'Accounting' }) ?></span></td>
-                            <td><?= e(date('d M Y', strtotime((string) ($bill['voucher_date'] ?: $bill['created_at'])))) ?></td>
-                            <td><?= e($bill['reference_no'] ?? '-') ?></td>
-                            <td class="is-numeric"><?= e(site_currency_symbol()) ?><?= e(number_format((float) $bill['total_amount'], 2)) ?></td>
-                            <td class="is-numeric <?= ($billOutstanding[(int) $bill['id']] ?? 0) > 0 ? 'text-danger' : '' ?>"><?= e(site_currency_symbol()) ?><?= e(number_format((float) ($billOutstanding[(int) $bill['id']] ?? 0), 2)) ?></td>
+                            <td><?= e(app_date((string) ($bill['voucher_date'] ?: $bill['created_at']))) ?></td>
+                            <td><?= e($bill['reference_no'] ?? '–') ?></td>
+                            <td class="is-numeric"><?= e(money_text((float) $bill['total_amount'])) ?></td>
+                            <td class="is-numeric <?= ($billOutstanding[(int) $bill['id']] ?? 0) > 0 ? 'text-danger' : '' ?>"><?= e(money_text((float) ($billOutstanding[(int) $bill['id']] ?? 0))) ?></td>
                             <td><?= e($bill['narration'] ?? '') ?></td>
                             <td><div class="reference-row-actions"><a href="<?= e(url('admin/voucher-form.php?edit=' . (int) $bill['id'])) ?>" title="Open voucher"><?= icon('journal') ?></a><?php if (($billOutstanding[(int) $bill['id']] ?? 0) > 0): ?><a href="<?= e(parties_page_url(['panel' => 'supplier-payment', 'party_id' => (int) ($bill['party_id'] ?? 0)])) ?>" title="Pay supplier"><?= icon('wallet') ?></a><?php endif; ?></div></td>
                         </tr>
@@ -1995,9 +1995,9 @@ $tabHeadings = [
                                 </td>
 
                                 <td>
-                                    <span><?= e((string) (($party['phone'] ?? '') ?: ($party['email'] ?? '-'))) ?></span>
+                                    <span><?= e((string) (($party['phone'] ?? '') ?: ($party['email'] ?? '–'))) ?></span>
                                     <small class="party-directory-subtext">
-                                        PAN: <?= e((string) (($party['pan_no'] ?? '') ?: '-')) ?>
+                                        PAN: <?= e((string) (($party['pan_no'] ?? '') ?: '–')) ?>
                                     </small>
                                 </td>
 
@@ -2006,11 +2006,11 @@ $tabHeadings = [
                                         <strong><?= e($party['ledger_code']) ?></strong>
                                         <small class="party-directory-subtext">
                                             Balance:
-                                            <?= e(site_currency_symbol()) ?><?= e(number_format(abs((float) ($party['_receivable_balance'] ?? 0)), 2)) ?>
+                                            <?= e(money_text(abs((float) ($party['_receivable_balance'] ?? 0)))) ?>
                                             <?= (float) ($party['_receivable_balance'] ?? 0) > 0 ? 'Dr' : ((float) ($party['_receivable_balance'] ?? 0) < 0 ? 'Cr' : '') ?>
                                         </small>
                                     <?php else: ?>
-                                        <span class="party-directory-empty">—</span>
+                                        <span class="party-directory-empty">–</span>
                                     <?php endif; ?>
                                 </td>
 
@@ -2019,11 +2019,11 @@ $tabHeadings = [
                                         <strong><?= e($party['payable_ledger_code']) ?></strong>
                                         <small class="party-directory-subtext">
                                             Balance:
-                                            <?= e(site_currency_symbol()) ?><?= e(number_format(abs((float) ($party['_payable_balance'] ?? 0)), 2)) ?>
+                                            <?= e(money_text(abs((float) ($party['_payable_balance'] ?? 0)))) ?>
                                             <?= (float) ($party['_payable_balance'] ?? 0) > 0 ? 'Dr' : ((float) ($party['_payable_balance'] ?? 0) < 0 ? 'Cr' : '') ?>
                                         </small>
                                     <?php else: ?>
-                                        <span class="party-directory-empty">—</span>
+                                        <span class="party-directory-empty">–</span>
                                     <?php endif; ?>
                                 </td>
 
@@ -2032,7 +2032,7 @@ $tabHeadings = [
                                         <strong>From customer · <?= e($party['advance_ledger_code']) ?></strong>
                                         <small class="party-directory-subtext">
                                             Balance:
-                                            <?= e(site_currency_symbol()) ?><?= e(number_format(abs((float) ($party['_advance_balance'] ?? 0)), 2)) ?>
+                                            <?= e(money_text(abs((float) ($party['_advance_balance'] ?? 0)))) ?>
                                             <?= (float) ($party['_advance_balance'] ?? 0) > 0 ? 'Dr' : ((float) ($party['_advance_balance'] ?? 0) < 0 ? 'Cr' : '') ?>
                                         </small>
                                     <?php endif; ?>
@@ -2040,12 +2040,12 @@ $tabHeadings = [
                                         <strong>To supplier · <?= e($party['supplier_advance_ledger_code']) ?></strong>
                                         <small class="party-directory-subtext">
                                             Balance:
-                                            <?= e(site_currency_symbol()) ?><?= e(number_format(abs((float) ($party['_supplier_advance_balance'] ?? 0)), 2)) ?>
+                                            <?= e(money_text(abs((float) ($party['_supplier_advance_balance'] ?? 0)))) ?>
                                             <?= (float) ($party['_supplier_advance_balance'] ?? 0) > 0 ? 'Dr' : ((float) ($party['_supplier_advance_balance'] ?? 0) < 0 ? 'Cr' : '') ?>
                                         </small>
                                     <?php endif; ?>
                                     <?php if (empty($party['advance_ledger_code']) && empty($party['supplier_advance_ledger_code'])): ?>
-                                        <span class="party-directory-empty">—</span>
+                                        <span class="party-directory-empty">–</span>
                                     <?php endif; ?>
                                 </td>
 
@@ -2058,14 +2058,14 @@ $tabHeadings = [
                                         </a>
                                         <small class="party-directory-subtext">Sales and purchases</small>
                                     <?php else: ?>
-                                        <span class="party-directory-empty">—</span>
+                                        <span class="party-directory-empty">–</span>
                                         <small class="party-directory-subtext">No activity</small>
                                     <?php endif; ?>
                                 </td>
 
                                 <td class="is-numeric">
                                     <strong>
-                                        <?= e(site_currency_symbol()) ?><?= e(number_format(abs($netBalance), 2)) ?>
+                                        <?= e(money_text((float) abs($netBalance))) ?>
                                     </strong>
                                     <small class="party-directory-subtext <?= $netBalance < 0 ? 'text-danger' : '' ?>">
                                         <?= $netBalance > 0 ? 'Dr' : ($netBalance < 0 ? 'Cr' : 'Settled') ?>
@@ -2161,7 +2161,7 @@ $tabHeadings = [
             <?php if ($ptab === 'profile'): ?>
                 <section>
                     <h4>Contact Details <a href="<?= e(parties_page_url(['edit_id' => (int) $selectedParty['id']])) ?>">Edit</a></h4>
-                    <dl><dt>Contact Person</dt><dd><?= e($selectedParty['name']) ?></dd><dt>Email</dt><dd><?= e($selectedParty['email'] ?? '-') ?></dd><dt>Phone</dt><dd><?= e($selectedParty['phone'] ?? '-') ?></dd><dt>Address</dt><dd><?= e($selectedParty['billing_address'] ?? '-') ?></dd></dl>
+                    <dl><dt>Contact Person</dt><dd><?= e($selectedParty['name']) ?></dd><dt>Email</dt><dd><?= e($selectedParty['email'] ?? '–') ?></dd><dt>Phone</dt><dd><?= e($selectedParty['phone'] ?? '–') ?></dd><dt>Address</dt><dd><?= e($selectedParty['billing_address'] ?? '–') ?></dd></dl>
                 </section>
                 <?php
                 // Suppliers get a purchases-shaped summary; the old card always
@@ -2181,14 +2181,14 @@ $tabHeadings = [
                 ?>
                 <section>
                     <h4>Financial Details</h4>
-                    <dl><dt>Credit Limit</dt><dd><?= e(site_currency_symbol()) ?><?= e(number_format((float) $selectedParty['credit_limit'], 2)) ?></dd><dt>Current Balance</dt><dd class="<?= $partyBalance > 0 ? 'text-danger' : '' ?>"><?= e(site_currency_symbol()) ?><?= e(number_format(abs($partyBalance), 2)) ?> <?= $partyBalance > 0 ? 'Dr' : ($partyBalance < 0 ? 'Cr' : '') ?></dd><dt>PAN / Tax No.</dt><dd><?= e($selectedParty['pan_no'] ?? '-') ?></dd></dl>
+                    <dl><dt>Credit Limit</dt><dd><?= e(money_text((float) $selectedParty['credit_limit'])) ?></dd><dt>Current Balance</dt><dd class="<?= $partyBalance > 0 ? 'text-danger' : '' ?>"><?= e(money_text((float) abs($partyBalance))) ?> <?= $partyBalance > 0 ? 'Dr' : ($partyBalance < 0 ? 'Cr' : '') ?></dd><dt>PAN / Tax No.</dt><dd><?= e($selectedParty['pan_no'] ?? '–') ?></dd></dl>
                 </section>
                 <section>
                     <h4 id="party-ledger">Account Summary <a href="<?= e(parties_page_url(['ptab' => 'ledger', 'party_id' => (int) $selectedParty['id']])) ?>">View Ledger</a></h4>
                     <?php if ($isSupplierParty): ?>
-                        <dl><dt>Total Purchases</dt><dd><?= e(site_currency_symbol()) ?><?= e(number_format($partyBillTotal, 2)) ?></dd><dt>Payments Made</dt><dd><?= e(site_currency_symbol()) ?><?= e(number_format($partyPaymentsMade, 2)) ?></dd><dt>Payable Outstanding</dt><dd class="<?= $partyBillOutstanding > 0 ? 'text-danger' : '' ?>"><?= e(site_currency_symbol()) ?><?= e(number_format($partyBillOutstanding, 2)) ?></dd><dt>Advance Paid</dt><dd><?= e(site_currency_symbol()) ?><?= e(number_format(abs($supplierAdvanceBalance), 2)) ?><?= $supplierAdvanceBalance > 0 ? ' Dr' : ($supplierAdvanceBalance < 0 ? ' Cr' : '') ?></dd><dt>Last Bill</dt><dd><?= e($partyBills !== [] ? date('d M Y', strtotime((string) ($partyBills[0]['voucher_date'] ?: $partyBills[0]['created_at']))) : '-') ?></dd></dl>
+                        <dl><dt>Total Purchases</dt><dd><?= e(money_text((float) $partyBillTotal)) ?></dd><dt>Payments Made</dt><dd><?= e(money_text((float) $partyPaymentsMade)) ?></dd><dt>Payable Outstanding</dt><dd class="<?= $partyBillOutstanding > 0 ? 'text-danger' : '' ?>"><?= e(money_text((float) $partyBillOutstanding)) ?></dd><dt>Advance Paid</dt><dd><?= e(money_text((float) abs($supplierAdvanceBalance))) ?><?= $supplierAdvanceBalance > 0 ? ' Dr' : ($supplierAdvanceBalance < 0 ? ' Cr' : '') ?></dd><dt>Last Bill</dt><dd><?= e($partyBills !== [] ? date('d M Y', strtotime((string) ($partyBills[0]['voucher_date'] ?: $partyBills[0]['created_at']))) : '–') ?></dd></dl>
                     <?php else: ?>
-                        <dl><dt>Total Sales</dt><dd><?= e(site_currency_symbol()) ?><?= e(number_format(array_sum(array_map(static fn (array $row): float => (float) $row['total_amount'], $partyTransactions)), 2)) ?></dd><dt>Payments Received</dt><dd><?= e(site_currency_symbol()) ?><?= e(number_format(array_sum(array_map(static fn (array $row): float => (float) $row['paid_amount'], $partyTransactions)), 2)) ?></dd><dt>Invoice Outstanding</dt><dd class="text-danger"><?= e(site_currency_symbol()) ?><?= e(number_format(array_sum(array_map(static fn (array $row): float => (float) $row['outstanding_amount'], $partyTransactions)), 2)) ?></dd><dt>Advance Held</dt><dd><?= e(site_currency_symbol()) ?><?= e(number_format(abs($partyAdvanceBalance), 2)) ?><?= $partyAdvanceBalance < 0 ? ' Cr' : ($partyAdvanceBalance > 0 ? ' Dr' : '') ?></dd><dt>Last Invoice</dt><dd><?= e($partyTransactions[0]['invoice_date'] ?? '-') ?></dd></dl>
+                        <dl><dt>Total Sales</dt><dd><?= e(money_text(array_sum(array_map(static fn (array $row): float => (float) $row['total_amount'], $partyTransactions)))) ?></dd><dt>Payments Received</dt><dd><?= e(money_text(array_sum(array_map(static fn (array $row): float => (float) $row['paid_amount'], $partyTransactions)))) ?></dd><dt>Invoice Outstanding</dt><dd class="text-danger"><?= e(money_text(array_sum(array_map(static fn (array $row): float => (float) $row['outstanding_amount'], $partyTransactions)))) ?></dd><dt>Advance Held</dt><dd><?= e(money_text((float) abs($partyAdvanceBalance))) ?><?= $partyAdvanceBalance < 0 ? ' Cr' : ($partyAdvanceBalance > 0 ? ' Dr' : '') ?></dd><dt>Last Invoice</dt><dd><?= e($partyTransactions[0]['invoice_date'] ?? '–') ?></dd></dl>
                     <?php endif; ?>
                 </section>
             <?php elseif ($ptab === 'ledger'): ?>
@@ -2205,8 +2205,8 @@ $tabHeadings = [
                                         <td><?= e(date('d M', strtotime($ledgerRow['date']))) ?></td>
                                         <td><?= e($ledgerRow['ref']) ?></td>
                                         <td><?= e($ledgerRow['label']) ?></td>
-                                        <td><?= $ledgerRow['debit'] > 0 ? e(number_format($ledgerRow['debit'], 0)) : '-' ?></td>
-                                        <td><?= $ledgerRow['credit'] > 0 ? e(number_format($ledgerRow['credit'], 0)) : '-' ?></td>
+                                        <td><?= $ledgerRow['debit'] > 0 ? e(number_format($ledgerRow['debit'], 0)) : '–' ?></td>
+                                        <td><?= $ledgerRow['credit'] > 0 ? e(number_format($ledgerRow['credit'], 0)) : '–' ?></td>
                                         <td><?= e(number_format($ledgerRow['balance'], 0)) ?></td>
                                     </tr>
                                 <?php endforeach; ?>
@@ -2224,7 +2224,7 @@ $tabHeadings = [
                             <?php foreach (array_slice($partyTransactions, 0, 12) as $row): ?>
                                 <li>
                                     <a class="reference-link" href="<?= e(($row['record_kind'] ?? 'invoice') === 'voucher' ? (string) $row['document_url'] : url('admin/export-invoice.php?id=' . (int) $row['id'])) ?>"><?= e($row['voucher_no']) ?></a>
-                                    <span><?= e($row['invoice_date']) ?> · <?= e(site_currency_symbol()) ?><?= e(number_format((float) $row['total_amount'], 2)) ?></span>
+                                    <span><?= e(app_date((string) $row['invoice_date'])) ?> · <?= e(money_text((float) $row['total_amount'])) ?></span>
                                     <span class="mbw-pill tone-<?= e($statusPillTone((string) $row['display_status'])) ?>"><?= e($row['display_status']) ?></span>
                                 </li>
                             <?php endforeach; ?>

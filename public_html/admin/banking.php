@@ -113,7 +113,7 @@ $txnStmt = db()->prepare('
 $txnStmt->execute(['company_id' => $companyId, 'fiscal_year_id' => $fiscalYearId]);
 $transactions = $txnStmt->fetchAll();
 
-$fmtMoney = static fn (float $amount): string => $currency . number_format($amount, 2);
+$fmtMoney = static fn (float $amount): string => money_text($amount, $currency);
 $maskAccount = static fn (?string $no): string => ($no !== null && $no !== '') ? '**** **** ' . substr($no, -4) : '—';
 
 $pageTitle = 'Banking';
@@ -165,33 +165,29 @@ foreach ($transactions as $txn) { $activityByLedger[(int) $txn['ledger_id']][] =
 <section class="mbw-card" aria-label="Cash, bank and cash equivalent accounts and activity">
     <div style="overflow-x:auto">
     <table>
-        <thead><tr><th>Account</th><th>Account no.</th><th>FY-end balance</th><th>Date</th><th>Voucher no.</th><th>Narration / Memo</th><th>In</th><th>Out</th><th>Reconciliation</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Date</th><th>Voucher no.</th><th>Narration / Memo</th><th class="is-numeric">In</th><th class="is-numeric">Out</th><th>Reconciliation</th></tr></thead>
         <tbody>
-        <?php if ($accounts === []): ?><tr><td colspan="10">No cash, bank or cash equivalent accounts.</td></tr><?php endif; ?>
-        <?php foreach ($accounts as $account):
-            $rows = $activityByLedger[(int) $account['id']] ?? [null];
-            foreach ($rows as $rowIndex => $txn):
-        ?>
-        <tr>
-            <?php if ($rowIndex === 0): ?>
-            <td rowspan="<?= count($rows) ?>"><a href="<?= e(url('admin/ledgers.php?ledger_id=' . (int) $account['id'])) ?>"><?= e($account['name'] . ' (' . $account['code'] . ')') ?></a></td>
-            <td rowspan="<?= count($rows) ?>"><?= e($maskAccount($account['bank_account_no'] ?? null)) ?></td>
-            <td rowspan="<?= count($rows) ?>" class="is-numeric"><?= e($fmtMoney((float) $account['balance'])) ?></td>
-            <?php endif; ?>
-            <td><?= $txn ? e(app_date_short((string) $txn['voucher_date'])) : '—' ?></td>
-            <td><?php if ($txn): ?><a data-voucher-preview href="<?= e(url('admin/voucher-view.php?id=' . (int) $txn['voucher_id'])) ?>"><?= e($txn['voucher_no']) ?></a><?php else: ?>No recent activity<?php endif; ?></td>
-            <td><?= $txn ? e((string) $txn['narration']) : '' ?></td>
-            <td class="is-numeric"><?= $txn && $txn['entry_type'] === 'debit' ? e($fmtMoney((float) $txn['amount'])) : '' ?></td>
-            <td class="is-numeric"><?= $txn && $txn['entry_type'] === 'credit' ? e($fmtMoney((float) $txn['amount'])) : '' ?></td>
-            <td><?= $txn ? ($txn['reconciled_at'] ? 'Reconciled' : 'Pending') : '—' ?></td>
-            <?php if ($rowIndex === 0): ?>
-            <td rowspan="<?= count($rows) ?>"><a class="button secondary" href="<?= e(url('admin/reconciliation.php?ledger_id=' . (int) $account['id'])) ?>">Reconcile (<?= (int) $account['unreconciled'] ?>)</a>
+        <?php if ($accounts === []): ?><tr><td colspan="6">No cash, bank or cash equivalent accounts.</td></tr><?php endif; ?>
+        <?php foreach ($accounts as $account): $rows = $activityByLedger[(int) $account['id']] ?? []; ?>
+        <tr class="list-group">
+            <td colspan="3"><strong><a href="<?= e(url('admin/ledgers.php?ledger_id=' . (int) $account['id'])) ?>"><?= e($account['name']) ?></a></strong><?php if (($account['bank_account_no'] ?? '') !== '' && $account['bank_account_no'] !== null): ?> <small>A/c <?= e($maskAccount($account['bank_account_no'])) ?></small><?php endif; ?></td>
+            <td colspan="2" class="is-numeric">Balance <strong><?= e($fmtMoney((float) $account['balance'])) ?></strong></td>
+            <td><a class="button secondary" href="<?= e(url('admin/reconciliation.php?ledger_id=' . (int) $account['id'])) ?>">Reconcile (<?= (int) $account['unreconciled'] ?>)</a>
             <?php if ($hasBankMeta): ?><button type="button" class="button secondary" data-modal-open="bank-meta-<?= (int) $account['id'] ?>">Details</button><?php endif; ?></td>
-            <?php endif; ?>
+        </tr>
+        <?php if ($rows === []): ?><tr><td colspan="6">No recent activity</td></tr><?php endif; ?>
+        <?php foreach ($rows as $txn): ?>
+        <tr>
+            <td><?= e(app_date((string) $txn['voucher_date'])) ?></td>
+            <td><a data-voucher-preview href="<?= e(url('admin/voucher-view.php?id=' . (int) $txn['voucher_id'])) ?>"><?= e($txn['voucher_no']) ?></a></td>
+            <td><?= e((string) $txn['narration']) ?></td>
+            <td class="is-numeric"><?= $txn['entry_type'] === 'debit' ? e($fmtMoney((float) $txn['amount'])) : '' ?></td>
+            <td class="is-numeric"><?= $txn['entry_type'] === 'credit' ? e($fmtMoney((float) $txn['amount'])) : '' ?></td>
+            <td><?= $txn['reconciled_at'] ? 'Reconciled' : 'Pending' ?></td>
         </tr>
         <?php endforeach; endforeach; ?>
         </tbody>
-        <tfoot><tr><th colspan="2">Total balance</th><th class="is-numeric"><?= e($fmtMoney($totalBalance)) ?></th><td colspan="7"></td></tr></tfoot>
+        <tfoot><tr><td colspan="3"><strong>Total balance</strong></td><td colspan="2" class="is-numeric"><strong><?= e($fmtMoney($totalBalance)) ?></strong></td><td></td></tr></tfoot>
     </table>
     </div>
 </section>

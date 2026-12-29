@@ -99,9 +99,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     <?php if ($employee): ?>
         <p style="margin:0 0 10px;color:var(--mbw-muted);font-size:12.5px">
             <?= e(trim(((string) ($employee['department'] ?? '')) . ' / ' . ((string) ($employee['designation'] ?? '')), ' /') ?: 'No department set') ?>
-            · PAN <?= e((string) ($employee['pan_no'] ?? '-') ?: '-') ?>
+            · PAN <?= e((string) ($employee['pan_no'] ?? '–') ?: '–') ?>
             · <?= e(strtoupper((string) $employee['retirement_scheme'])) ?> scheme
-            · Basic <?= e($sym . number_format((float) $employee['basic_salary'], 2)) ?>/month
+            · Basic <?= e(money_text((float) $employee['basic_salary'], $sym)) ?>/month
         </p>
     <?php endif; ?>
     <div style="overflow-x:auto">

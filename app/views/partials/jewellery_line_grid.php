@@ -381,7 +381,7 @@ function jw_render_line_grid(string $prefix, array $existing, int $slots, string
                 static $itemTemplateEmitted = false;
                 static $inlineListUsed = false;
                 if ($sharedItemOptions === null) {
-                    $sharedItemOptions = '<option value="0">—</option>';
+                    $sharedItemOptions = '<option value="0">–</option>';
                     $selectedItemIds = array_fill_keys(array_filter(array_map(
                         static fn (array $line): int => (int) ($line['item_id'] ?? 0),
                         $existing
@@ -561,7 +561,7 @@ function jw_render_line_grid(string $prefix, array $existing, int $slots, string
                                         ? str_replace('<option value="' . $rowItemId . '"', '<option selected value="' . $rowItemId . '"', $sharedItemOptions)
                                         : $sharedItemOptions ?>
                                 <?php else: ?>
-                                    <option value="0">—</option>
+                                    <option value="0">–</option>
                                     <?php foreach ($items as $it): if ((int) $it['id'] !== $rowItemId) { continue; } ?>
                                         <option value="<?= (int) $it['id'] ?>"
                                             data-type="<?= e((string) ($it['item_type'] ?? '')) ?>"
@@ -635,7 +635,7 @@ function jw_render_line_grid(string $prefix, array $existing, int $slots, string
                             <select name="<?= $prefix ?>_karigar_id[]"<?= $lockKarigar ? ' disabled' : '' ?>
                                 title="<?= $issued ? e('Metal is already out on issue ' . (string) ($row['issue_no'] ?? ''))
                                     : ($fromStock ? 'Already made — this piece is coming off the shelf' : 'Who is to make this piece') ?>">
-                                <option value="0">—</option>
+                                <option value="0">–</option>
                                 <?php foreach ($karigars as $k): ?>
                                     <option value="<?= (int) $k['id'] ?>" <?= (int) ($row['karigar_id'] ?? 0) === (int) $k['id'] ? 'selected' : '' ?>><?= e($k['code']) ?></option>
                                 <?php endforeach; ?>

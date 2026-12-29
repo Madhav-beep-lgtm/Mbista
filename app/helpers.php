@@ -75,7 +75,10 @@ function report_print_styles(): string
     return '<link rel="stylesheet" href="' . e(asset_url('assets/css/report-print.css')) . '">';
 }
 
-/** Numeric date matching filter controls; the surrounding heading identifies AD/BS. */
+/**
+ * One calendar only, for narrow columns: "20 Jul 2026", or "4 Shrawan 2083" in
+ * BS mode. Written the same way as app_date(); the heading names the calendar.
+ */
 function app_date_short(?string $adDate): string
 {
     $adDate = substr((string) $adDate, 0, 10);
@@ -83,10 +86,17 @@ function app_date_short(?string $adDate): string
         return '';
     }
     if (date_mode() === 'bs') {
-        $bs = ad_to_bs($adDate);
-        return $bs === null ? app_date($adDate, 'Y-m-d') . ' AD' : sprintf('%04d-%02d-%02d', $bs[0], $bs[1], $bs[2]);
+        $bs = bs_format($adDate);
+        return $bs !== '' ? $bs : date('d M Y', strtotime($adDate)) . ' AD';
     }
-    return date('Y-m-d', strtotime($adDate));
+    return date('d M Y', strtotime($adDate));
+}
+
+/** A date with its time: "20 Jul 2026, 3:05 PM", with the date in the calendar in use. */
+function app_date_time(?string $adDateTime): string
+{
+    $date = app_date($adDateTime);
+    return $date === '' ? '' : $date . ', ' . date('g:i A', strtotime((string) $adDateTime));
 }
 
 /** Format an AD period (from-to) honoring the active date mode. */
@@ -852,7 +862,33 @@ function export_csv(string $filename, array $data): void
 
 function site_currency_symbol(): string
 {
-    return setting('currency_symbol', '$');
+    return setting('currency_symbol', 'Rs.');
+}
+
+/**
+ * An amount of money as every screen and report writes it:
+ * "Rs. 1,234.00", and "Rs. (1,234.00)" when it is negative.
+ */
+function money_text(float $amount, ?string $symbol = null): string
+{
+    $symbol = trim($symbol ?? site_currency_symbol());
+    // A word needs a space after it; a sign such as $ sits against the figure.
+    $gap = preg_match('/[\p{L}.]$/u', $symbol) === 1 ? ' ' : '';
+    $figure = number_format(abs($amount), 2);
+
+    return $symbol . $gap . ($amount <= -0.005 ? '(' . $figure . ')' : $figure);
+}
+
+/**
+ * An account code for people to read. The built-in accounts of older companies
+ * carry program names (DIRECT_INCOME_GRP); those say nothing to a reader.
+ */
+function account_code_text(?string $code): string
+{
+    $code = trim((string) $code);
+    $builtIn = ['AR', 'AP', 'BANK', 'CASH', 'CAPITAL', 'EXPENSES', 'INVESTMENTS', 'PAYABLE', 'PREPAID', 'PURCHASES', 'RECEIVABLE', 'SALES'];
+
+    return in_array($code, $builtIn, true) || preg_match('/^[A-Z]+(_[A-Z]+)+$/', $code) === 1 ? '' : $code;
 }
 
 function url(string $path = ''): string
@@ -5167,7 +5203,7 @@ function invoice_issue_inventory_stock(int $invoiceId, ?int $actorId = null): ar
                 $issueValue
             );
             if ($allowanceReleased > 0) {
-                $notes[] = $item['sku'] . ' NRV allowance released: ' . site_currency_symbol() . number_format($allowanceReleased, 2) . '.';
+                $notes[] = $item['sku'] . ' NRV allowance released: ' . money_text((float) $allowanceReleased) . '.';
             }
             db()->commit();
         } catch (Throwable $stockException) {

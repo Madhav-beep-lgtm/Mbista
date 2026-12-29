@@ -293,13 +293,14 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $reportId . '-' . $fromDate . '-to-' . $toDate . '.csv"');
     $out = fopen('php://output', 'w');
+    $report = rc_without_blank_code($report);
     fputcsv($out, [$reportLabel . ' — ' . ($company['name'] ?? '') . ' — ' . app_date_range($fromDate, $toDate)], ',', '"', '\\');
     fputcsv($out, array_map(static fn (array $col): string => ($col[2] !== '' ? $col[2] . ' ' : '') . $col[0], $report['columns']), ',', '"', '\\');
     foreach ($report['rows'] as $row) {
-        fputcsv($out, rc_row_cells($row), ',', '"', '\\');
+        fputcsv($out, rc_csv_cells(rc_row_cells($row)), ',', '"', '\\');
     }
     if ($report['totals'] !== null) {
-        fputcsv($out, $report['totals'], ',', '"', '\\');
+        fputcsv($out, rc_csv_cells($report['totals']), ',', '"', '\\');
     }
     security_event('report_exported', 'success', 'Report exported: ' . $reportLabel . ' (CSV).', $companyId, $userId);
     fclose($out);
@@ -424,6 +425,12 @@ if (isset($_GET['view']) && $_GET['view'] === 'print') {
             .rc-table th, .rc-table td { border: 1px solid #e3e9f2; padding: 6px 9px; }
             .rc-table thead th { background: #f1f5fb; color: #3f4c61; font-size: 10.5px; letter-spacing: 0.03em; }
             .align-right { text-align: right; }
+            /* Dates, voucher numbers and figures stay on one line; words wrap. */
+            .rc-table :is(th, td).rc-col-note { width: 36px; text-align: center; }
+            .rc-table td.rc-col-short, .rc-table td.rc-col-figure { white-space: nowrap; }
+            .rc-table .rc-group-head { text-align: center; }
+            .rc-table.is-dense { font-size: 10.5px; }
+            .rc-table.is-dense :is(th, td) { padding: 4px 5px; }
             .rc-total-row td, .rpt-row-total td { font-weight: 700; background: #eef3fa; }
             .rpt-row-bold td { font-weight: 700; }
             .rpt-row-section td { font-weight: 700; background: #f6f8fc; letter-spacing: 0.04em; }
@@ -435,7 +442,8 @@ if (isset($_GET['view']) && $_GET['view'] === 'print') {
             .rpt-note-no { font-weight: 700; color: #16325d; min-width: 26px; }
             .rpt-foot { display: flex; gap: 18px; padding: 9px 12px; border: 1px solid #d7dfeb; border-top: 0; color: #55657e; font-size: 11px; }
             .print-button { margin-top: 20px; padding: 10px 18px; background: #16325d; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
-            @media print { .print-button { display: none; } body { margin: 8mm; } }
+            @page { size: A4 <?= count($report['columns']) >= 7 ? 'landscape' : 'portrait' ?>; margin: 10mm; }
+            @media print { .print-button { display: none; } body { margin: 0; } }
         </style>
     <?= report_print_styles() ?>
 </head>
@@ -472,26 +480,8 @@ if (table_exists('inventory_items')) {
 $bodyClass = 'admin-layout accounting-module-page reports-center-page';
 $showItemFilter = $reportId === 'stock-ledger' && $allItems !== [] && ($companyBusinessProfile['show_inventory'] ?? false);
 $billAccount = $report['bill_account'] ?? null;
-// Balance the visible report-specific controls across two desktop rows.
-$filterControlCount = 2 + ($supportsDimensions ? 3 : 0)
-    + (in_array($reportId, ['ledger-report', 'group-report', 'salary-sheet'], true) || $billAccount !== null ? 1 : 0)
-    + ($showItemFilter ? 1 : 0) + ($compareEnabled ? 2 : 0)
-    + 2 + ($reportId === 'trial-balance' ? 1 : 0) + ($hasHierarchy ? 1 : 0); // Apply+Clear share one cell, plus Export
-$filterColumns = (int) ceil($filterControlCount / 2);
 include __DIR__ . '/../../app/views/partials/admin_header.php';
 ?>
-<div class="rc2-toolbar mbw-card">
-    <label class="rc2-report-view" title="Choose which report to view">
-        <?= icon('reports') ?>
-        <span class="sr-only">Report view</span>
-        <select onchange="if (this.value) { window.location = this.value; }" aria-label="Choose report">
-            <?php foreach ($allowedReportRegistry as $key => [$label, $description, $iconName]): ?>
-                <option value="<?= e(rc_url(['report' => $key, 'ledger_id' => null, 'group_id' => null, 'item_id' => null, 'payroll_run' => null, 'hide_zero' => null])) ?>" <?= $key === $reportId ? 'selected' : '' ?>><?= e($label) ?></option>
-            <?php endforeach; ?>
-        </select>
-    </label>
-</div>
-
 <?php if ($dateFilterNotice !== ''): ?>
     <div class="notice" style="margin-bottom:12px" role="status"><?= e($dateFilterNotice) ?></div>
 <?php endif; ?>
@@ -499,58 +489,39 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 <?php if ($unapprovedCount > 0): ?>
     <div class="alert warning" style="margin-bottom:12px">
         <strong><?= (int) $unapprovedCount ?> <?= $unapprovedCount === 1 ? 'voucher' : 'vouchers' ?> in this period <?= $unapprovedCount === 1 ? 'is' : 'are' ?> unapproved</strong>
-        (<?= e($currencySymbol) ?> <?= e(number_format($unposted['waiting_amount'] + $unposted['draft_amount'], 2)) ?>) and not included in this report.
+        (<?= e(money_text($unposted['waiting_amount'] + $unposted['draft_amount'], $currencySymbol)) ?>) and not included in this report.
         <a href="<?= e(url('admin/accounting.php?' . http_build_query(['fiscal_year_id' => $fiscalYearId, 'vstatus' => 'unapproved', 'from' => $fromDate, 'to' => $toDate]))) ?>">Show them</a>
     </div>
 <?php endif; ?>
 <form method="get" action="<?= e(url('admin/reports-center.php')) ?>" class="rc-filter-card rc2-filters" id="rc2FilterForm" data-fy-start="<?= e((string) ($selectedFiscalYear['start_date'] ?? '')) ?>" data-fy-end="<?= e((string) ($selectedFiscalYear['end_date'] ?? '')) ?>">
     <input type="hidden" name="report" value="<?= e($reportId) ?>">
     <?php if ($compareEnabled): ?><input type="hidden" name="compare" value="1"><?php endif; ?>
-    <div class="rc2-filters-body" style="--rc-filter-columns:<?= $filterColumns ?>">
+    <div class="rc2-filters-body">
     <div class="rc-filter-grid">
-        <label>From Date<input type="date" name="from" value="<?= e($fromDate) ?>"></label>
-        <label>To Date<input type="date" name="to" value="<?= e($toDate) ?>"></label>
-        <?php if ($supportsDimensions): ?>
-        <label>Branch
-            <?php if (isset($dimensionOptions['location'])): ?>
-                <select name="dim_location">
-                    <option value="">All Branches</option>
-                    <?php foreach ($dimensionOptions['location'] as $dimValue): ?>
-                        <option value="<?= e($dimValue) ?>" <?= ($dimensionFilters['location'] ?? '') === $dimValue ? 'selected' : '' ?>><?= e($dimValue) ?></option>
+        <label class="rc2-report-view" title="Choose which report to view">Report
+            <select onchange="if (this.value) { window.location = this.value; }" aria-label="Choose report">
+                <?php foreach ($allowedReportRegistry as $key => [$label, $description, $iconName]): ?>
+                    <option value="<?= e(rc_url(['report' => $key, 'ledger_id' => null, 'group_id' => null, 'item_id' => null, 'payroll_run' => null, 'hide_zero' => null])) ?>" <?= $key === $reportId ? 'selected' : '' ?>><?= e($label) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+        <button type="button" class="rc2-filter-toggle" aria-expanded="false" onclick="var f=this.form;f.classList.toggle('is-open');this.setAttribute('aria-expanded',f.classList.contains('is-open'))"><span><?= e(app_date_range($fromDate, $toDate)) ?></span><?= icon('chevron') ?></button>
+        <label>From<input type="date" name="from" value="<?= e($fromDate) ?>"></label>
+        <label>To<input type="date" name="to" value="<?= e($toDate) ?>"></label>
+        <?php // A branch, department or cost centre can be chosen once vouchers carry one. ?>
+        <?php foreach ($supportsDimensions ? ['location' => ['Branch', 'All branches'], 'department' => ['Department', 'All departments'], 'cost_centre' => ['Cost centre', 'All cost centres']] : [] as $dimKey => [$dimLabel, $dimAll]): ?>
+            <?php if (!isset($dimensionOptions[$dimKey])) { continue; } ?>
+            <label><?= e($dimLabel) ?>
+                <select name="dim_<?= e($dimKey) ?>">
+                    <option value=""><?= e($dimAll) ?></option>
+                    <?php foreach ($dimensionOptions[$dimKey] as $dimValue): ?>
+                        <option value="<?= e($dimValue) ?>" <?= ($dimensionFilters[$dimKey] ?? '') === $dimValue ? 'selected' : '' ?>><?= e($dimValue) ?></option>
                     <?php endforeach; ?>
                 </select>
-            <?php else: ?>
-                <select disabled title="No branch/location has been recorded on vouchers yet. Set it in the voucher form's Location field."><option>All Branches</option></select>
-            <?php endif; ?>
-        </label>
-
-        <label>Department / Project
-            <?php if (isset($dimensionOptions['department'])): ?>
-                <select name="dim_department">
-                    <option value="">All Departments</option>
-                    <?php foreach ($dimensionOptions['department'] as $dimValue): ?>
-                        <option value="<?= e($dimValue) ?>" <?= ($dimensionFilters['department'] ?? '') === $dimValue ? 'selected' : '' ?>><?= e($dimValue) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            <?php else: ?>
-                <select disabled title="No department/project has been recorded on vouchers yet. Set it in the voucher form's Department field."><option>All Departments</option></select>
-            <?php endif; ?>
-        </label>
-        <label>Cost Center
-            <?php if (isset($dimensionOptions['cost_centre'])): ?>
-                <select name="dim_cost_centre">
-                    <option value="">All Cost Centers</option>
-                    <?php foreach ($dimensionOptions['cost_centre'] as $dimValue): ?>
-                        <option value="<?= e($dimValue) ?>" <?= ($dimensionFilters['cost_centre'] ?? '') === $dimValue ? 'selected' : '' ?>><?= e($dimValue) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            <?php else: ?>
-                <select disabled title="No cost centre has been recorded on vouchers yet. Set it in the voucher form's Cost Centre field."><option>All Cost Centers</option></select>
-            <?php endif; ?>
-        </label>
-        <?php endif; ?>
+            </label>
+        <?php endforeach; ?>
         <?php if ($reportId === 'salary-sheet'): ?>
-            <label>Payroll Run
+            <label class="rc2-wide">Payroll run
                 <select name="payroll_run">
                     <option value="0">Latest run in period</option>
                     <?php foreach ($payrollRunOptions as $payrollRunOption): ?>
@@ -563,7 +534,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <?php endif; ?>
 
         <?php if ($reportId === 'ledger-report'): ?>
-        <label>Ledger
+        <label class="rc2-wide">Ledger
             <select name="ledger_id" class="js-searchable" aria-label="Search ledger by name or code">
                 <option value="0">Default cash ledger</option>
                 <?php foreach ($allLedgers as $ledger): ?>
@@ -574,10 +545,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <?php endif; ?>
         <?php if ($billAccount !== null): ?>
             <input type="hidden" name="ledger_id" value="<?= (int) $billAccount['id'] ?>">
-            <label>Account<input value="<?= e($billAccount['name']) ?>" readonly></label>
+            <label class="rc2-wide">Account<input value="<?= e($billAccount['name']) ?>" readonly></label>
         <?php endif; ?>
         <?php if ($reportId === 'group-report'): ?>
-        <label>Group
+        <label class="rc2-wide">Group
             <select name="group_id">
                 <option value="0">All Groups</option>
                 <?php foreach ($allGroups as $group): ?>
@@ -587,7 +558,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         </label>
         <?php endif; ?>
         <?php if ($showItemFilter): ?>
-            <label>Inventory Item
+            <label class="rc2-wide">Item
                 <select name="item_id">
                     <option value="0">First item by SKU (default)</option>
                     <?php foreach ($allItems as $item): ?>
@@ -603,23 +574,23 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <?php endif; ?>
     </div>
     <div class="rc2-filter-actions">
+        <?php if ($hasHierarchy): ?>
+        <label class="rc2-view-select">Detail
+            <select id="rc2Level" aria-label="Display level">
+                <option value="master">Main heads</option>
+                <option value="group">Groups</option>
+                <option value="ledger" selected>All ledgers</option>
+                <option value="compact">All ledgers, compact</option>
+            </select>
+        </label>
+        <?php endif; ?>
+        <?php if ($reportId === 'trial-balance'): ?>
+            <label class="rc2-zero-toggle"><input type="checkbox" name="hide_zero" value="1" <?= ($_GET['hide_zero'] ?? '') === '1' ? 'checked' : '' ?>>Hide zero</label>
+        <?php endif; ?>
         <div class="rc2-apply-group">
             <button type="submit" class="button secondary"><?= icon('filter') ?>Apply</button>
             <a class="button secondary" href="<?= e(url('admin/reports-center.php?report=' . $reportId)) ?>">Clear</a>
         </div>
-        <?php if ($reportId === 'trial-balance'): ?>
-            <label class="rc2-zero-toggle"><input type="checkbox" name="hide_zero" value="1" <?= ($_GET['hide_zero'] ?? '') === '1' ? 'checked' : '' ?>>Hide zero balances</label>
-        <?php endif; ?>
-        <?php if ($hasHierarchy): ?>
-        <label class="rc2-view-select">Display Level
-            <select id="rc2Level" aria-label="Display level">
-                <option value="master">Summary — Masters</option>
-                <option value="group">Group Summary</option>
-                <option value="ledger" selected>Full Ledger Detail</option>
-                <option value="compact">Compact Detail</option>
-            </select>
-        </label>
-        <?php endif; ?>
         <div class="rc2-export" data-rc2-export>
             <button type="button" class="rc2-export-btn" aria-haspopup="true" aria-expanded="false"><?= icon('download') ?>Export<span class="rc2-caret"><?= icon('chevron') ?></span></button>
             <div class="rc2-export-menu" role="menu">
@@ -668,7 +639,7 @@ if (in_array($reportId, ['bills-outstanding', 'party-wise', 'payables-aging'], t
             <?php rc_render_table($report, $hasGroups, url('admin/ledgers.php?from=' . $fromDate . '&to=' . $toDate . '&ledger_id=')); ?>
         </div>
         <?php if ($compareEnabled && $compareReport !== null): ?>
-            <div class="rpt-bar rpt-bar-compare">Comparison Period — <?= e(date('d M Y', strtotime($compareFrom))) ?> to <?= e(date('d M Y', strtotime($compareTo))) ?></div>
+            <div class="rpt-bar rpt-bar-compare">Comparison period: <?= e(app_date_range($compareFrom, $compareTo)) ?></div>
             <div class="rc-table-scroll">
                 <?php rc_render_table($compareReport, $hasGroups, url('admin/ledgers.php?from=' . $compareFrom . '&to=' . $compareTo . '&ledger_id=')); ?>
             </div>

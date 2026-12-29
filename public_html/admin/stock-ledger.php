@@ -129,7 +129,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <div class="mbw-stat"><span>In</span><strong><?= e(inv_qty_text($totals['in_qty'])) ?></strong></div>
         <div class="mbw-stat"><span>Out</span><strong><?= e(inv_qty_text($totals['out_qty'])) ?></strong></div>
         <div class="mbw-stat"><span>Closing</span><strong><?= e(inv_qty_text($closing['qty']) . ' ' . $item['unit']) ?></strong></div>
-        <div class="mbw-stat"><span>Closing value</span><strong><?= e(site_currency_symbol() . number_format($closing['value'], 2)) ?></strong></div>
+        <div class="mbw-stat"><span>Closing value</span><strong><?= e(money_text((float) $closing['value'])) ?></strong></div>
     </div>
     <p class="muted">Quantities in <?= e($item['unit']) ?>. Value at cost, <?= e(str_replace('_', ' ', (string) $item['valuation_method'])) ?>.<?= $warehouseIds !== [] ? ' Only the selected warehouse\'s movements are listed; the balance is for all locations.' : '' ?></p>
     <div class="sl-scroll">

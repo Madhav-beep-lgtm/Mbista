@@ -671,8 +671,8 @@ include __DIR__ . '/../../views/partials/admin_header.php';
 </nav>
 
 <section class="mbw-kpi-grid" aria-label="Settings status">
-    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Last updated</span><div class="mbw-kpi-value" style="font-size:15px"><?= $lastUpdatedRow ? e(date('d M Y, h:i A', strtotime((string) $lastUpdatedRow['updated_at']))) : '—' ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= $lastUpdatedRow ? e($friendlyKey((string) $lastUpdatedRow['setting_key'])) : 'No changes yet' ?></span></span></div><span class="mbw-chip tone-blue"><?= icon('attendance') ?></span></article>
-    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Active company</span><div class="mbw-kpi-value" style="font-size:15px"><?= e($settingsCompany['name'] ?? '—') ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= $isClientBooksPortal ? 'Client accounting books' : 'Group company portal' ?></span></span></div><span class="mbw-chip tone-purple"><?= icon('companies') ?></span></article>
+    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Last updated</span><div class="mbw-kpi-value" style="font-size:15px"><?= $lastUpdatedRow ? e(app_date_time((string) $lastUpdatedRow['updated_at'])) : '–' ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= $lastUpdatedRow ? e($friendlyKey((string) $lastUpdatedRow['setting_key'])) : 'No changes yet' ?></span></span></div><span class="mbw-chip tone-blue"><?= icon('attendance') ?></span></article>
+    <article class="mbw-kpi"><div><span class="mbw-kpi-label">Active company</span><div class="mbw-kpi-value" style="font-size:15px"><?= e($settingsCompany['name'] ?? '–') ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= $isClientBooksPortal ? 'Client accounting books' : 'Group company portal' ?></span></span></div><span class="mbw-chip tone-purple"><?= icon('companies') ?></span></article>
     <article class="mbw-kpi"><div><span class="mbw-kpi-label">Sync status</span><div class="mbw-kpi-value" style="font-size:15px;color:var(--mbw-green)"><?= $hasDraft ? 'Draft pending' : 'Synchronized' ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= $hasDraft ? 'Unpublished draft loaded' : 'All portals up to date' ?></span></span></div><span class="mbw-chip tone-teal"><?= icon('reconcile') ?></span></article>
     <article class="mbw-kpi"><div><span class="mbw-kpi-label">Branding completeness</span><div class="mbw-kpi-value" style="font-size:15px"><?= (int) $sectionCompleteness['branding'] ?>% Complete</div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><span style="display:inline-block;width:110px;height:6px;border-radius:99px;background:var(--mbw-gray-soft);vertical-align:middle"><span style="display:block;width:<?= (int) $sectionCompleteness['branding'] ?>%;height:6px;border-radius:99px;background:var(--mbw-green)"></span></span></span></span></div><span class="mbw-chip tone-amber"><?= icon('target') ?></span></article>
     <article class="mbw-kpi"><div><span class="mbw-kpi-label">Notification status</span><div class="mbw-kpi-value" style="font-size:15px;color:<?= $notifyActive ? 'var(--mbw-green)' : 'var(--mbw-red)' ?>"><?= $notifyActive ? 'Active' : 'Muted' ?></div><span class="mbw-kpi-delta"><span class="mbw-kpi-vs"><?= $notifyActive ? 'Email channels enabled' : 'All channels off' ?></span></span></div><span class="mbw-chip tone-red"><?= icon('messages') ?></span></article>
@@ -729,7 +729,7 @@ include __DIR__ . '/../../views/partials/admin_header.php';
             <span class="frm-toggle"><input type="checkbox" name="is_default" value="1" checked><i></i></span>
         </label>
         <?php if ($fyChainLast): ?>
-            <div style="grid-column:1/-1;color:var(--mbw-muted);font-size:12.5px">Continues from <strong><?= e($fyChainLast['label']) ?></strong> — its closing balance on <?= e($fyChainLast['end_date']) ?> becomes the new year's opening balance on <?= e($fyNextStart) ?>. Gaps between years are rejected.</div>
+            <div style="grid-column:1/-1;color:var(--mbw-muted);font-size:12.5px">Continues from <strong><?= e($fyChainLast['label']) ?></strong> — its closing balance on <?= e(app_date((string) $fyChainLast['end_date'])) ?> becomes the new year's opening balance on <?= e($fyNextStart) ?>. Gaps between years are rejected.</div>
         <?php endif; ?>
         <div style="grid-column:1/-1"><button type="submit" class="button secondary"><?= icon('calendar') ?>Create Fiscal Year</button></div>
     </form>
@@ -762,20 +762,20 @@ include __DIR__ . '/../../views/partials/admin_header.php';
                 ?>
                 <tr>
                     <td><strong><?= e($fyRow['label']) ?></strong></td>
-                    <td><?= e($fyRow['start_date']) ?> — <?= e($fyRow['end_date']) ?></td>
+                    <td><?= e(app_date((string) $fyRow['start_date'])) ?> — <?= e(app_date((string) $fyRow['end_date'])) ?></td>
                     <td style="font-size:12px;line-height:1.5">
                         <?php if ($fyPrevRow === null): ?>
                             <span class="mbw-pill tone-gray">Chain start</span>
                         <?php elseif ($fyOpensFromPrev): ?>
-                            <span title="The closing balance of <?= e($fyPrevRow['label']) ?> struck on <?= e($fyPrevRow['end_date']) ?> is this year's opening balance">✓ Opens from <strong><?= e($fyPrevRow['label']) ?></strong> closing (<?= e($fyPrevRow['end_date']) ?>)</span>
+                            <span title="The closing balance of <?= e($fyPrevRow['label']) ?> struck on <?= e(app_date((string) $fyPrevRow['end_date'])) ?> is this year's opening balance">✓ Opens from <strong><?= e($fyPrevRow['label']) ?></strong> closing (<?= e(app_date((string) $fyPrevRow['end_date'])) ?>)</span>
                         <?php else: ?>
-                            <span class="mbw-pill tone-red">GAP before this year</span> <span><?= e(date('Y-m-d', strtotime((string) $fyPrevRow['end_date'] . ' +1 day'))) ?> to <?= e(date('Y-m-d', strtotime((string) $fyRow['start_date'] . ' -1 day'))) ?> uncovered</span>
+                            <span class="mbw-pill tone-red">GAP before this year</span> <span><?= e(app_date(date('Y-m-d', strtotime((string) $fyPrevRow['end_date'] . ' +1 day')))) ?> to <?= e(app_date(date('Y-m-d', strtotime((string) $fyRow['start_date'] . ' -1 day')))) ?> uncovered</span>
                         <?php endif; ?>
                         <br>
                         <?php if ($fyNextRow === null): ?>
                             <span style="color:var(--mbw-muted)">Latest year — closing carries into the next year you create</span>
                         <?php elseif ($fyFeedsNext): ?>
-                            <span title="This year's closing balance on <?= e($fyRow['end_date']) ?> is the opening balance of <?= e($fyNextRow['label']) ?>">✓ Closing (<?= e($fyRow['end_date']) ?>) → opens <strong><?= e($fyNextRow['label']) ?></strong></span>
+                            <span title="This year's closing balance on <?= e(app_date((string) $fyRow['end_date'])) ?> is the opening balance of <?= e($fyNextRow['label']) ?>">✓ Closing (<?= e(app_date((string) $fyRow['end_date'])) ?>) → opens <strong><?= e($fyNextRow['label']) ?></strong></span>
                         <?php else: ?>
                             <span class="mbw-pill tone-red">GAP after this year</span>
                         <?php endif; ?>

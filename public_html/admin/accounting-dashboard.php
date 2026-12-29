@@ -468,7 +468,7 @@ foreach ($cashLedgers as $row) {
     ];
 }
 
-$fmtMoney = static fn (float $amount): string => $currency . number_format($amount, 2);
+$fmtMoney = static fn (float $amount): string => money_text($amount, $currency);
 
 // Primary KPI row — mirrors the approved reference dashboard.
 $primaryKpis = [
@@ -925,11 +925,11 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <?php foreach ($recentVouchers as $voucher): ?>
                     <?php $tone = $voucherTypeTones[(string) $voucher['voucher_type']] ?? 'blue'; ?>
                     <tr>
-                        <td><?= e(date('d M Y', strtotime((string) $voucher['voucher_date']))) ?></td>
-                        <?php if ($isGroupDashboard): ?><td><?= e((string) ($voucher['company_name'] ?? '—')) ?></td><?php endif; ?>
+                        <td><?= e(app_date((string) $voucher['voucher_date'])) ?></td>
+                        <?php if ($isGroupDashboard): ?><td><?= e((string) ($voucher['company_name'] ?? '–')) ?></td><?php endif; ?>
                         <td><span class="mbw-pill tone-<?= e($tone) ?>"><?= e(ucwords(str_replace('_', ' ', (string) $voucher['voucher_type']))) ?></span></td>
                         <td><a href="<?= e(url('admin/accounting.php')) ?>" style="color:var(--mbw-primary);text-decoration:none"><?= e($voucher['voucher_no']) ?></a></td>
-                        <td><?= e($voucher['party_name'] ?: ($voucher['narration'] ?: '—')) ?></td>
+                        <td><?= e($voucher['party_name'] ?: ($voucher['narration'] ?: '–')) ?></td>
                         <td class="is-numeric"><?= e($fmtMoney((float) $voucher['total_amount'])) ?></td>
                         <td><span class="mbw-pill tone-green">Completed</span></td>
                     </tr>
@@ -953,10 +953,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <?php foreach ($bankRows as $bankRow): ?>
                     <tr>
                         <td><?= e($bankRow['name']) ?></td>
-                        <?php if ($isGroupDashboard): ?><td><?= e((string) ($bankRow['company'] ?? '—')) ?></td><?php endif; ?>
-                        <td><?= $bankRow['account_no'] !== '' ? '**** **** ' . e(substr($bankRow['account_no'], -4)) : '<span style="color:var(--mbw-muted)">—</span>' ?></td>
+                        <?php if ($isGroupDashboard): ?><td><?= e((string) ($bankRow['company'] ?? '–')) ?></td><?php endif; ?>
+                        <td><?= $bankRow['account_no'] !== '' ? '**** **** ' . e(substr($bankRow['account_no'], -4)) : '<span style="color:var(--mbw-muted)">–</span>' ?></td>
                         <td class="is-numeric"><?= e($fmtMoney((float) $bankRow['balance'])) ?></td>
-                        <td><?= $bankRow['last_move'] ? e(date('d M Y', strtotime((string) $bankRow['last_move']))) : '<span style="color:var(--mbw-muted)">No activity</span>' ?></td>
+                        <td><?= $bankRow['last_move'] ? e(app_date((string) $bankRow['last_move'])) : '<span style="color:var(--mbw-muted)">No activity</span>' ?></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>
@@ -1079,10 +1079,10 @@ document.addEventListener('DOMContentLoaded', function () {
     <section class="ad-panel ad-consolidation-panel">
         <header><h3>Group Consolidation Snapshot</h3><a href="<?= e(accounting_dashboard_report_url('consolidated', $fiscalYearId, $fromDate, $toDate, $businessType)) ?>">Full Consolidated Report</a></header>
         <div>
-            <span><small>Consolidated income</small><strong><?= e($currency) ?><?= e(number_format((float) $consolidatedSummary['total_income'], 2)) ?></strong></span>
-            <span><small>Consolidated expenses</small><strong><?= e($currency) ?><?= e(number_format((float) $consolidatedSummary['total_expenses'], 2)) ?></strong></span>
-            <span><small>Parent attributable profit</small><strong><?= e($currency) ?><?= e(number_format((float) $consolidatedSummary['profit_attributable_to_parent'], 2)) ?></strong></span>
-            <span><small>Non-controlling interest</small><strong><?= e($currency) ?><?= e(number_format((float) $consolidatedSummary['nci_profit'], 2)) ?></strong></span>
+            <span><small>Consolidated income</small><strong><?= e(money_text((float) $consolidatedSummary['total_income'], $currency)) ?></strong></span>
+            <span><small>Consolidated expenses</small><strong><?= e(money_text((float) $consolidatedSummary['total_expenses'], $currency)) ?></strong></span>
+            <span><small>Parent attributable profit</small><strong><?= e(money_text((float) $consolidatedSummary['profit_attributable_to_parent'], $currency)) ?></strong></span>
+            <span><small>Non-controlling interest</small><strong><?= e(money_text((float) $consolidatedSummary['nci_profit'], $currency)) ?></strong></span>
         </div>
     </section>
 <?php endif; ?>

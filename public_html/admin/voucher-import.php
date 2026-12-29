@@ -430,7 +430,7 @@ document.addEventListener('DOMContentLoaded', function () {
             <span><strong style="color:var(--mbw-green, #067647)"><?= count($validVouchers) ?></strong>ready to import</span>
             <span><strong style="color:var(--mbw-red, #b42318)"><?= count($invalidVouchers) ?></strong>with errors</span>
             <span><strong><?= $previewLineCount ?></strong>ledger lines</span>
-            <span><strong><?= e($currency) ?><?= number_format($previewDebitTotal, 2) ?></strong>total amount (valid)</span>
+            <span><strong><?= e(money_text((float) $previewDebitTotal, $currency)) ?></strong>total amount (valid)</span>
         </div>
     </section>
 

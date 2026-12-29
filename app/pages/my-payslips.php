@@ -43,7 +43,7 @@ if ($role === 'staff' || $role === 'admin') {
                 <tr>
                     <td><?= e($line['period_label']) ?></td>
                     <td><?= e($line['company_name']) ?></td>
-                    <td><?= $line['pay_date'] ? e(app_date((string) $line['pay_date'])) : '-' ?></td>
+                    <td><?= $line['pay_date'] ? e(app_date((string) $line['pay_date'])) : '–' ?></td>
                     <td class="is-numeric"><?= e(number_format((float) $line['gross'], 2)) ?></td>
                     <td class="is-numeric"><?= e(number_format((float) $line['tax_month'], 2)) ?></td>
                     <td class="is-numeric"><strong><?= e(number_format((float) $line['net_pay'], 2)) ?></strong></td>

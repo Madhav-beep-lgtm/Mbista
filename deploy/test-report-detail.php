@@ -14,7 +14,7 @@ function rd_ok(bool $ok, string $message): void
     }
     echo "  ok  {$message}\n";
 }
-$num = static fn (string $text): float => $text === '–' ? 0.0 : (float) str_replace(',', '', $text);
+$num = static fn (string $text): float => $text === '–' ? 0.0 : (float) str_replace([',', '(', ')'], ['', '-', ''], $text);
 $pdo = db();
 $pdo->beginTransaction();
 try {

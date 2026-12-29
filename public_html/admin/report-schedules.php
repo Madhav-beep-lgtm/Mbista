@@ -197,7 +197,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                             </td>
                             <td><?= e(ucfirst((string) $schedule['frequency'])) ?></td>
                             <td><span class="mbw-pill tone-blue"><?= e(strtoupper((string) $schedule['export_format'])) ?></span></td>
-                            <td><?= e(date('d M Y', strtotime((string) $schedule['next_run_on']))) ?></td>
+                            <td><?= e(app_date((string) $schedule['next_run_on'])) ?></td>
                             <td><?= !empty($schedule['is_active']) ? '<span class="mbw-pill tone-green">Active</span>' : '<span class="mbw-pill tone-red">Inactive</span>' ?></td>
                             <td>
                                 <form method="post" data-confirm="Delete this report schedule?">

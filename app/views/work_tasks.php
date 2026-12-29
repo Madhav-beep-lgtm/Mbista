@@ -12,7 +12,7 @@ $tkBackField = static fn(int $taskId = 0): string => $taskId > 0
     : '<input type="hidden" name="return_query" value="' . e(http_build_query($tkFilters + ['page' => $page])) . '">';
 $tkToken = '<input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '">';
 $tkStats = work_task_stats($companyId);
-$tkMoney = static fn(float $amount): string => trim(site_currency_symbol()) . ' ' . number_format($amount, 2);
+$tkMoney = static fn(float $amount): string => money_text($amount);
 
 /** One coloured button that changes the status of a task. */
 $tkStatusButton = static function (array $task, string $status, bool $small = false, bool $onTask = false) use ($tkToken, $tkBackField): string {
@@ -79,7 +79,7 @@ $tkMode = $tkTask ? 'task' : ($editTask ? 'edit' : (($_GET['mode'] ?? '') === 'n
     <form method="get" class="tk-tools tk-filter no-search">
         <input type="hidden" name="view" value="tasks"><input type="hidden" name="layout" value="<?= $tkLayout ?>">
         <span class="tk-switch"><a class="<?= $tkLayout === 'board' ? 'is-on' : '' ?>" href="<?= e($tkUrl(array_diff_key($tkFilters, ['layout' => 1, 'task_status' => 1]))) ?>"><?= icon('layers') ?>Board</a><a class="<?= $tkLayout === 'list' ? 'is-on' : '' ?>" href="<?= e($tkUrl(['layout' => 'list'] + $tkFilters)) ?>"><?= icon('tasks') ?>List</a></span>
-        <input type="search" name="q" value="<?= e($search) ?>" aria-label="Search task or client" title="Search task or client">
+        <input type="search" name="q" value="<?= e($search) ?>" placeholder="Task or client" aria-label="Search task or client" title="Search task or client">
         <?php if ($tkLayout === 'list'): ?><select name="task_status" aria-label="Status"><option value="all">All statuses</option><option value="open" <?= $taskStatusFilter === 'open' ? 'selected' : '' ?>>All open</option><?php foreach ($allowedTaskStatus as $key): ?><option value="<?= $key ?>" <?= $taskStatusFilter === $key ? 'selected' : '' ?>><?= WORK_TASK_STATUS[$key][0] ?></option><?php endforeach; ?></select><?php endif; ?>
         <select name="client_id" aria-label="Client"><option value="0">All clients</option><?php foreach ($clients as $client): ?><option value="<?= (int) $client['id'] ?>" <?= $clientFilter === (int) $client['id'] ? 'selected' : '' ?>><?= e((string) $client['organization_name']) ?></option><?php endforeach; ?></select>
         <select name="staff" aria-label="Staff"><option value="">All staff</option><option value="none" <?= $tkStaff === 'none' ? 'selected' : '' ?>>Nobody assigned</option><?php foreach ($staffUsers as $person): ?><option value="<?= (int) $person['id'] ?>" <?= $tkStaff === (string) $person['id'] ? 'selected' : '' ?>><?= e((string) $person['name']) ?></option><?php endforeach; ?></select>
@@ -134,7 +134,7 @@ $tkMode = $tkTask ? 'task' : ($editTask ? 'edit' : (($_GET['mode'] ?? '') === 'n
                             <td><?= work_task_pill($priorityColour, $priorityLabel) ?></td>
                             <td><?= work_task_pill($statusColour, $statusLabel, $statusIcon) ?></td>
                             <td><div class="tk-progress"><?= work_task_bar($progress) ?><b><?= $progress ?>%</b></div></td>
-                            <td><?= $due ? work_task_pill($due[0], $due[1]) : '-' ?></td>
+                            <td><?= $due ? work_task_pill($due[0], $due[1]) : '–' ?></td>
                             <td class="is-numeric"><?= e(number_format((float) $task['quoted_fee'], 2)) ?></td>
                             <td><span class="tk-actions"><a class="tk-icon is-gray" href="<?= e($tkUrl(['mode' => 'edit', 'task_id' => $task['id']])) ?>" title="Edit" aria-label="Edit <?= e((string) $task['title']) ?>"><?= icon('edit') ?></a><?= $tkButtons($task, true) ?></span></td>
                         </tr>

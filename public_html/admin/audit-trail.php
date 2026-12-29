@@ -230,10 +230,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <tr>
                         <td><strong><?= e($voucher['voucher_no']) ?></strong></td>
                         <td><span class="mbw-pill tone-blue"><?= e(ucfirst(str_replace('_', ' ', (string) $voucher['voucher_type']))) ?></span></td>
-                        <td><?= e($voucher['party_name'] ?? '-') ?></td>
-                        <td class="is-numeric"><?= e($sym) ?><?= e(number_format((float) $voucher['total_amount'], 2)) ?></td>
-                        <td><?= e($voucher['submitter_name'] ?? '-') ?></td>
-                        <td><?= e(date('d M Y H:i', strtotime((string) $voucher['created_at']))) ?></td>
+                        <td><?= e($voucher['party_name'] ?? '–') ?></td>
+                        <td class="is-numeric"><?= e(money_text((float) $voucher['total_amount'], $sym)) ?></td>
+                        <td><?= e($voucher['submitter_name'] ?? '–') ?></td>
+                        <td><?= e(app_date_time((string) $voucher['created_at'])) ?></td>
                         <td>
                             <?php if ($canApprove): ?>
                                 <div class="audit-approve-actions">
@@ -265,7 +265,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     </div>
 </section>
 
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px;align-items:start">
+<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:16px">
     <section class="mbw-card">
         <div class="mbw-card-head"><h2>Activity Log</h2></div>
         
@@ -277,7 +277,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <?php endforeach; ?>
             </select>
             <div class="reference-search"><?= icon('portal') ?><input type="search" name="q" value="<?= e($searchQuery) ?>" placeholder="Search actions or details"></div>
-            <button class="button secondary" type="submit"><?= icon('settings') ?>Apply</button>
+            <button class="button secondary" type="submit"><?= icon('filter') ?>Apply</button>
         </form>
         <div style="overflow-x:auto">
             <table class="rc-table">
@@ -286,7 +286,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <?php if ($activityRows === []): ?><tr><td colspan="6">No activity recorded yet.</td></tr><?php endif; ?>
                     <?php foreach ($activityRows as $row): ?>
                         <tr>
-                            <td><?= e(date('d M Y H:i', strtotime((string) $row['created_at']))) ?></td>
+                            <td><?= e(app_date_time((string) $row['created_at'])) ?></td>
                             <td><?= e($row['actor_name'] ?? 'System') ?></td>
                             <td><span class="mbw-pill tone-blue"><?= e(ucfirst(str_replace('_', ' ', (string) $row['entity_type']))) ?></span></td>
                             <td><?= e(ucfirst(str_replace('_', ' ', (string) $row['action']))) ?></td>
@@ -309,10 +309,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <?php if ($changeRows === []): ?><tr><td colspan="5">No field changes recorded yet.</td></tr><?php endif; ?>
                     <?php foreach ($changeRows as $change): ?>
                         <tr>
-                            <td><?= e(date('d M H:i', strtotime((string) $change['created_at']))) ?></td>
+                            <td><?= e(app_date_time((string) $change['created_at'])) ?></td>
                             <td><?= e(ucfirst(str_replace('_', ' ', (string) $change['entity_type']))) ?> #<?= e((int) $change['entity_id']) ?></td>
                             <td><?= e((string) $change['field_name']) ?></td>
-                            <td><span class="audit-old"><?= e((string) ($change['old_value'] ?? '—')) ?></span> → <span class="audit-new"><?= e((string) ($change['new_value'] ?? '—')) ?></span></td>
+                            <td><span class="audit-old"><?= e((string) ($change['old_value'] ?? '–')) ?></span> → <span class="audit-new"><?= e((string) ($change['new_value'] ?? '–')) ?></span></td>
                             <td><?= e($change['actor_name'] ?? 'System') ?></td>
                         </tr>
                     <?php endforeach; ?>

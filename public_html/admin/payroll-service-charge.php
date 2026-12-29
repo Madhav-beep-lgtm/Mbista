@@ -48,8 +48,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             trim((string) ($_POST['notes'] ?? ''))
         );
         flash($result['ok'] ? 'success' : 'error', $result['ok']
-            ? 'Allocation prepared: ' . $sym . number_format((float) $result['pool'], 2) . ' to employees, '
-                . $sym . number_format((float) $result['employer_share'], 2) . ' employer share (reporting only). Review and approve below.'
+            ? 'Allocation prepared: ' . money_text((float) $result['pool'], $sym) . ' to employees, '
+                . money_text((float) $result['employer_share'], $sym) . ' employer share (reporting only). Review and approve below.'
             : (string) ($result['error'] ?? 'Could not prepare the allocation.'));
         redirect($back);
     }
@@ -145,9 +145,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 <?php if ($sc): ?>
 <section class="mbw-kpi-grid" aria-label="Declared amounts">
     <?php foreach ([
-        ['Declared total', $sym . number_format((float) $sc['declared_total'], 2), 'wallet', 'tone-blue'],
-        ['Employee pool (' . number_format((float) $sc['employee_pct'], 0) . '%)', $sym . number_format((float) $sc['employee_pool'], 2), 'users', 'tone-green'],
-        ['Employer share (' . number_format((float) $sc['employer_pct'], 0) . '%)', $sym . number_format((float) $sc['employer_share'], 2), 'bank', 'tone-amber'],
+        ['Declared total', money_text((float) $sc['declared_total'], $sym), 'wallet', 'tone-blue'],
+        ['Employee pool (' . number_format((float) $sc['employee_pct'], 0) . '%)', money_text((float) $sc['employee_pool'], $sym), 'users', 'tone-green'],
+        ['Employer share (' . number_format((float) $sc['employer_pct'], 0) . '%)', money_text((float) $sc['employer_share'], $sym), 'bank', 'tone-amber'],
         ['Status', ucfirst((string) $sc['status']) . ' · ' . str_replace('_', ' ', (string) $sc['allocation_method']), 'compliance', (string) $sc['status'] === 'approved' ? 'tone-green' : 'tone-amber'],
     ] as [$kpiLabel, $kpiValue, $kpiIcon, $kpiTone]): ?>
         <article class="mbw-kpi">
@@ -262,7 +262,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     </div>
     <p style="margin:10px 0 0;color:var(--mbw-muted);font-size:12px">
         Approved by: <?= $sc['approved_by'] ? e((string) $sc['approved_by']) . ' at ' . e((string) $sc['approved_at']) : '— (draft)' ?>.
-        The employer share of <?= e($sym . number_format((float) $sc['employer_share'], 2)) ?> is stored for the Service Charge report only;
+        The employer share of <?= e(money_text((float) $sc['employer_share'], $sym)) ?> is stored for the Service Charge report only;
         book it separately if your policy requires (it is never added to employee pay or Salary Payable).
     </p>
 </section>

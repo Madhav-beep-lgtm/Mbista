@@ -38,7 +38,7 @@ function jw_render_filter_bar(array $ctx): void
             <input type="hidden" name="<?= e((string) $hiddenName) ?>" value="<?= e((string) $hiddenValue) ?>">
         <?php endforeach; ?>
         <div class="jw-filter-row">
-            <label>Search<input type="search" name="q" value="<?= e($searchValue) ?>"></label>
+            <label>Search<input type="search" name="q" value="<?= e($searchValue) ?>" placeholder="Number, party or item"></label>
             <?php if ($withDates): ?>
                 <label>From<input type="date" name="from" value="<?= e($from) ?>"
                     <?= $minDate !== '' ? 'min="' . e($minDate) . '"' : '' ?>
@@ -116,9 +116,9 @@ function jw_filter_bar_styles(): void
     max-width: 260px;
 }
 .jw-filter-row > label > input,
-.jw-filter-row > label > select { min-height: 34px; width: 100%; }
+.jw-filter-row > label > select { height: 36px; min-height: 36px; width: 100%; }
 .jw-filter-buttons { display: flex; gap: 6px; align-items: flex-end; }
-.jw-filter-buttons .button { min-height: 34px; padding: 5px 14px; }
+.jw-filter-buttons .button { height: 36px; min-height: 36px; padding: 5px 14px; }
 .jw-filter-advanced { margin-top: 10px; }
 .jw-filter-advanced > summary { cursor: pointer; font-size: .82rem; font-weight: 600; padding: 2px 0; }
 .jw-filter-advanced[open] > summary { margin-bottom: 8px; }

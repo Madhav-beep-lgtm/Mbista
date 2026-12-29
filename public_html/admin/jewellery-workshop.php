@@ -262,7 +262,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             (string) ($_POST['reason'] ?? ''), $userId);
         $advanceNote = '';
         if ($cancelled['ok'] && (float) $cancelled['advance_held'] > 0.005) {
-            $advanceNote = ' ' . site_currency_symbol() . ' ' . number_format((float) $cancelled['advance_held'], 2)
+            $advanceNote = ' ' . money_text((float) $cancelled['advance_held'])
                 . ' of advance is still held — refund it from the order screen.';
         }
         flash($cancelled['ok'] ? 'success' : 'error',
@@ -397,10 +397,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash($result['ok'] ? 'success' : 'error', $result['ok']
             ? ($surplusFine > 0
                 ? ('Refined metal received. The refiner supplied ' . number_format($surplusFine, 4)
-                   . ' fine of his own (' . $sym . number_format((float) $result['surplus_amount'], 2)
+                   . ' fine of his own (' . money_text((float) $result['surplus_amount'], $sym)
                    . '), credited to him.')
                 : ('Refined metal received. Loss ' . number_format((float) $result['loss_fine'], 4)
-                   . ' fine (' . $sym . number_format((float) $result['loss_amount'], 2) . ').'))
+                   . ' fine (' . money_text((float) $result['loss_amount'], $sym) . ').'))
             : $result['error']);
         redirect($back);
     }
@@ -1235,7 +1235,7 @@ jw_filter_bar_styles();
                             <?php endif; ?>
                         </td>
                         <td class="is-numeric"><?= (float) $adv['gross_weight'] > 0
-                            ? $fmt((float) $adv['gross_weight'], 4) . ' ' . e((string) ($adv['unit_code'] ?? '')) : '—' ?></td>
+                            ? $fmt((float) $adv['gross_weight'], 4) . ' ' . e((string) ($adv['unit_code'] ?? '')) : '–' ?></td>
                         <td class="is-numeric"><?= (string) $adv['direction'] === 'paid' ? '(' . $fmt((float) $adv['amount']) . ')' : $fmt((float) $adv['amount']) ?></td>
                     </tr>
                 <?php endforeach; ?>
@@ -1383,7 +1383,7 @@ jw_filter_bar_styles();
                                 <br><small><?= $fmt((float) $row['expected_fine_weight'], 4) ?> fine</small>
                             <?php endif; ?>
                         </td>
-                        <td><?= ($row['delivery_date'] ?? null) ? e(app_date((string) $row['delivery_date'])) : '—' ?></td>
+                        <td><?= ($row['delivery_date'] ?? null) ? e(app_date((string) $row['delivery_date'])) : '–' ?></td>
                         <td><span class="mbw-pill <?= e($statusTone[$row['status']] ?? 'tone-gray') ?>"><?= e($statusLabel((string) $row['status'])) ?></span></td>
                         <td class="jw-order-action-cell">
                             <div class="jw-order-action-row">
@@ -1605,8 +1605,8 @@ jw_filter_bar_styles();
                         <td><?= e($row['name']) ?><?= ($row['phone'] ?? '') !== '' ? '<br>' : '' ?></td>
                         <td><span class="mbw-pill <?= (string) $row['engagement_type'] === 'contractor' ? 'tone-blue' : 'tone-teal' ?>"><?= e(ucfirst((string) $row['engagement_type'])) ?></span></td>
                         <td><?= $fmt((float) $row['default_making_rate'], 2) ?> <small><?= e(str_replace('_', ' ', (string) $row['default_making_basis'])) ?></small></td>
-                        <td class="is-numeric"><?= $row['held_fine'] > 0 ? '<span class="mbw-pill tone-amber">' . $fmt((float) $row['held_fine'], 4) . '</span>' : '—' ?></td>
-                        <td class="is-numeric"><?= $row['committed_fine'] > 0 ? $fmt((float) $row['committed_fine'], 4) : '—' ?></td>
+                        <td class="is-numeric"><?= $row['held_fine'] > 0 ? '<span class="mbw-pill tone-amber">' . $fmt((float) $row['held_fine'], 4) . '</span>' : '–' ?></td>
+                        <td class="is-numeric"><?= $row['committed_fine'] > 0 ? $fmt((float) $row['committed_fine'], 4) : '–' ?></td>
                         <td class="is-numeric">
                             <?php if (abs((float) $row['difference_fine']) < 0.00005): ?>—
                             <?php elseif ((float) $row['difference_fine'] > 0): ?>
@@ -1621,7 +1621,7 @@ jw_filter_bar_styles();
                         <td class="is-numeric" title="<?= e((string) $row['rate_label']) ?> — <?= $fmt((float) $row['fine_rate'], 2) ?> per fine">
                             <?= abs((float) $row['metal_value']) < 0.005 ? '—' : e($sym) . $fmt((float) $row['metal_value']) ?>
                         </td>
-                        <td class="is-numeric"><?= (float) $row['wages_payable'] > 0 ? e($sym) . $fmt((float) $row['wages_payable']) : '—' ?></td>
+                        <td class="is-numeric"><?= (float) $row['wages_payable'] > 0 ? e($sym) . $fmt((float) $row['wages_payable']) : '–' ?></td>
                         <td class="is-numeric">
                             <?php if (abs((float) $row['net_settlement']) < 0.005): ?>—
                             <?php else: ?>
@@ -1687,7 +1687,7 @@ jw_filter_bar_styles();
                         <td><?= e($row['issue_no']) ?></td>
                         <td><?= e(app_date((string) $row['issue_date'])) ?></td>
                         <td><?= e($row['karigar_name']) ?></td>
-                        <td><?= e((string) ($row['order_no'] ?? '—')) ?></td>
+                        <td><?= e((string) ($row['order_no'] ?? '–')) ?></td>
                         <td><?= e($row['item_code'] . ' · ' . $row['purity_code']) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $row['issued_fine_weight'], 4) ?></td>
                         <td><span class="mbw-pill <?= (string) $row['status'] === 'issued' ? 'tone-amber' : ((string) $row['status'] === 'received' ? 'tone-green' : 'tone-gray') ?>"><?= e(ucfirst((string) $row['status'])) ?></span></td>
@@ -1901,14 +1901,14 @@ jw_filter_bar_styles();
                                 ? e($rowCustomer)
                                 : '<span style="color:var(--mbw-muted)">' . ($rowOrigin === 'replenishment' ? 'Shelf stock' : 'Nobody yet') . '</span>' ?><?= ($row['customer_phone'] ?? '') !== '' ? '<br>' : '' ?></td>
                         <td><span class="mbw-pill <?= e($originTone[$rowOrigin] ?? 'tone-gray') ?>"><?= e((string) ($deliveryOrigins[$rowOrigin] ?? $rowOrigin)) ?></span></td>
-                        <td><?= ($row['receive_date'] ?? null) ? e(app_date((string) $row['receive_date'])) : '—' ?></td>
+                        <td><?= ($row['receive_date'] ?? null) ? e(app_date((string) $row['receive_date'])) : '–' ?></td>
                         <td class="is-numeric"><?= $fmt((float) ($row['received_gross_weight'] ?? 0), 4) ?> <small><?= e((string) $row['unit_code']) ?></small>
                             <?php if ((float) ($row['received_fine_weight'] ?? 0) > 0.00005): ?>
                                 <br><small><?= $fmt((float) $row['received_fine_weight'], 4) ?> fine</small>
                             <?php endif; ?>
                         </td>
                         <td class="is-numeric"><?= (int) ($row['days_waiting'] ?? 0) > 7 ? '<span class="mbw-pill tone-red">' . (int) $row['days_waiting'] . '</span>' : (int) ($row['days_waiting'] ?? 0) ?></td>
-                        <td><?= ($row['delivery_date'] ?? null) ? e(app_date((string) $row['delivery_date'])) : '—' ?></td>
+                        <td><?= ($row['delivery_date'] ?? null) ? e(app_date((string) $row['delivery_date'])) : '–' ?></td>
                         <td>
                             <?php if ($canPost): ?>
                                 <?php
@@ -1966,7 +1966,7 @@ jw_filter_bar_styles();
                     <tr>
                         <td><strong><?= e((string) $row['assignment_no']) ?></strong><br><small><?= e((string) $row['receipt_no']) ?></small></td>
                         <td><?= e((string) ($row['expected_ornament'] ?: $row['item_name'] ?? '')) ?></td>
-                        <td><?= e((string) ($row['size_design'] ?? '')) ?: '—' ?></td>
+                        <td><?= e((string) ($row['size_design'] ?? '')) ?: '–' ?></td>
                         <td><?= e((string) ($row['karigar_name'] ?? '')) ?></td>
                         <td><?= e(app_date((string) $row['receive_date'])) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $row['received_gross_weight'], 4) ?></td>
@@ -2099,7 +2099,7 @@ jw_filter_bar_styles();
                     <?php $isOut = (string) $row['status'] === 'issued'; ?>
                     <tr>
                         <td><?= e($row['job_no']) ?></td>
-                        <td><?= e((string) ($row['party_name'] ?? '—')) ?></td>
+                        <td><?= e((string) ($row['party_name'] ?? '–')) ?></td>
                         <td><?= e(app_date((string) $row['issue_date'])) ?></td>
                         <td class="is-numeric"><?= $fmt((float) $row['issued_fine_weight'], 4) ?></td>
                         <td class="is-numeric"><?= $isOut ? '—' : $fmt((float) $row['received_fine_weight'], 4) ?></td>

@@ -378,9 +378,6 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <label>Salary payable (Cr)<?= $ledgerSelect('salary_payable_ledger_id', (int) ($settings['salary_payable_ledger_id'] ?? 0), ['liability']) ?></label>
         <label>Employee advance ledger<?= $ledgerSelect('advance_ledger_id', (int) ($settings['advance_ledger_id'] ?? 0), ['asset']) ?></label>
         <label>Bank / cash for salary payment<?= $ledgerSelect('bank_ledger_id', (int) ($settings['bank_ledger_id'] ?? 0), [], true) ?></label>
-        <label style="display:flex;align-items:center;gap:8px;flex-direction:row"><input type="checkbox" name="auto_post" <?= (int) ($settings['auto_post'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Auto-post accrual voucher on approval</label>
-        <label style="display:flex;align-items:center;gap:8px;flex-direction:row"><input type="checkbox" name="enforce_sod" <?= (int) ($settings['enforce_sod'] ?? 0) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Segregation of duties (preparer cannot approve)</label>
-        <label style="display:flex;align-items:center;gap:8px;flex-direction:row"><input type="checkbox" name="deduct_unpaid_leave" <?= (int) ($settings['deduct_unpaid_leave'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Deduct salary for approved unpaid leave (from Attendance/HR)</label>
         <?php // This number is the denominator for three separate things now, so it
               // says all three rather than only the one it was introduced for. ?>
         <label>Working days per month
@@ -394,12 +391,8 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <?php $workingDays = max(1.0, (float) ($settings['standard_working_days'] ?? 30)); ?>
             <label>Working hours per day
                 <input type="number" step="0.25" min="1" max="24" name="standard_hours_per_day" value="<?= e(rtrim(rtrim(number_format($hoursPerDay, 2, '.', ''), '0'), '.')) ?>">
-                <small style="display:block;color:var(--mbw-muted)">Used to price an overtime hour: basic &divide; <?= e(rtrim(rtrim(number_format($workingDays, 2, '.', ''), '0'), '.')) ?> days &divide; <?= e(rtrim(rtrim(number_format($hoursPerDay, 2, '.', ''), '0'), '.')) ?> hours &times; <?= e(rtrim(rtrim(number_format((float) ($settings['ot_multiplier'] ?? 1.5), 2, '.', ''), '0'), '.')) ?>. On an 18,000 salary that is <?= e(number_format(18000 / $workingDays / max(1.0, $hoursPerDay) * (float) ($settings['ot_multiplier'] ?? 1.5), 2)) ?> an overtime hour.</small>
             </label>
         <?php endif; ?>
-        <div style="grid-column:1/-1;padding:10px 12px;border-radius:8px;background:var(--mbw-surface-2,rgba(0,0,0,.03));font-size:12px;color:var(--mbw-muted)">
-            <strong>Worked days pay regular pay.</strong> Worked days pro-rate basic and every standing allowance, and gross follows. Overtime, service charge and one-time additions are not affected. Where worked days are typed, the unpaid-leave cut is released rather than applied on top.
-        </div>
         <label>Excess tax withheld — treatment
             <select name="excess_tax_treatment" title="What happens when the revised annual tax estimate is below the tax already deducted">
                 <?php foreach (['offset' => 'Offset against future payroll tax', 'refund' => 'Refund through payroll (approved)', 'carry_forward' => 'Carry forward to final settlement', 'manual' => 'Manual settlement after approval'] as $extValue => $extLabel): ?>
@@ -407,6 +400,15 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <?php endforeach; ?>
             </select>
         </label>
+        <div class="form-checks">
+            <label><input type="checkbox" name="auto_post" <?= (int) ($settings['auto_post'] ?? 1) === 1 ? 'checked' : '' ?>> Auto-post accrual voucher on approval</label>
+            <label><input type="checkbox" name="enforce_sod" <?= (int) ($settings['enforce_sod'] ?? 0) === 1 ? 'checked' : '' ?>> Segregation of duties (preparer cannot approve)</label>
+            <label><input type="checkbox" name="deduct_unpaid_leave" <?= (int) ($settings['deduct_unpaid_leave'] ?? 1) === 1 ? 'checked' : '' ?>> Deduct salary for approved unpaid leave (from Attendance/HR)</label>
+        </div>
+        <p class="form-note">
+            <strong>Worked days pay regular pay.</strong> Worked days pro-rate basic and every standing allowance, and gross follows. Overtime, service charge and one-time additions are not affected. Where worked days are typed, the unpaid-leave cut is released rather than applied on top.
+        </p>
+        <?php if (column_exists('payroll_settings', 'standard_hours_per_day')): ?><p class="form-note">Used to price an overtime hour: basic &divide; <?= e(rtrim(rtrim(number_format($workingDays, 2, '.', ''), '0'), '.')) ?> days &divide; <?= e(rtrim(rtrim(number_format($hoursPerDay, 2, '.', ''), '0'), '.')) ?> hours &times; <?= e(rtrim(rtrim(number_format((float) ($settings['ot_multiplier'] ?? 1.5), 2, '.', ''), '0'), '.')) ?>. On an 18,000 salary that is <?= e(number_format(18000 / $workingDays / max(1.0, $hoursPerDay) * (float) ($settings['ot_multiplier'] ?? 1.5), 2)) ?> an overtime hour.</p><?php endif; ?>
         <div class="workspace-span-2"><button type="submit"><?= icon('settings') ?>Save Settings</button></div>
     </form>
 </section>
@@ -462,27 +464,27 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
         <label>Effective from<input type="date" name="effective_from" value="<?= e($editComponent['effective_from'] ?? '') ?>"></label>
         <label>Effective to<input type="date" name="effective_to" value="<?= e($editComponent['effective_to'] ?? '') ?>"></label>
         <label>Sort order<input type="number" name="sort_order" value="<?= e((int) ($editComponent['sort_order'] ?? 0)) ?>"></label>
-        <div class="workspace-span-2" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
-            <label style="display:flex;align-items:center;gap:6px;flex-direction:row"><input type="checkbox" name="taxable" <?= (int) ($editComponent['taxable'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Taxable</label>
-            <label style="display:flex;align-items:center;gap:6px;flex-direction:row"><input type="checkbox" name="include_in_gross" <?= (int) ($editComponent['include_in_gross'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> In gross pay</label>
-            <label style="display:flex;align-items:center;gap:6px;flex-direction:row"><input type="checkbox" name="include_in_net" <?= (int) ($editComponent['include_in_net'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> In net pay</label>
-            <label style="display:flex;align-items:center;gap:6px;flex-direction:row"><input type="checkbox" name="retirement_basis" <?= (int) ($editComponent['retirement_basis'] ?? 0) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Retirement basis</label>
-            <label style="display:flex;align-items:center;gap:6px;flex-direction:row"><input type="checkbox" name="overtime_basis" <?= (int) ($editComponent['overtime_basis'] ?? 0) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Overtime-rate basis</label>
-            <label style="display:flex;align-items:center;gap:6px;flex-direction:row"><input type="checkbox" name="service_charge_basis" <?= (int) ($editComponent['service_charge_basis'] ?? 0) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Service-charge basis</label>
-            <label style="display:flex;align-items:center;gap:6px;flex-direction:row"><input type="checkbox" name="allow_employee_override" <?= (int) ($editComponent['allow_employee_override'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Employee override</label>
-            <label style="display:flex;align-items:center;gap:6px;flex-direction:row"><input type="checkbox" name="allow_period_override" <?= (int) ($editComponent['allow_period_override'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Period override</label>
+        <div class="form-checks">
+            <label><input type="checkbox" name="taxable" <?= (int) ($editComponent['taxable'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Taxable</label>
+            <label><input type="checkbox" name="include_in_gross" <?= (int) ($editComponent['include_in_gross'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> In gross pay</label>
+            <label><input type="checkbox" name="include_in_net" <?= (int) ($editComponent['include_in_net'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> In net pay</label>
+            <label><input type="checkbox" name="retirement_basis" <?= (int) ($editComponent['retirement_basis'] ?? 0) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Retirement basis</label>
+            <label><input type="checkbox" name="overtime_basis" <?= (int) ($editComponent['overtime_basis'] ?? 0) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Overtime-rate basis</label>
+            <label><input type="checkbox" name="service_charge_basis" <?= (int) ($editComponent['service_charge_basis'] ?? 0) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Service-charge basis</label>
+            <label><input type="checkbox" name="allow_employee_override" <?= (int) ($editComponent['allow_employee_override'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Employee override</label>
+            <label><input type="checkbox" name="allow_period_override" <?= (int) ($editComponent['allow_period_override'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Period override</label>
             <?php // Regular pay pro-rates on its own now, so this switch is only for the
                   // things that do NOT - a deduction, or an item kept out of gross - that
                   // somebody nevertheless wants to scale with attendance. ?>
-            <label style="display:flex;gap:8px;align-items:flex-start">
+            <label>
                 <input type="checkbox" name="prorate_worked_days" value="1" <?= (int) ($editComponent['prorate_worked_days'] ?? 0) === 1 ? 'checked' : '' ?>>
                 <span>Also pro-rate this one by worked days
                     
                 </span>
             </label>
-            <label style="display:flex;align-items:center;gap:6px;flex-direction:row"><input type="checkbox" name="allow_zero" <?= (int) ($editComponent['allow_zero'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Zero allowed</label>
-            <label style="display:flex;align-items:center;gap:6px;flex-direction:row"><input type="checkbox" name="employer_paid" <?= (int) ($editComponent['employer_paid'] ?? 0) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Employer-paid (legacy)</label>
-            <label style="display:flex;align-items:center;gap:6px;flex-direction:row"><input type="checkbox" name="active" <?= (int) ($editComponent['active'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Active</label>
+            <label><input type="checkbox" name="allow_zero" <?= (int) ($editComponent['allow_zero'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Zero allowed</label>
+            <label><input type="checkbox" name="employer_paid" <?= (int) ($editComponent['employer_paid'] ?? 0) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Employer-paid (legacy)</label>
+            <label><input type="checkbox" name="active" <?= (int) ($editComponent['active'] ?? 1) === 1 ? 'checked' : '' ?> style="width:auto;min-height:auto"> Active</label>
         </div>
         <div class="workspace-span-2"><button type="submit"><?= icon('plus') ?><?= $editComponent ? 'Update Component' : 'Add Component' ?></button>
             <?php if ($editComponent): ?> <a class="button secondary" href="<?= e(url('admin/payroll-settings.php')) ?>">Cancel</a><?php endif; ?></div>
@@ -509,9 +511,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                             echo e(ucwords(str_replace('_', ' ', $calcType)));
                         }
                     ?></td>
-                    <td><small><?= e(($ledgerNameById[(int) ($component['debit_ledger_id'] ?? 0)] ?? '—') . ' / ' . ($ledgerNameById[(int) ($component['credit_ledger_id'] ?? 0)] ?? '—')) ?></small></td>
+                    <td><small><?= e(($ledgerNameById[(int) ($component['debit_ledger_id'] ?? 0)] ?? '–') . ' / ' . ($ledgerNameById[(int) ($component['credit_ledger_id'] ?? 0)] ?? '–')) ?></small></td>
                     <td><?= (int) $component['taxable'] ? 'Yes' : '<span class="mbw-pill tone-blue">No</span>' ?></td>
-                    <td><small><?= e(($component['effective_from'] ?? '') !== '' && $component['effective_from'] !== null ? $component['effective_from'] : 'always') ?><?= ($component['effective_to'] ?? null) ? ' → ' . e($component['effective_to']) : '' ?></small></td>
+                    <td><small><?= e(($component['effective_from'] ?? '') !== '' && $component['effective_from'] !== null ? app_date((string) $component['effective_from']) : 'always') ?><?= ($component['effective_to'] ?? null) ? ' → ' . e(app_date((string) $component['effective_to'])) : '' ?></small></td>
                     <td><span class="mbw-pill <?= (int) $component['active'] ? 'tone-green' : 'tone-red' ?>"><?= (int) $component['active'] ? 'Active' : 'Inactive' ?></span></td>
                     <td><a class="button secondary" href="<?= e(url('admin/payroll-settings.php?component=' . (int) $component['id'] . '#components')) ?>">Edit</a></td>
                 </tr>
@@ -620,8 +622,8 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                 <tr>
                     <td>v<?= e((int) $versionRow['id']) ?></td>
                     <td><?= e($versionRow['label']) ?></td>
-                    <td style="max-width:280px"><?= e($versionRow['legal_reference'] ?? '-') ?></td>
-                    <td><?= e($versionRow['effective_from'] ?? '-') ?><?= $versionRow['effective_to'] ? ' &#8594; ' . e($versionRow['effective_to']) : '' ?></td>
+                    <td style="max-width:280px"><?= e($versionRow['legal_reference'] ?? '–') ?></td>
+                    <td><?= e(app_date((string) ($versionRow['effective_from'] ?? '')) ?: '–') ?><?= $versionRow['effective_to'] ? ' &#8594; ' . e(app_date((string) $versionRow['effective_to'])) : '' ?></td>
                     <td><?= e(number_format((float) $versionRow['retirement_limit_pct'], 2)) ?>% / cap <?= e(number_format((float) $versionRow['retirement_limit_cap'])) ?></td>
                     <td><span class="mbw-pill <?= $versionRow['status'] === 'published' ? 'tone-green' : ($versionRow['status'] === 'draft' ? 'tone-amber' : 'tone-gray') ?>"><?= e(ucfirst((string) $versionRow['status'])) ?></span></td>
                     <td style="white-space:nowrap">

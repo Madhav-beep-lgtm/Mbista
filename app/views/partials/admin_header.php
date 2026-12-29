@@ -428,7 +428,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             <a href="<?= e(url('logout.php')) ?>"><?= icon('logout') ?>Logout</a>
             <?php else: ?>
             <?php if (user_is_super_admin() && !$headerIsClientBooks): ?>
-                <a class="admin-nav-priority" href="<?= e(url(site_url('admin') !== site_url('account') ? 'portal.php?choose=1' : 'platform/index.php')) ?>"><?= icon('companies') ?>All companies</a>
+                <a href="<?= e(url(site_url('admin') !== site_url('account') ? 'portal.php?choose=1' : 'platform/index.php')) ?>"><?= icon('companies') ?>All companies</a>
             <?php endif; ?>
             <?php if ($headerCompanyCode === 'MBAACA'): ?>
                 <a class="<?= $headerScript === 'accounting-dashboard.php' ? 'is-active' : '' ?>" href="<?= e(url('admin/accounting-dashboard.php')) ?>"><?= icon('dashboard') ?>Dashboard</a>
@@ -557,7 +557,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             <form method="get" action="<?= e(url('search.php')) ?>" class="admin-topbar-search" role="search">
                 <span class="mbw-search-glyph"><?= icon('search') ?></span>
                 <label class="sr-only" for="admin-global-search">Search</label>
-                <input id="admin-global-search" type="search" name="q" value="<?= e((string) ($_GET['q'] ?? '')) ?>">
+                <input id="admin-global-search" type="search" name="q" placeholder="Search" value="<?= e((string) ($_GET['q'] ?? '')) ?>">
                 <button type="submit" aria-label="Search" title="Search"><?= icon('search') ?></button>
             </form>
             <?php endif; ?>
@@ -578,7 +578,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                 $headerFyStatusTone = ['upcoming' => 'blue', 'open' => 'green', 'closed' => 'amber', 'locked' => 'red'][$headerFyStatus] ?? 'gray';
                 ?>
                 <form method="post" action="<?= e(url('admin/switch-fiscal-year.php')) ?>" id="fy-switcher-form" style="display:flex;align-items:center;gap:6px"
-                      title="Fiscal year <?= e($headerFiscalYear['label']) ?>: <?= e($headerFiscalYear['start_date']) ?> to <?= e($headerFiscalYear['end_date']) ?> (<?= e($headerFyStatus) ?><?= (int) ($headerFiscalYear['is_default'] ?? 0) === 1 ? ', company default' : '' ?>)">
+                      title="Fiscal year <?= e($headerFiscalYear['label']) ?>: <?= e(app_date((string) $headerFiscalYear['start_date'])) ?> to <?= e(app_date((string) $headerFiscalYear['end_date'])) ?> (<?= e($headerFyStatus) ?><?= (int) ($headerFiscalYear['is_default'] ?? 0) === 1 ? ', company default' : '' ?>)">
                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="return_to" value="<?= e((string) ($_SERVER['REQUEST_URI'] ?? '')) ?>">
                     <label for="fy-switcher" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Fiscal year</label>
@@ -586,7 +586,7 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
                         <?php foreach ($headerFyOptions as $fyOption): ?>
                             <?php $fyOptStatus = fiscal_year_status($fyOption); ?>
                             <option value="<?= (int) $fyOption['id'] ?>" <?= (int) $fyOption['id'] === (int) $headerFiscalYear['id'] ? 'selected' : '' ?>
-                                title="<?= e($fyOption['start_date']) ?> to <?= e($fyOption['end_date']) ?>">
+                                title="<?= e(app_date((string) $fyOption['start_date'])) ?> to <?= e(app_date((string) $fyOption['end_date'])) ?>">
                                 <?= e($fyOption['label']) ?> · <?= e(ucfirst($fyOptStatus)) ?><?= (int) ($fyOption['is_default'] ?? 0) === 1 ? ' · Default' : '' ?><?= in_array($fyOptStatus, ['closed', 'locked'], true) ? ' 🔒' : '' ?>
                             </option>
                         <?php endforeach; ?>
@@ -734,20 +734,16 @@ if (($currentUser['role'] ?? '') === 'admin' && table_exists('client_profiles') 
             </div>
         </header>
         <div class="admin-content">
-            <nav class="admin-breadcrumb" aria-label="Breadcrumb"><?= $headerBreadcrumbHtml ?></nav>
-            <?php if ($pageHero !== false): ?>
-                <div class="cr-head page-head">
-                    <div>
-                        <h2><?= e(is_array($pageHero) && !empty($pageHero['title']) ? $pageHero['title'] : $pageTitle) ?></h2>
-                    </div>
-                    <?php // The page's own actions, to the right of its title. Set
-                          // $pageHeadActions to ready-made markup before including
-                          // this partial. ?>
-                    <?php if (!empty($pageHeadActions)): ?>
-                        <div class="page-head-actions"><?= $pageHeadActions ?></div>
-                    <?php endif; ?>
-                </div>
-            <?php endif; ?>
+            <?php // The breadcrumb names the page, on every page the same way; a second
+                  // large title under it only pushed the work further down. The page's
+                  // own actions sit on the same line: set $pageHeadActions to
+                  // ready-made markup before including this partial. ?>
+            <div class="admin-page-line">
+                <nav class="admin-breadcrumb" aria-label="Breadcrumb"><?= $headerBreadcrumbHtml ?></nav>
+                <?php if (!empty($pageHeadActions)): ?>
+                    <div class="page-head-actions"><?= $pageHeadActions ?></div>
+                <?php endif; ?>
+            </div>
             <?php // A backup that silently stopped surfaces HERE, where staff look
                   // every day — not in a CLI audit nobody runs. Clients never see
                   // it; the server's backups are not their concern. ?>

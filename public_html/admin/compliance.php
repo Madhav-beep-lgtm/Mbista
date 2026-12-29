@@ -399,41 +399,35 @@ include __DIR__ . '/../../app/views/partials/' . ($role === 'admin' ? 'admin_hea
     </section>
     <?php endif; ?>
 
-    <section class="mbw-card" data-collapsible style="margin-bottom:16px;">
-        <div class="mbw-card-head">
-            <h2>Filters</h2>
-        </div>
-            <form method="get" class="users-filter-grid">
-                <input type="hidden" name="view" value="deadlines">
-                <label>Status
-                    <select name="status">
-                        <option value="all" <?= $statusFilter === 'all' ? 'selected' : '' ?>>All</option>
-                        <?php foreach ($statusLabels as $key => $label): ?>
-                            <option value="<?= e($key) ?>" <?= $statusFilter === $key ? 'selected' : '' ?>><?= e($label) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </label>
-                <label>Client
-                    <select name="client_id">
-                        <option value="0">All clients</option>
-                        <?php foreach ($clients as $client): ?>
-                            <option value="<?= e((int) $client['id']) ?>" <?= $clientFilter === (int) $client['id'] ? 'selected' : '' ?>><?= e($client['organization_name']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </label>
-                <label>From<input type="date" name="from_date" value="<?= e($fromDate) ?>"></label>
-                <label>To<input type="date" name="to_date" value="<?= e($toDate) ?>"></label>
-                <div class="users-filter-actions">
-                    <button type="submit">Apply</button>
-                    <a class="button secondary" href="<?= e(url('admin/compliance.php?view=deadlines')) ?>">Reset</a>
-                </div>
-            </form>
-    </section>
-
     <section class="mbw-card" data-collapsible>
         <div class="mbw-card-head">
             <h2>Compliance Deadlines</h2>
         </div>
+        <form method="get" class="users-filter-grid">
+            <input type="hidden" name="view" value="deadlines">
+            <label>Status
+                <select name="status">
+                    <option value="all" <?= $statusFilter === 'all' ? 'selected' : '' ?>>All</option>
+                    <?php foreach ($statusLabels as $key => $label): ?>
+                        <option value="<?= e($key) ?>" <?= $statusFilter === $key ? 'selected' : '' ?>><?= e($label) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label>Client
+                <select name="client_id">
+                    <option value="0">All clients</option>
+                    <?php foreach ($clients as $client): ?>
+                        <option value="<?= e((int) $client['id']) ?>" <?= $clientFilter === (int) $client['id'] ? 'selected' : '' ?>><?= e($client['organization_name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label>From<input type="date" name="from_date" value="<?= e($fromDate) ?>"></label>
+            <label>To<input type="date" name="to_date" value="<?= e($toDate) ?>"></label>
+            <div class="users-filter-actions">
+                <button type="submit">Apply</button>
+                <a class="button secondary" href="<?= e(url('admin/compliance.php?view=deadlines')) ?>">Reset</a>
+            </div>
+        </form>
         <div style="overflow-x:auto">
             <table>
                 <thead>
@@ -455,12 +449,12 @@ include __DIR__ . '/../../app/views/partials/' . ($role === 'admin' ? 'admin_hea
                         <tr>
                             <td><?= e($deadline['organization_name']) ?></td>
                             <td><?= e($deadline['compliance_type_name']) ?><br><small><?= e($deadline['applicable_period']) ?></small></td>
-                            <td><?= e($deadline['statutory_due_date']) ?></td>
+                            <td><?= e(app_date((string) $deadline['statutory_due_date'])) ?></td>
                             <td><span class="mbw-pill tone-<?= e($statusTones[$deadline['effective_status']] ?? 'gray') ?>"><?= e($statusLabels[$deadline['effective_status']] ?? $deadline['effective_status']) ?></span></td>
                             <td><?= e($deadline['assigned_staff_name'] ?? 'Unassigned') ?></td>
                             <td>
                                 <?php if ($deadline['filing_date']): ?>
-                                    <small>Filed: <?= e($deadline['filing_date']) ?><?= $deadline['filing_reference'] ? ' (' . e($deadline['filing_reference']) . ')' : '' ?></small><br>
+                                    <small>Filed: <?= e(app_date((string) $deadline['filing_date'])) ?><?= $deadline['filing_reference'] ? ' (' . e($deadline['filing_reference']) . ')' : '' ?></small><br>
                                 <?php endif; ?>
                                 <?php if ($deadline['document_title']): ?>
                                     <a href="<?= e(url('document-download.php?id=' . (int) $deadline['document_id'] . '&inline=1')) ?>" target="_blank" rel="noopener">👁️ Preview</a>
@@ -468,29 +462,32 @@ include __DIR__ . '/../../app/views/partials/' . ($role === 'admin' ? 'admin_hea
                                 <?php endif; ?>
                             </td>
                             <td>
-                                <form method="post" class="inline-action-form">
+                                <button type="button" class="button secondary" data-modal-open="deadline-<?= (int) $deadline['id'] ?>">Update</button>
+                                <div class="modal-overlay" data-modal="deadline-<?= (int) $deadline['id'] ?>"><div class="modal-card">
+                                <div class="modal-head"><h3><?= e($deadline['compliance_type_name'] . ', ' . $deadline['applicable_period']) ?></h3><button type="button" class="button secondary is-icon" data-modal-close="deadline-<?= (int) $deadline['id'] ?>" aria-label="Close"><?= icon('close') ?></button></div>
+                                <form method="post" class="modal-form">
                                     <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                                     <input type="hidden" name="action" value="update_compliance_deadline">
                                     <input type="hidden" name="deadline_id" value="<?= e((int) $deadline['id']) ?>">
-                                    <select name="status">
+                                    <label>Status<select name="status">
                                         <?php foreach ($statusLabels as $key => $label): ?>
                                             <option value="<?= e($key) ?>" <?= $deadline['status'] === $key ? 'selected' : '' ?>><?= e($label) ?></option>
                                         <?php endforeach; ?>
-                                    </select>
-                                    <input type="date" name="filing_date" value="<?= e((string) ($deadline['filing_date'] ?? '')) ?>" placeholder="Filing date">
-                                    <input type="text" name="filing_reference" value="<?= e((string) ($deadline['filing_reference'] ?? '')) ?>" placeholder="Filing reference">
+                                    </select></label>
+                                    <label>Filing date<input type="date" name="filing_date" value="<?= e((string) ($deadline['filing_date'] ?? '')) ?>"></label>
+                                    <label>Filing reference<input type="text" name="filing_reference" value="<?= e((string) ($deadline['filing_reference'] ?? '')) ?>"></label>
                                     <?php $clientDocs = $clientDocumentsByClient[(int) $deadline['client_id']] ?? []; ?>
                                     <?php if ($clientDocs !== []): ?>
-                                        <select name="document_id">
+                                        <label>Document<select name="document_id">
                                             <option value="0">No document</option>
                                             <?php foreach ($clientDocs as $doc): ?>
                                                 <option value="<?= e((int) $doc['id']) ?>" <?= (int) ($deadline['document_id'] ?? 0) === (int) $doc['id'] ? 'selected' : '' ?>><?= e($doc['title']) ?></option>
                                             <?php endforeach; ?>
-                                        </select>
+                                        </select></label>
                                     <?php endif; ?>
-                                    <input type="text" name="remarks" value="<?= e((string) ($deadline['remarks'] ?? '')) ?>" placeholder="Remarks">
-                                    <button type="submit" class="button secondary">Save</button>
-                                </form>
+                                    <label>Remarks<input type="text" name="remarks" value="<?= e((string) ($deadline['remarks'] ?? '')) ?>"></label>
+                                    <div class="modal-foot"><button type="submit" class="button">Save</button></div>
+                                </form></div></div>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -621,7 +618,7 @@ $overdueDeadlines = $overdueStmt->fetchAll();
         <div><button type="submit" class="button secondary"><?= icon('analytics') ?>Calculate</button></div>
     </form>
     <?php if ($overdueDeadlines !== []): ?>
-        <p style="margin:8px 0 0;color:var(--mbw-muted);font-size:12px">Overdue on the calendar: <?php foreach (array_slice($overdueDeadlines, 0, 4) as $od): ?><span class="mbw-pill tone-red" style="margin-right:4px"><?= e($od['type_name'] . ' · due ' . $od['statutory_due_date']) ?></span><?php endforeach; ?> — pick the due date from the list in the Due date field.</p>
+        <p style="margin:8px 0 0;color:var(--mbw-muted);font-size:12px">Overdue on the calendar: <?php foreach (array_slice($overdueDeadlines, 0, 4) as $od): ?><span class="mbw-pill tone-red" style="margin-right:4px"><?= e($od['type_name'] . ', due ' . app_date((string) $od['statutory_due_date'])) ?></span><?php endforeach; ?> — pick the due date from the list in the Due date field.</p>
     <?php endif; ?>
     <?php if ($calcResult !== null): ?>
         <div style="margin-top:14px;overflow-x:auto">
@@ -640,7 +637,7 @@ $overdueDeadlines = $overdueStmt->fetchAll();
                     <td class="is-numeric"><?= e(number_format($calcResult['additional_10'], 2)) ?></td>
                 </tr>
                 <?php endif; ?>
-                <tr style="font-weight:700"><td colspan="2">Total charge on <?= e(number_format($calcAmount, 2)) ?> unpaid (due <?= e($calcDue) ?>, as of <?= e($calcAsOf) ?>)</td>
+                <tr style="font-weight:700"><td colspan="2">Total charge on <?= e(number_format($calcAmount, 2)) ?> unpaid (due <?= e(app_date((string) $calcDue)) ?>, as of <?= e(app_date((string) $calcAsOf)) ?>)</td>
                     <td class="is-numeric"><?= e(number_format($calcResult['total'], 2)) ?></td></tr>
             </tbody>
         </table>

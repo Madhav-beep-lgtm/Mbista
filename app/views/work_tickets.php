@@ -60,7 +60,7 @@ $ticketPriority = static function (string $picked): void { ?>
     </section>
 
     <form method="get" class="tk-tools tk-filter no-search">
-        <input type="search" name="q" value="<?= e($filters['q'] ?? '') ?>" aria-label="Search subject, number or client" title="Search subject, number or client">
+        <input type="search" name="q" value="<?= e($filters['q'] ?? '') ?>" placeholder="Subject or client" aria-label="Search subject, number or client" title="Search subject, number or client">
         <select name="status" aria-label="Status"><?php foreach (['active' => 'All open', 'ours' => 'Our turn to reply', 'late' => 'Reply is late'] + array_map(static fn(array $status): string => $status[0], $ticketStatus) + ['all' => 'Everything'] as $key => $label): ?><option value="<?= $key ?>" <?= $filters['status'] === $key ? 'selected' : '' ?>><?= $label ?></option><?php endforeach; ?></select>
         <select name="client_id" aria-label="Client"><option value="0">All clients</option><?php foreach ($clients as $client): ?><option value="<?= (int) $client['id'] ?>" <?= ($filters['client_id'] ?? '') === (string) $client['id'] ? 'selected' : '' ?>><?= e((string) $client['organization_name']) ?></option><?php endforeach; ?></select>
         <select name="staff" aria-label="Staff"><option value="">All staff</option><option value="none" <?= ($filters['staff'] ?? '') === 'none' ? 'selected' : '' ?>>Nobody assigned</option><?php foreach ($staffUsers as $person): ?><option value="<?= (int) $person['id'] ?>" <?= ($filters['staff'] ?? '') === (string) $person['id'] ? 'selected' : '' ?>><?= e((string) $person['name']) ?></option><?php endforeach; ?></select>
@@ -98,7 +98,7 @@ $ticketPriority = static function (string $picked): void { ?>
     $ticketHidden = static fn(string $action): string => $ticketToken . '<input type="hidden" name="action" value="' . $action . '"><input type="hidden" name="ticket_id" value="' . $ticketId . '">';
     $ticketButton = static fn(string $status, string $label, string $buttonIcon, string $colour): string => '<form method="post">' . $ticketHidden('set_ticket_status') . '<input type="hidden" name="status" value="' . $status . '"><button class="button tk-' . $colour . '">' . icon($buttonIcon) . $label . '</button></form>';
     $ticketRequest = ($ticket['request_type'] ?? 'none') ?: 'none';
-    $ticketMoney = static fn($amount): string => trim(site_currency_symbol()) . ' ' . number_format((float) $amount, 2);
+    $ticketMoney = static fn($amount): string => money_text((float) $amount);
     // A ticket opened with a file, or by us, already has its text as the first message.
     $ticketOpening = $ticketMessages === [] || trim((string) $ticketMessages[0]['body']) !== trim((string) $ticket['description']);
     $ticketTarget = '';

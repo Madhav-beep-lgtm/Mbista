@@ -147,13 +147,14 @@ foreach ($due as $schedule) {
 
         $csv = '';
         $handle = fopen('php://temp', 'r+');
+        $sheet = rc_without_blank_code($report);
         fputcsv($handle, [$reportLabel . ' — ' . $companyName . ' — ' . $from . ' to ' . $to], ',', '"', '\\');
-        fputcsv($handle, array_map(static fn (array $col): string => ($col[2] !== '' ? $col[2] . ' ' : '') . $col[0], $report['columns']), ',', '"', '\\');
-        foreach ($report['rows'] as $row) {
-            fputcsv($handle, rc_row_cells($row), ',', '"', '\\');
+        fputcsv($handle, array_map(static fn (array $col): string => ($col[2] !== '' ? $col[2] . ' ' : '') . $col[0], $sheet['columns']), ',', '"', '\\');
+        foreach ($sheet['rows'] as $row) {
+            fputcsv($handle, rc_csv_cells(rc_row_cells($row)), ',', '"', '\\');
         }
-        if ($report['totals'] !== null) {
-            fputcsv($handle, $report['totals'], ',', '"', '\\');
+        if ($sheet['totals'] !== null) {
+            fputcsv($handle, rc_csv_cells($sheet['totals']), ',', '"', '\\');
         }
         rewind($handle);
         $csv = (string) stream_get_contents($handle);

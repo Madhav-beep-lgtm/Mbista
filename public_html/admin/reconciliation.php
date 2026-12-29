@@ -115,7 +115,7 @@ if ($selectedLedgerId > 0) {
 }
 $unreconciledDifference = $bookBalance - $reconciledBalance;
 
-$fmtMoney = static fn (float $amount): string => $currency . number_format($amount, 2);
+$fmtMoney = static fn (float $amount): string => money_text($amount, $currency);
 $selectedLedger = null;
 foreach ($bankLedgers as $candidate) {
     if ((int) $candidate['id'] === $selectedLedgerId) {
@@ -183,10 +183,10 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <?php foreach ($unreconciled as $entry): ?>
                             <tr>
                                 <td><input type="checkbox" name="entry_ids[]" value="<?= (int) $entry['id'] ?>" aria-label="Select entry <?= e($entry['voucher_no']) ?>"></td>
-                                <td><?= e(date('d M Y', strtotime((string) $entry['voucher_date']))) ?></td>
+                                <td><?= e(app_date((string) $entry['voucher_date'])) ?></td>
                                 <td><?= e($entry['voucher_no']) ?></td>
                                 <td><span class="mbw-pill tone-blue"><?= e(ucwords(str_replace('_', ' ', (string) $entry['voucher_type']))) ?></span></td>
-                                <td><?= e($entry['memo'] ?: ($entry['narration'] ?: '—')) ?></td>
+                                <td><?= e($entry['memo'] ?: ($entry['narration'] ?: '–')) ?></td>
                                 <td class="is-numeric amount-positive"><?= (string) $entry['entry_type'] === 'debit' ? e($fmtMoney((float) $entry['amount'])) : '' ?></td>
                                 <td class="is-numeric amount-negative"><?= (string) $entry['entry_type'] === 'credit' ? e($fmtMoney((float) $entry['amount'])) : '' ?></td>
                             </tr>
@@ -218,9 +218,9 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <tbody>
                     <?php foreach ($recentlyReconciled as $entry): ?>
                         <tr>
-                            <td><?= e(date('d M Y', strtotime((string) $entry['voucher_date']))) ?></td>
+                            <td><?= e(app_date((string) $entry['voucher_date'])) ?></td>
                             <td><?= e($entry['voucher_no']) ?></td>
-                            <td><?= $entry['statement_date'] ? e(date('d M Y', strtotime((string) $entry['statement_date']))) : '—' ?></td>
+                            <td><?= $entry['statement_date'] ? e(app_date((string) $entry['statement_date'])) : '–' ?></td>
                             <td class="is-numeric amount-positive"><?= (string) $entry['entry_type'] === 'debit' ? e($fmtMoney((float) $entry['amount'])) : '' ?></td>
                             <td class="is-numeric amount-negative"><?= (string) $entry['entry_type'] === 'credit' ? e($fmtMoney((float) $entry['amount'])) : '' ?></td>
                             <td><span class="mbw-pill tone-green">Reconciled</span></td>

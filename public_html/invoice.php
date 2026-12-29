@@ -70,7 +70,7 @@ include __DIR__ . '/../app/views/partials/header.php';
 
         <div class="card">
             <h3>Amount due</h3>
-            <div class="invoice-amount"><?= e(site_currency_symbol()) ?><?= e(number_format((float) $order['amount'], 2)) ?></div>
+            <div class="invoice-amount"><?= e(money_text((float) $order['amount'])) ?></div>
             <p>Use the payment instructions below or mark the invoice as paid from the admin panel.</p>
         </div>
 

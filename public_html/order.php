@@ -91,7 +91,7 @@ include __DIR__ . '/../app/views/partials/header.php';
                 <h3>Current selection</h3>
                 <p><?= e($selectedPlan['name'] ?? 'Select a package') ?></p>
                 <?php if ($selectedPlan): ?>
-                    <div class="price"><?= e(site_currency_symbol()) ?><?= e(number_format((float) $selectedPlan['price'], 2)) ?> <small>/ month</small></div>
+                    <div class="price"><?= e(money_text((float) $selectedPlan['price'])) ?> <small>/ month</small></div>
                 <?php endif; ?>
             </div>
         </div>
@@ -108,7 +108,7 @@ include __DIR__ . '/../app/views/partials/header.php';
                     <select name="plan_id" required>
                         <?php foreach ($plans as $plan): ?>
                             <option value="<?= e((int) $plan['id']) ?>" <?= $selectedPlan && (int) $selectedPlan['id'] === (int) $plan['id'] ? 'selected' : '' ?>>
-                                <?= e($plan['name']) ?> - <?= e(site_currency_symbol()) ?><?= e(number_format((float) $plan['price'], 2)) ?>
+                                <?= e($plan['name']) ?> - <?= e(money_text((float) $plan['price'])) ?>
                             </option>
                         <?php endforeach; ?>
                     </select>

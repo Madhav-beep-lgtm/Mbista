@@ -2057,7 +2057,7 @@ $fmt = static fn (?float $n, int $p = 2): string => $n === null ? 'N/A' : number
                             <td><?= e((string) $ir['order_number']) ?></td>
                             <td><?= e((string) ($ir['item_code'] ?? '')) ?> — <?= e((string) ($ir['item_name'] ?? '')) ?></td>
                             <td><span class="mbw-pill tone-green">Committed</span></td>
-                            <td>—</td>
+                            <td>–</td>
                         <?php else: ?>
                         <form method="post">
                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -2079,7 +2079,7 @@ $fmt = static fn (?float $n, int $p = 2): string => $n === null ? 'N/A' : number
                             </select></td>
                             <td>
                                 <select name="purity_id">
-                                    <option value="0">—</option>
+                                    <option value="0">–</option>
                                     <?php foreach ($purities as $p): ?>
                                         <option value="<?= (int) $p['id'] ?>" <?= (int) $ir['purity_id'] === (int) $p['id'] ? 'selected' : '' ?>><?= e($p['code']) ?></option>
                                     <?php endforeach; ?>
@@ -2087,7 +2087,7 @@ $fmt = static fn (?float $n, int $p = 2): string => $n === null ? 'N/A' : number
                             </td>
                             <td>
                                 <select name="unit_id">
-                                    <option value="0">—</option>
+                                    <option value="0">–</option>
                                     <?php foreach ($units as $u): ?>
                                         <option value="<?= (int) $u['id'] ?>" <?= (int) $ir['unit_id'] === (int) $u['id'] ? 'selected' : '' ?>><?= e($u['code']) ?></option>
                                     <?php endforeach; ?>
@@ -2728,7 +2728,7 @@ $fmt = static fn (?float $n, int $p = 2): string => $n === null ? 'N/A' : number
                         <td class="is-numeric"><?= e($sym) ?><?= $fmt((float) ($row['components']['making_amount'] ?? 0)) ?></td>
                         <td class="is-numeric"><?= $fmt($row['balance']['fine_weight'], 4) ?></td>
                         <td class="is-numeric"><?= $fmt($row['own_stock']['fine_weight'], 4) ?></td>
-                        <td class="is-numeric"><?= $row['with_others_fine'] > 0 ? '<span class="mbw-pill tone-amber">' . $fmt($row['with_others_fine'], 4) . '</span>' : '—' ?></td>
+                        <td class="is-numeric"><?= $row['with_others_fine'] > 0 ? '<span class="mbw-pill tone-amber">' . $fmt($row['with_others_fine'], 4) . '</span>' : '–' ?></td>
                         <td class="is-numeric"><?= e($sym) ?><?= $fmt($row['balance']['value']) ?></td>
                         <td class="is-numeric"><?= $fmt($row['balance']['avg_fine_rate']) ?></td>
                         <td><a class="mbw-view-all" href="<?= e(url('admin/jewellery.php?view=stock&item=' . (int) $row['id'])) ?>">Ledger →</a></td>
@@ -2883,7 +2883,7 @@ $fmt = static fn (?float $n, int $p = 2): string => $n === null ? 'N/A' : number
                             <td><?= e($m['code']) ?></td>
                             <td><?= e($m['name']) ?></td>
                             <td><?= e(ucfirst((string) $m['metal_kind'])) ?></td>
-                            <td><?= (int) $m['track_purity'] === 1 ? 'Tracked' : '—' ?></td>
+                            <td><?= (int) $m['track_purity'] === 1 ? 'Tracked' : '–' ?></td>
                             <td><span class="mbw-pill <?= (int) $m['active'] === 1 ? 'tone-green' : 'tone-gray' ?>"><?= (int) $m['active'] === 1 ? 'Active' : 'Off' ?></span></td>
                             <?php if ($canEdit): ?><td><a class="mbw-view-all" href="<?= e(url('admin/jewellery.php?view=masters&edit_metal=' . (int) $m['id'])) ?>">Edit</a></td><?php endif; ?>
                         </tr>
