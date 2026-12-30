@@ -203,6 +203,10 @@ function work_bell_items(array $user, int $companyId): array
         ['label' => $mine !== null ? 'Tickets for you to answer' : 'Tickets to answer', 'count' => count(work_waiting_tickets($companyId, $mine)), 'url' => url('admin/tickets.php?status=ours')],
         ['label' => 'Late tasks', 'count' => work_open_task_count($companyId, $mine, 't.due_date < ?', [date('Y-m-d')]), 'url' => url($tasks . ($mine !== null ? '&show=late' : '&due=late'))],
     ];
+    if ($mine === null) {
+        // Work given to an office admin themselves, the Super Admin included.
+        $items[] = ['label' => 'Tasks given to you', 'count' => work_open_task_count($companyId, (int) $user['id']), 'url' => url($tasks . '&task_status=open&staff=' . (int) $user['id'])];
+    }
     if ($mine !== null) {
         $items[] = ['label' => 'New tasks for you', 'count' => work_open_task_count($companyId, $mine, "t.status = 'new'"), 'url' => url($tasks)];
     }
@@ -273,9 +277,7 @@ function work_reminders_send(): array
     $deadline = static fn(array $d): array => [$d['type_name'] . ', ' . $d['applicable_period'], (string) $d['organization_name'], work_due_words((string) $d['due_date'])];
     $ticket = static fn(array $t): array => [(string) $t['subject'], (string) $t['organization_name'], work_waiting_words((string) $t['updated_at'])];
 
-    $stmt = db()->prepare("SELECT id, name, email FROM users WHERE role = 'staff' AND status = 'active' AND company_id = ?");
-    $stmt->execute([$firmId]);
-    foreach (work_notice_on('staff', $firmId) ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [] as $person) {
+    foreach (work_notice_on('staff', $firmId) ? work_people($firmId) : [] as $person) {
         $id = (int) $person['id'];
         $late = work_open_tasks($firmId, $id, 't.due_date < ?', [$today], 200);
         $new = work_open_tasks($firmId, $id, "t.repeat_id IS NOT NULL AND t.status = 'new' AND t.created_at >= ? AND (t.due_date IS NULL OR t.due_date >= ?)", [$since, $today], 200);
@@ -288,7 +290,7 @@ function work_reminders_send(): array
             . work_reminder_block('Tickets waiting for your answer', ['Ticket', 'Client', 'Waiting'], array_map($ticket, work_waiting_tickets($firmId, $id)));
         if ($html !== '') {
             $sent += work_notice_send((string) $person['email'], 'Your work today, ' . app_date($today) . ($late !== [] ? ': ' . count($late) . ' late' : ''), 'Your work today',
-                '<p>Good morning ' . e((string) $person['name']) . ',</p>' . $html . '<p>' . action_email_button('Open my work', site_url('work', 'staff/index.php'), '#1676A3') . '</p>') ? 1 : 0;
+                '<p>Good morning ' . e((string) $person['name']) . ',</p>' . $html . '<p>' . action_email_button('Open my work', site_url('work', $person['role'] === 'admin' ? 'admin/workspace.php' : 'staff/index.php'), '#1676A3') . '</p>') ? 1 : 0;
         }
     }
 

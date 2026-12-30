@@ -88,9 +88,7 @@ function work_task_set_reviewer(int $taskId, int $reviewerId): string
     if (!$task) {
         return '';
     }
-    $stmt = db()->prepare("SELECT name FROM users WHERE id = ? AND company_id = ? AND role IN ('staff', 'admin') AND status = 'active'");
-    $stmt->execute([$reviewerId, (int) $task['company_id']]);
-    $name = $reviewerId > 0 ? (string) $stmt->fetchColumn() : '';
+    $name = (string) (work_person($reviewerId, (int) $task['company_id'])['name'] ?? '');
     $own = $name !== '' && work_task_given_to($task, $reviewerId);
     db()->prepare('UPDATE client_tasks SET reviewer_user_id = ? WHERE id = ?')->execute([$name !== '' && !$own ? $reviewerId : null, $taskId]);
 

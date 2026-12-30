@@ -2655,6 +2655,9 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   .uw-users-table .uw-user-details small, .uw-users-table .uw-sub { color: var(--color-text-muted); font-size: 12px; }
   .uw-users-table .uw-sub { display: block; margin-top: 3px; padding-left: 2px; }
   .uw-users-table .uw-company { white-space: normal; min-width: 150px; max-width: 240px; }
+  .uw-users-table .uw-add-photo { position: relative; overflow: visible; text-decoration: none; }
+  .uw-users-table .uw-add-photo i { position: absolute; right: -4px; bottom: -4px; display: grid; width: 18px; height: 18px; place-items: center; border: 2px solid #fff; border-radius: 50%; background: var(--color-primary); color: #fff; }
+  .uw-users-table .uw-add-photo i svg { width: 10px; height: 10px; }
   .uw-users-table tr.is-off .uw-avatar, .uw-users-table tr.is-off .uw-user-details { opacity: .6; }
   .uw-users-table tr.uw-group th { padding: 8px 14px; background: var(--color-surface-muted, var(--tone-50)); color: var(--color-text-muted); font-size: 11px; font-weight: 700; letter-spacing: .07em; text-align: left; text-transform: uppercase; }
   .uw-pages { margin-top: 12px; }

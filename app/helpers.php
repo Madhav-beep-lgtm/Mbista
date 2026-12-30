@@ -869,15 +869,41 @@ function document_logo_html(int $companyId): string
     return $path === '' ? '' : '<div style="margin:0 0 8px"><img src="' . e(url($path)) . '" alt="Logo" style="display:inline-block;max-width:200px;max-height:56px;object-fit:contain"></div>';
 }
 
-/** What goes inside a person's round badge: their photo when there is one, otherwise their letters. */
+/**
+ * What goes inside a person's round badge: their photo when there is one,
+ * otherwise their letters. Somebody with two office logins (same phone number,
+ * same name) uploads one photo and it shows on both.
+ */
 function user_face(int $userId, string $letters): string
 {
     $photos = $userId > 0 && table_exists('staff_profiles')
-        ? DbRequestCache::get('staff_profiles', 'photos', static fn (): array => db()->query("SELECT user_id, photo_path FROM staff_profiles WHERE photo_path <> ''")->fetchAll(PDO::FETCH_KEY_PAIR))
+        ? DbRequestCache::get('staff_profiles', 'photos', 'staff_photos')
         : [];
     $photo = uploaded_picture((string) ($photos[$userId] ?? ''));
 
     return $photo !== '' ? '<img class="face-photo" src="' . e(url($photo)) . '" alt="">' : e($letters);
+}
+
+/** user id => photo path, for everybody who has one. */
+function staff_photos(): array
+{
+    $photos = db()->query("SELECT user_id, photo_path FROM staff_profiles WHERE photo_path <> ''")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $byPhone = [];
+    foreach (db()->query("SELECT id, name, phone FROM users WHERE role IN ('staff', 'admin') AND phone <> ''")->fetchAll(PDO::FETCH_ASSOC) as $person) {
+        $phone = substr((string) preg_replace('/\D+/', '', (string) $person['phone']), -10);
+        if (strlen($phone) === 10) {
+            // "Madhav Bista, CA" and "Madhav Bista" are one name.
+            $byPhone[$phone . '|' . mb_strtolower(trim(explode(',', (string) $person['name'])[0]))][] = (int) $person['id'];
+        }
+    }
+    foreach ($byPhone as $ids) {
+        $with = array_values(array_filter($ids, static fn (int $id): bool => uploaded_picture((string) ($photos[$id] ?? '')) !== ''));
+        foreach ($with === [] ? [] : array_diff($ids, $with) as $id) {
+            $photos[$id] = $photos[$with[0]];
+        }
+    }
+
+    return $photos;
 }
 
 /**
@@ -9141,7 +9167,8 @@ function staff_profile(int $userId): ?array
 }
 
 /**
- * Public-safe team listing. Selects ONLY fields approved for public display —
+ * Public-safe team listing of the firm's own people. Logins that belong to
+ * another company are left out, even when "show on the team page" is ticked. Selects ONLY fields approved for public display —
  * never email, phone, documents, or any authentication/identity data.
  */
 function public_team_members(?string $category = null, ?int $limit = null): array
@@ -9157,7 +9184,8 @@ function public_team_members(?string $category = null, ?int $limit = null): arra
         LEFT JOIN companies c ON c.id = u.company_id
         WHERE sp.show_on_public_team = 1
           AND sp.employment_status = 'active'
-          AND u.status = 'active'";
+          AND u.status = 'active'
+          AND c.code = 'MBAACA'";
     $params = [];
 
     if ($category !== null && in_array($category, ['leadership', 'management', 'professional'], true)) {

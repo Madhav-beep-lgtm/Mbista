@@ -5,6 +5,8 @@ declare(strict_types=1);
 $whToday = date('Y-m-d');
 $whTasks = static fn(array $query = []): string => url('admin/workspace.php?' . http_build_query(['view' => 'tasks'] + $query));
 $whAttention = work_open_tasks($companyId, null, 't.due_date <= ?', [$whToday], 8);
+$whMine = work_open_tasks($companyId, $adminId, '1 = 1', [], 50);
+$whTimer = work_timer_running($adminId);
 $whLate = work_open_task_count($companyId, null, 't.due_date < ?', [$whToday]);
 $whWeek = work_open_task_count($companyId, null, 't.due_date BETWEEN ? AND ?', [$whToday, date('Y-m-d', strtotime('+7 days'))]);
 $whNobody = work_open_tasks($companyId, null, 't.assigned_staff_user_id IS NULL AND t.team_id IS NULL', [], 6);
@@ -24,6 +26,7 @@ $whLine = static fn(string $href, string $title, string $small, string $right): 
 $whMore = static fn(int $all, int $shown, string $href): string => $all > $shown ? '<p><a href="' . e($href) . '">Show all ' . $all . '</a></p>' : '';
 ?>
 <div class="tk-page">
+    <?php require __DIR__ . '/work_timer_bar.php'; ?>
     <section class="tk-kpis">
         <?php foreach ([
             ['red', 'bell', 'Late tasks', (string) $whLate, $whTasks(['layout' => 'list', 'due' => 'late'])],
@@ -46,6 +49,13 @@ $whMore = static fn(int $all, int $shown, string $href): string => $all > $shown
     </div>
 
     <div class="tk-two">
+        <?php if ($whMine !== []): ?>
+        <section class="mbw-card tk-part">
+            <h2><span class="mbw-chip tone-purple"><?= icon('tasks') ?></span>Given to you <i><?= count($whMine) ?></i></h2>
+            <ul class="tk-history"><?php foreach (array_slice($whMine, 0, 8) as $task): ?><?= $whLine($whTasks(['task_id' => $task['id']]), (string) $task['title'], (string) $task['organization_name'], $task['due_date'] ? $whDue((string) $task['due_date']) : '') ?><?php endforeach; ?></ul>
+            <?= $whMore(count($whMine), 8, $whTasks(['layout' => 'list', 'task_status' => 'open', 'staff' => $adminId])) ?>
+        </section>
+        <?php endif; ?>
         <?php if ($whReview !== []): ?>
         <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-teal"><?= icon('documents') ?></span>Waiting for review <i><?= count($whReview) ?></i></h2>

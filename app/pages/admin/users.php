@@ -1079,7 +1079,9 @@ $userCards = [
                     <tr<?= $rowStatus !== 'active' ? ' class="is-off"' : '' ?>>
                         <td>
                             <div class="uw-user-identity">
-                                <span class="uw-avatar <?= $rowIsClient ? 'is-client' : '' ?>" aria-hidden="true"><?= user_face($rowId, $rowInitials !== '' ? $rowInitials : 'U') ?></span>
+                                <?php $rowFace = user_face($rowId, $rowInitials !== '' ? $rowInitials : 'U'); ?>
+                                <?php if (!$rowIsClient && !str_contains($rowFace, '<img')): ?><a class="uw-avatar uw-add-photo" href="<?= e($buildUsersUrl(['view' => $rowId, 'tab' => 'profile'])) ?>" title="Add a photo" aria-label="Add a photo of <?= e($user['name']) ?>"><?= $rowFace ?><i aria-hidden="true"><?= icon('plus') ?></i></a>
+                                <?php else: ?><span class="uw-avatar <?= $rowIsClient ? 'is-client' : '' ?>" aria-hidden="true"><?= $rowFace ?></span><?php endif; ?>
                                 <span class="uw-user-details">
                                     <a href="<?= e($buildUsersUrl(['view' => $rowId])) ?>"><?= e($user['name']) ?></a>
                                     <small><?= e($user['email']) ?></small>

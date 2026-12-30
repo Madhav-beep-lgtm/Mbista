@@ -21,6 +21,8 @@ require_once __DIR__ . '/../advance_engine.php';
 $tkAdvance = task_advance_posted($companyId, $tkId);
 $tkHidden = static fn(string $action): string => $tkToken . $tkBackField($tkId) . '<input type="hidden" name="action" value="' . $action . '"><input type="hidden" name="task_id" value="' . $tkId . '">';
 $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
+$whTimer = work_timer_running($adminId);
+require __DIR__ . '/work_timer_bar.php';
 ?>
 <div class="tk-head">
     <a class="button secondary" href="<?= e($tkUrl()) ?>">All tasks</a>
@@ -68,7 +70,7 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
                         ]))) ?></small></div>
                         <?php if ($tkOpen): ?><span class="tk-actions">
                             <?php if (!$stepDone && $hasStageAssignment): ?>
-                                <form method="post" class="tk-step-staff no-search"><?= $tkHidden('assign_stage_staff') ?><input type="hidden" name="stage_id" value="<?= (int) $step['id'] ?>"><select name="assigned_staff_user_id" aria-label="Who does this step" onchange="this.form.submit()"><option value="0">Nobody</option><?php foreach ($staffUsers as $person): ?><option value="<?= (int) $person['id'] ?>" <?= (int) $step['assigned_staff_user_id'] === (int) $person['id'] ? 'selected' : '' ?>><?= e((string) $person['name']) ?></option><?php endforeach; ?></select></form>
+                                <form method="post" class="tk-step-staff no-search"><?= $tkHidden('assign_stage_staff') ?><input type="hidden" name="stage_id" value="<?= (int) $step['id'] ?>"><select name="assigned_staff_user_id" aria-label="Who does this step" onchange="this.form.submit()"><option value="0">Nobody</option><?php foreach ($staffUsers as $person): ?><option value="<?= (int) $person['id'] ?>" <?= (int) $step['assigned_staff_user_id'] === (int) $person['id'] ? 'selected' : '' ?>><?= e(work_person_label($person)) ?></option><?php endforeach; ?></select></form>
                             <?php endif; ?>
                             <?php if ($stepDone && (int) $step['invoiced'] === 0): ?><form method="post"><?= $tkHidden('reopen_stage') ?><input type="hidden" name="stage_id" value="<?= (int) $step['id'] ?>"><button class="tk-icon is-amber" title="Not done yet" aria-label="Open <?= e((string) $step['stage_name']) ?> again"><?= icon('reconcile') ?></button></form><?php endif; ?>
                             <?php if (!$stepDone && (int) $step['invoiced'] === 0): ?><form method="post" data-confirm="Remove this step?"><?= $tkHidden('remove_stage') ?><input type="hidden" name="stage_id" value="<?= (int) $step['id'] ?>"><button class="tk-icon is-red" title="Remove" aria-label="Remove <?= e((string) $step['stage_name']) ?>"><?= icon('trash') ?></button></form><?php endif; ?>
@@ -80,7 +82,7 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
                 <form method="post" class="tk-add no-search"><?= $tkHidden('add_task_stage') ?><input type="hidden" name="sequence_no" value="<?= $tkSteps ? (int) max(array_column($tkSteps, 'sequence_no')) + 1 : 1 ?>">
                     <label>New step<input type="text" name="stage_name" maxlength="190" required></label>
                     <label>Fee<input type="number" name="stage_fee" min="0" step="0.01" value="0"></label>
-                    <?php if ($hasStageAssignment): ?><label>Staff<select name="assigned_staff_user_id"><option value="0">Nobody yet</option><?php foreach ($staffUsers as $person): ?><option value="<?= (int) $person['id'] ?>"><?= e((string) $person['name']) ?></option><?php endforeach; ?></select></label><?php endif; ?>
+                    <?php if ($hasStageAssignment): ?><label>Staff<select name="assigned_staff_user_id"><option value="0">Nobody yet</option><?php foreach ($staffUsers as $person): ?><option value="<?= (int) $person['id'] ?>"><?= e(work_person_label($person)) ?></option><?php endforeach; ?></select></label><?php endif; ?>
                     <button class="button tk-soft-green"><?= icon('plus') ?>Add step</button>
                 </form>
             <?php endif; ?>
@@ -139,13 +141,14 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
         <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-blue"><?= icon('timesheets') ?></span>Time spent</h2>
             <?php $tkHours = work_task_hours($tkId); $tkHoursAll = array_sum(array_map('floatval', array_column($tkHours, 'hours'))); ?>
-            <?php if ($tkHours === []): ?><p>No hours yet. Staff press Start timer on the task, or fill in Timesheets.</p><?php else: ?>
+            <?php if ($tkHours === []): ?><p>No hours yet. Whoever does the task presses Start timer, or fills in Timesheets.</p><?php else: ?>
             <dl class="tk-sums">
                 <?php foreach ($tkHours as $line): ?><div><dt><?= e((string) $line['name']) ?></dt><dd><?= e(work_minutes_text((int) round((float) $line['hours'] * 60))) ?></dd></div><?php endforeach; ?>
                 <div><dt><b>Total</b></dt><dd><b><?= e(work_minutes_text((int) round($tkHoursAll * 60))) ?></b></dd></div>
                 <?php if ((float) $tkTask['quoted_fee'] > 0 && $tkHoursAll >= 1): ?><div><dt>Fee per hour</dt><dd><?= e($tkMoney((float) $tkTask['quoted_fee'] / $tkHoursAll)) ?></dd></div><?php endif; ?>
             </dl>
             <?php endif; ?>
+            <?php if ($tkOpen && !$tkWaiting && work_desk_ready() && (int) ($whTimer['task_id'] ?? 0) !== $tkId && in_array(work_task_for_staff($tkId, $adminId, $companyId)['part'] ?? '', ['full', 'step'], true)): ?><form method="post"><?= $tkHidden('timer_start') ?><button class="button tk-soft-green"><?= icon('timesheets') ?>Start timer</button></form><?php endif; ?>
         </section>
         <section class="mbw-card tk-part">
             <h2><span class="mbw-chip tone-amber"><?= icon('calendar') ?></span>Dates and links</h2>
@@ -175,7 +178,7 @@ $tkLoad = array_column($tkStats['staff'], 'total', 'user_id');
 <dialog class="tk-dialog" id="tk-assign"><form method="post"><?= $tkHidden('assign_task_staff') ?><h2>Who will do this task</h2><?php $tkPeopleIds = array_column($tkPeople, 'user_id'); require __DIR__ . '/work_task_people.php'; ?><div class="tk-row"><button class="button tk-green"><?= icon('save') ?>Save</button><button type="button" class="button secondary" data-close>Cancel</button></div></form></dialog>
 <?php if ($tkPeople !== []): ?><dialog class="tk-dialog" id="tk-replace"><form method="post" class="no-search"><?= $tkHidden('replace_task_staff') ?><h2>Hand over to another person</h2><p>The new person gets the progress so far and your note.</p>
     <label>From<select name="from_user_id" required><?php foreach ($tkPeople as $person): ?><option value="<?= $person['user_id'] ?>"><?= e($person['name']) ?></option><?php endforeach; ?></select></label>
-    <label>To<select name="to_user_id" required><option value="">Select staff</option><?php foreach ($staffUsers as $person): ?><?php if (!in_array((int) $person['id'], array_column($tkPeople, 'user_id'), true)): ?><option value="<?= (int) $person['id'] ?>"><?= e((string) $person['name']) ?></option><?php endif; ?><?php endforeach; ?></select></label>
+    <label>To<select name="to_user_id" required><option value="">Select staff</option><?php foreach ($staffUsers as $person): ?><?php if (!in_array((int) $person['id'], array_column($tkPeople, 'user_id'), true)): ?><option value="<?= (int) $person['id'] ?>"><?= e(work_person_label($person)) ?></option><?php endif; ?><?php endforeach; ?></select></label>
     <label><span>Note <i>optional</i></span><textarea name="handoff_note" rows="3"></textarea></label>
     <div class="tk-row"><button class="button tk-amber"><?= icon('handshake') ?>Hand over</button><button type="button" class="button secondary" data-close>Cancel</button></div></form></dialog><?php endif; ?>
 <dialog class="tk-dialog" id="tk-advance"><form method="post"><?= $tkHidden('record_advance') ?><h2>Record advance</h2><p>This posts a receipt voucher in your books.</p>

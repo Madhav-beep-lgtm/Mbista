@@ -119,6 +119,33 @@ function work_desk_ready(): bool
 // ---------------------------------------------------------------------------
 
 /**
+ * Everybody who can be given work in a company: its active staff and office
+ * admins, and every Super Admin, whatever company their login was made under.
+ */
+function work_people(int $companyId): array
+{
+    return DbRequestCache::get('users', 'work_people:' . $companyId, static function () use ($companyId): array {
+        $stmt = db()->prepare("SELECT id, name, email, role FROM users WHERE status = 'active'
+            AND ((company_id = ? AND role IN ('staff', 'admin')) OR (role = 'admin' AND access_level = 'super_admin')) ORDER BY name");
+        $stmt->execute([$companyId]);
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    });
+}
+
+/** One of those people, or null when this person cannot be given work here. */
+function work_person(int $userId, int $companyId): ?array
+{
+    return array_column(work_people($companyId), null, 'id')[$userId] ?? null;
+}
+
+/** The name in a list to choose from, with "(you)" on your own. */
+function work_person_label(array $person): string
+{
+    return $person['name'] . ((int) $person['id'] === (int) (current_user()['id'] ?? 0) ? ' (you)' : '');
+}
+
+/**
  * A staff member's part in a task: 'full' (given the task, or in its team),
  * 'step' (only a step of it is theirs), or '' (not theirs).
  */
@@ -664,10 +691,7 @@ function work_repeat_make(int $repeatId, string $today): ?int
     };
     $staff = array_values(array_filter(array_map('intval', explode(',', (string) $repeat['staff_ids']))));
     if ($staff !== []) {
-        $stmt = db()->prepare("SELECT id FROM users WHERE status = 'active' AND company_id = ? AND id IN (" . implode(',', $staff) . ')');
-        $stmt->execute([$companyId]);
-        $active = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
-        $staff = array_values(array_filter($staff, static fn(int $id): bool => in_array($id, $active, true)));
+        $staff = array_values(array_filter($staff, static fn(int $id): bool => work_person($id, $companyId) !== null));
     }
     $providers = client_service_provider_ids((int) $repeat['client_id']);
     db()->prepare("INSERT INTO client_tasks (company_id, client_id, service_provider_entity_id, contract_id, team_id, assigned_staff_user_id, title, description, quoted_fee, status, priority, start_date, due_date, created_by, repeat_id, repeat_on)
@@ -779,11 +803,9 @@ function work_repeat_post(string $action, array $post, int $companyId, int $admi
     if ($start < date('Y-m-d')) {
         return ['error', 'The start date cannot be in the past.', $form];
     }
-    $stmt = db()->prepare("SELECT id FROM users WHERE company_id = ? AND role IN ('staff', 'admin') AND status = 'active'");
-    $stmt->execute([$companyId]);
     $staff = array_values(array_unique(array_intersect(
         array_merge([(int) ($post['lead_staff_id'] ?? 0)], array_map('intval', (array) ($post['assigned_staff_user_ids'] ?? []))),
-        array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN))
+        array_map('intval', array_column(work_people($companyId), 'id'))
     )));
     $staff = array_values(array_intersect($staff, array_map('intval', (array) ($post['assigned_staff_user_ids'] ?? []))));
     $teamId = (int) ($post['team_id'] ?? 0);
@@ -826,9 +848,7 @@ function work_repeat_post(string $action, array $post, int $companyId, int $admi
         'due_day' => $dueKind === 'day' && $unit === 'month' ? min(32, max(1, (int) ($post['due_day'] ?? 25))) : null,
     ] + $when;
     if (user_is_super_admin() && column_exists('work_task_repeats', 'reviewer_user_id')) {
-        $stmt = db()->prepare("SELECT id FROM users WHERE id = ? AND company_id = ? AND role IN ('staff', 'admin') AND status = 'active'");
-        $stmt->execute([(int) ($post['reviewer_user_id'] ?? 0), $companyId]);
-        $reviewer = (int) $stmt->fetchColumn();
+        $reviewer = (int) (work_person((int) ($post['reviewer_user_id'] ?? 0), $companyId)['id'] ?? 0);
         if (in_array($reviewer, $staff, true)) {
             return ['error', 'The reviewer cannot be somebody who does the work. Choose another person or the Super Admin.', $form];
         }
@@ -879,9 +899,7 @@ function work_team_post(string $action, array $post, int $companyId, int $adminI
     }
 
     $name = trim((string) ($post['name'] ?? ''));
-    $stmt = db()->prepare("SELECT id FROM users WHERE role = 'staff' AND company_id = ? AND status = 'active'");
-    $stmt->execute([$companyId]);
-    $staff = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    $staff = array_map('intval', array_column(work_people($companyId), 'id'));
     $leader = (int) ($post['leader_user_id'] ?? 0);
     if ($name === '' || (!in_array($leader, $staff, true) && $leader !== (int) $team['leader_user_id'])) {
         return ['error', 'Write the team name and choose the leader.', $page . '&team_id=' . $teamId];
