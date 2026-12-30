@@ -107,29 +107,43 @@
 
 /* Authenticated shell */
 .admin-shell { display: grid; min-height: 100vh; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); background: var(--color-bg); }
-.admin-sidebar { position: sticky; top: 0; z-index: 70; display: flex; height: 100vh; min-width: 0; padding: 14px 10px; overflow: hidden auto; flex-direction: column; border-right: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); }
-.brand-admin { display: flex; min-height: 66px; padding: 5px 8px 14px; align-items: center; border-bottom: 1px solid var(--color-border); }
+.admin-sidebar { position: sticky; top: 0; z-index: 70; display: flex; height: 100vh; height: 100dvh; min-width: 0; padding: 12px 10px 0; overflow: hidden; flex-direction: column; border-right: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text); }
+.brand-admin { display: flex; min-height: 58px; flex: 0 0 auto; padding: 2px 8px 12px; align-items: center; gap: 10px; border-bottom: 1px solid var(--color-border); }
 .brand-admin img, .mbw-logo-sidebar { display: block; width: 174px; max-width: 100%; height: auto; max-height: 42px; object-fit: contain; object-position: left center; }
-.company-shell-logo { width: 42px !important; height: 42px !important; flex: 0 0 42px; border-radius: 8px; object-fit: contain !important; }
-.company-shell-mark { display: grid; width: 42px; height: 42px; flex: 0 0 42px; place-items: center; border: 1px solid var(--color-primary); border-radius: 8px; color: var(--color-primary); font-size: 17px; font-weight: 700; }
-.company-shell-name { min-width: 0; color: var(--color-text); font-size: 14px; font-weight: 700; line-height: 1.25; }
+.company-shell-logo { width: 38px !important; height: 38px !important; flex: 0 0 38px; border-radius: 8px; object-fit: contain !important; }
+.company-shell-mark { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border: 1px solid var(--color-primary); border-radius: 8px; color: var(--color-primary); font-size: 17px; font-weight: 700; }
+.company-shell-name { display: -webkit-box; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--color-text); font-size: 14px; font-weight: 700; line-height: 1.25; }
 .admin-portal-logo { display: block; max-width: 100%; max-height: 38px; margin-bottom: 7px; object-fit: contain; object-position: left center; }
 .brand-admin-sub { display: block; color: var(--color-text-muted); font-size: 10px; }
-.admin-sidebar-context, .admin-portal-card { margin: 12px 4px; padding: 10px; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-muted); }
-.admin-nav { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 2px; }
-.admin-nav-group { display: block; margin: 14px 10px 5px; color: var(--color-text-muted); font-size: 10px; font-weight: 750; letter-spacing: .11em; text-transform: uppercase; }
-.admin-nav > a, .mbw-nav-parent > a, .mbw-subnav a {
-  position: relative; display: flex; min-height: 38px; padding: 0 10px; align-items: center; gap: 10px;
+.admin-sidebar-context, .admin-portal-card { flex: 0 0 auto; margin: 10px 0 2px; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: var(--radius-control); background: var(--color-surface-muted); }
+/* The company name stays on top and .admin-nav-foot at the bottom; only the
+   links between them scroll. The scrollbar shows while the pointer is there. */
+.admin-nav { display: flex; min-height: 0; margin: 0 -10px; padding: 4px 10px 0; flex: 1; overflow: hidden auto; flex-direction: column; gap: 1px; background: inherit; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.admin-nav:hover, .admin-nav:focus-within { scrollbar-color: color-mix(in srgb, currentColor 30%, transparent) transparent; }
+.admin-nav > * { flex: 0 0 auto; }
+/* Keep the scrollbar's place, so the rows do not move when a group opens. */
+@media (hover: hover) { .admin-nav { padding-right: 0; scrollbar-gutter: stable; } }
+.admin-nav-foot { position: sticky; bottom: 0; z-index: 1; display: grid; margin: auto -10px 0; padding: 7px 10px 9px; gap: 1px; background: inherit; }
+.admin-nav-foot::before { content: ""; position: absolute; inset: 0 10px auto; height: 1px; background: color-mix(in srgb, currentColor 16%, transparent); }
+.admin-nav-group { display: block; margin: 13px 10px 4px; color: var(--color-text-muted); font-size: 10.5px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; }
+.admin-nav-group:first-child { margin-top: 8px; }
+:is(.admin-nav, .admin-nav-foot) > a, .mbw-nav-parent > a, .mbw-subnav a {
+  position: relative; display: flex; min-width: 0; min-height: 35px; line-height: 1.25; padding: 0 10px; align-items: center; gap: 10px;
   border-radius: var(--radius-control); color: var(--color-text); font-size: var(--font-size-control); font-weight: 580;
 }
-.admin-nav > a:hover, .mbw-nav-parent > a:hover, .mbw-subnav a:hover { background: var(--color-surface-muted); color: var(--color-primary); }
+:is(.admin-nav, .admin-nav-foot) > a:hover, .mbw-nav-parent > a:hover, .mbw-subnav a:hover { background: var(--color-surface-muted); color: var(--color-primary); }
 .admin-nav a.is-active { background: var(--color-primary-soft); color: var(--color-primary); font-weight: 680; }
 .admin-nav a.is-active::before { content: ""; position: absolute; inset: 8px auto 8px 0; width: 3px; border-radius: 3px; background: var(--color-primary); }
 .admin-nav .ui-icon { width: 17px; height: 17px; }
-.mbw-nav-caret { margin-left: auto; }
-.mbw-subnav { display: none; padding: 3px 0 4px 18px; }
+.mbw-nav-caret, .mbw-nav-out, .admin-nav a > .mbw-pill { margin-left: auto; }
+.mbw-nav-caret { display: grid; opacity: .7; transition: transform .15s ease; }
+.mbw-nav-out { font-size: 13px; opacity: .7; }
+/* What belongs to a group hangs from a thin line under the group's own icon. */
+.mbw-subnav { display: none; margin: 1px 0 5px 20px; padding-left: 8px; gap: 1px; border-left: 1px solid color-mix(in srgb, currentColor 22%, transparent); }
+.mbw-subnav .mbw-subnav { margin-left: 16px; }
+.mbw-nav-parent:not(.is-open):has(.mbw-subnav a.is-active) > a { font-weight: 720; }
 .mbw-nav-parent.is-open > .mbw-subnav { display: grid; }
-.mbw-subnav a { min-height: 34px; font-size: 12px; }
+.mbw-subnav a { min-height: 31px; padding-inline: 8px; gap: 8px; font-size: 12.5px; }
 .mbw-nav-parent.is-open > a[data-nav-toggle] { background: var(--color-surface-muted); color: var(--color-text); box-shadow: none; }
 .mbw-nav-parent > a[data-nav-toggle].is-active { background: var(--color-primary-soft); color: var(--color-primary); }
 .mbw-nav-parent.is-open > a .mbw-nav-caret { transform: rotate(180deg); }
@@ -174,10 +188,14 @@
 body.sidebar-collapsed .admin-shell { grid-template-columns: var(--sidebar-rail-width) minmax(0, 1fr); }
 body.sidebar-collapsed .admin-sidebar { padding-inline: 8px; }
 body.sidebar-collapsed .brand-admin-sub, body.sidebar-collapsed .admin-sidebar-context,
-body.sidebar-collapsed .admin-nav-group, body.sidebar-collapsed .admin-nav a > :not(.ui-icon),
+body.sidebar-collapsed .admin-nav-group:first-child, body.sidebar-collapsed .company-shell-name, body.sidebar-collapsed .mbw-nav-parent > .mbw-subnav.mbw-subnav, body.sidebar-collapsed .admin-nav a > :not(.ui-icon),
 body.sidebar-collapsed .mbw-nav-parent > a > :not(.ui-icon) { display: none; }
-body.sidebar-collapsed .admin-nav > a, body.sidebar-collapsed .mbw-nav-parent > a { justify-content: center; padding-inline: 0; }
-body.sidebar-collapsed .admin-nav a { font-size: 0; }
+body.sidebar-collapsed :is(.admin-nav, .admin-nav-foot) > a, body.sidebar-collapsed .mbw-nav-parent > a { justify-content: center; padding-inline: 0; }
+body.sidebar-collapsed .admin-nav a { gap: 0; font-size: 0; }
+body.sidebar-collapsed .admin-nav-group { height: 1px; margin: 7px 12px; overflow: hidden; background: color-mix(in srgb, currentColor 30%, transparent); font-size: 0; }
+body.sidebar-collapsed .mbw-nav-parent:has(.mbw-subnav a.is-active) > a { background: var(--menu-hover, var(--color-primary-soft)); }
+body.sidebar-collapsed .admin-nav { margin-inline: -8px; padding-inline: 8px; scrollbar-width: none; scrollbar-gutter: auto; }
+body.sidebar-collapsed .brand-admin { justify-content: center; padding-inline: 0; }
 body.sidebar-collapsed .admin-nav a .ui-icon { width: 18px; height: 18px; }
 .admin-foot { padding: var(--space-3); border-top: 1px solid var(--color-border); color: var(--color-text-muted); font-size: var(--font-size-xs); }
 

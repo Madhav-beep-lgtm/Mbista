@@ -34,7 +34,6 @@ remember_theme_here(current_theme());
                 <?php if (!empty($headerClientProfile['company_logo_path'])): ?>
                     <img class="admin-portal-logo" src="<?= e(url((string) $headerClientProfile['company_logo_path'])) ?>" alt="<?= e($headerClientProfile['organization_name']) ?> logo" loading="lazy">
                 <?php endif; ?>
-                <span>Your organization</span>
                 <strong><?= e($headerClientProfile['organization_name']) ?></strong>
                 <small><?= e($headerClientProfile['client_code'] ?? 'No client code') ?></small>
             </div>
@@ -57,9 +56,10 @@ remember_theme_here(current_theme());
             <a href="<?= e(url('dashboard.php?view=messages')) ?>"><?= icon('messages') ?>Messages</a>
             <a href="<?= e(url('dashboard.php?view=tickets')) ?>"><?= icon('tickets') ?>Support Tickets</a>
             <a href="<?= e(url('contact.php')) ?>"><?= icon('contact') ?>Contact Support</a>
-            <span class="admin-nav-group">Account</span>
-            <a href="<?= e(url('my-profile.php')) ?>"><?= icon('profile') ?>My Profile &amp; Users</a>
-            <a href="<?= e(url('logout.php')) ?>"><?= icon('logout') ?>Logout</a>
+            <div class="admin-nav-foot">
+                <a href="<?= e(url('my-profile.php')) ?>"><?= icon('profile') ?>My Profile &amp; Users</a>
+                <a href="<?= e(url('logout.php')) ?>"><?= icon('logout') ?>Logout</a>
+            </div>
         </nav>
     </aside>
     <section class="admin-main">

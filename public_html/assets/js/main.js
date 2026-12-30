@@ -767,6 +767,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (selected) {
       selected.classList.add('is-active');
       selected.setAttribute('aria-current', 'page');
+      // A long menu scrolls by itself: bring the page you are on into view.
+      const box = nav.getBoundingClientRect();
+      const at = selected.getBoundingClientRect();
+      const foot = nav.querySelector('.admin-nav-foot');
+      const low = box.bottom - (foot ? foot.offsetHeight : 0);
+      if (at.height && at.bottom > low && !(foot && foot.contains(selected))) { nav.scrollTop += at.bottom - low + 40; }
     }
   });
 });

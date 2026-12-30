@@ -62,7 +62,7 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   html[data-theme] body { font-variant-numeric: tabular-nums; }
 
   /* Menu */
-  html[data-theme] .admin-sidebar { border-right-color: var(--menu-line); background: var(--menu-bg); color: var(--menu-text); box-shadow: none; scrollbar-color: var(--menu-line) transparent; }
+  html[data-theme] .admin-sidebar { border-right-color: var(--menu-line); background: var(--menu-bg); color: var(--menu-text); box-shadow: none; }
   html[data-theme] .admin-sidebar .brand-admin { border-color: var(--menu-line); background: transparent; color: var(--menu-text); }
   html[data-theme] .admin-sidebar .has-plate { width: auto; padding: 5px 8px; border-radius: var(--radius-control); background: var(--color-surface); }
   html[data-theme] .admin-sidebar .company-shell-logo { padding: 2px; background: var(--color-surface); }
@@ -72,11 +72,12 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   html[data-theme] .admin-sidebar .admin-sidebar-context > strong { color: var(--menu-text); }
   html[data-theme] .admin-sidebar .admin-sidebar-context > :is(span, small) { color: var(--menu-muted); }
   html[data-theme] .admin-sidebar .admin-nav-group { color: var(--menu-muted); }
-  html[data-theme] :is(.admin-nav > a, .mbw-nav-parent > a, .mbw-subnav a) { border-color: transparent; border-radius: var(--theme-menu-radius); background: none; color: var(--menu-text); box-shadow: none; }
-  html[data-theme] :is(.admin-nav > a, .mbw-nav-parent > a, .mbw-nav-parent.is-open > a[data-nav-toggle], .mbw-subnav a):hover { background: var(--menu-hover); color: var(--menu-text); box-shadow: none; }
+  html[data-theme] :is(:is(.admin-nav, .admin-nav-foot) > a, .mbw-nav-parent > a, .mbw-subnav a) { border-color: transparent; border-radius: var(--theme-menu-radius); background: none; color: var(--menu-text); box-shadow: none; }
+  html[data-theme] :is(:is(.admin-nav, .admin-nav-foot) > a, .mbw-nav-parent > a, .mbw-nav-parent.is-open > a[data-nav-toggle], .mbw-subnav a):hover { background: var(--menu-hover); color: var(--menu-text); box-shadow: none; }
   html[data-theme] .mbw-nav-parent.is-open > a[data-nav-toggle] { background: none; color: var(--menu-text); }
   html[data-theme] .admin-sidebar :is(.admin-nav a.is-active, .mbw-nav-parent > a[data-nav-toggle].is-active) { border-color: transparent; background: var(--menu-on); color: var(--menu-on-text); box-shadow: none; }
   html[data-theme] :is(.admin-nav a > .ui-icon, .mbw-nav-parent > a > .ui-icon, .mbw-subnav a > .ui-icon) { width: 21px; height: 21px; padding: 0; border-radius: 0; background: none; color: var(--menu-icon); box-shadow: none; }
+  html[data-theme] .mbw-subnav a > .ui-icon { width: 17px; height: 17px; }
   html[data-theme] .admin-sidebar .admin-nav a.is-active > .ui-icon { color: var(--menu-on-icon); }
   html[data-theme] body.sidebar-collapsed :is(.admin-nav a > .ui-icon, .mbw-nav-parent > a > .ui-icon) { width: 23px; height: 23px; padding: 0; }
 

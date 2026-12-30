@@ -31,22 +31,22 @@
 
   /* One tile recipe, used by the menus, chips and empty states. */
   .admin-nav a > .ui-icon, .mbw-nav-parent > a > .ui-icon, .ov-empty-state .ui-icon {
-    box-sizing: border-box; flex: 0 0 auto; width: 28px; height: 28px; padding: 6px;
+    box-sizing: border-box; flex: 0 0 auto; width: 25px; height: 25px; padding: 5px;
     border-radius: 8px; color: #fff; stroke-width: 2.1;
     background: linear-gradient(155deg, var(--tile-a), var(--tile-b));
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -2px 0 rgba(0, 0, 0, .14),
       0 3px 6px -2px color-mix(in srgb, var(--tile-b) 60%, transparent);
     transition: transform .15s ease, box-shadow .15s ease;
   }
-  .mbw-subnav a > .ui-icon { width: 24px; height: 24px; padding: 5px; border-radius: 7px; }
+  .mbw-subnav a > .ui-icon { width: 21px; height: 21px; padding: 4px; border-radius: 6px; }
   .mbw-nav-caret .ui-icon { width: 16px; height: 16px; padding: 0; background: none; box-shadow: none; color: currentColor; stroke-width: 1.8; }
   .ov-empty-state .ui-icon { width: 48px; height: 48px; padding: 12px; border-radius: 13px; box-sizing: border-box; }
 
   /* ---------- Sidebar ---------- */
   .admin-sidebar { box-shadow: 1px 0 0 var(--color-border), 6px 0 24px -18px rgba(15, 35, 55, .35); }
-  .admin-nav > a, .mbw-nav-parent > a, .mbw-subnav a { border: 1px solid transparent; transition: background-color .15s, box-shadow .15s, transform .15s; }
-  .admin-nav > a:hover, .mbw-nav-parent > a:hover, .mbw-subnav a:hover { background: var(--color-surface); box-shadow: 0 1px 2px rgba(15, 35, 55, .06), 0 4px 10px -6px rgba(15, 35, 55, .22); }
-  .admin-nav > a:hover > .ui-icon, .mbw-nav-parent > a:hover > .ui-icon, .mbw-subnav a:hover > .ui-icon { transform: translateY(-1px) scale(1.06); }
+  :is(.admin-nav, .admin-nav-foot) > a, .mbw-nav-parent > a, .mbw-subnav a { border: 1px solid transparent; transition: background-color .15s, box-shadow .15s, transform .15s; }
+  :is(.admin-nav, .admin-nav-foot) > a:hover, .mbw-nav-parent > a:hover, .mbw-subnav a:hover { background: var(--color-surface); box-shadow: 0 1px 2px rgba(15, 35, 55, .06), 0 4px 10px -6px rgba(15, 35, 55, .22); }
+  :is(.admin-nav, .admin-nav-foot) > a:hover > .ui-icon, .mbw-nav-parent > a:hover > .ui-icon, .mbw-subnav a:hover > .ui-icon { transform: translateY(-1px) scale(1.06); }
   .admin-nav a.is-active, .mbw-nav-parent > a[data-nav-toggle].is-active {
     border-color: color-mix(in srgb, var(--color-primary) 22%, var(--color-border));
     background: linear-gradient(180deg, #fff, var(--color-primary-soft));

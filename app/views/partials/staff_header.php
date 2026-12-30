@@ -28,45 +28,33 @@ remember_theme_here(current_theme());
         </a>
         <?php if ($headerStaffCompany): ?>
             <div class="admin-sidebar-context">
-                <span>Current company</span>
                 <strong><?= e($headerStaffCompany['name'] ?? 'Company') ?></strong>
             </div>
         <?php endif; ?>
         <nav class="admin-nav">
-            <span class="admin-nav-group">Workspace</span>
+            <span class="admin-nav-group">Work</span>
             <a href="<?= e(url('staff/index.php?view=home')) ?>"><?= icon('dashboard') ?>Dashboard</a>
-            <a href="<?= e(url('staff/index.php?view=clients')) ?>"><?= icon('clients') ?>My Clients</a>
             <a href="<?= e(url('staff/index.php?view=tasks')) ?>"><?= icon('tasks') ?>My Tasks</a>
-            <?php if (user_can_do('messages', 'view')): ?>
-                <a href="<?= e(url('admin/messages.php')) ?>"><?= icon('messages') ?>Messages</a>
-            <?php endif; ?>
-            <?php if (user_can_do('clients', 'view')): ?>
-                <span class="admin-nav-group">Manage Clients</span>
-                <a href="<?= e(url('admin/manage-clients.php')) ?>"><?= icon('clients') ?>Client Accounting</a>
-            <?php endif; ?>
-            <?php if (user_can_do('documents', 'view') || user_can_do('compliance', 'view')): ?>
-                <span class="admin-nav-group">Documents &amp; Compliance</span>
-                <?php if (user_can_do('documents', 'view')): ?>
-                    <a href="<?= e(url('admin/documents.php?view=requests')) ?>"><?= icon('documents') ?>Documents</a>
-                <?php endif; ?>
-                <?php if (user_can_do('compliance', 'view')): ?>
-                    <a href="<?= e(url('admin/compliance.php?view=deadlines')) ?>"><?= icon('compliance') ?>Compliance</a>
-                <?php endif; ?>
-            <?php endif; ?>
-            <?php if (user_can_do('tickets', 'view')): ?>
+            <a href="<?= e(url('staff/index.php?view=clients')) ?>"><?= icon('clients') ?>My Clients</a>
+            <?php if (user_can_do('clients', 'view')): ?><a href="<?= e(url('admin/manage-clients.php')) ?>"><?= icon('accounting') ?>Client Accounting</a><?php endif; ?>
+            <?php if (user_can_do('documents', 'view')): ?><a href="<?= e(url('admin/documents.php?view=requests')) ?>"><?= icon('documents') ?>Documents</a><?php endif; ?>
+            <?php if (user_can_do('compliance', 'view')): ?><a href="<?= e(url('admin/compliance.php?view=deadlines')) ?>"><?= icon('compliance') ?>Compliance</a><?php endif; ?>
+            <?php if (user_can_do('messages', 'view') || user_can_do('tickets', 'view')): ?>
                 <span class="admin-nav-group">Communication</span>
-                <a href="<?= e(url('admin/tickets.php')) ?>"><?= icon('tickets') ?>Tickets</a>
+                <?php if (user_can_do('messages', 'view')): ?><a href="<?= e(url('admin/messages.php')) ?>"><?= icon('messages') ?>Messages</a><?php endif; ?>
+                <?php if (user_can_do('tickets', 'view')): ?><a href="<?= e(url('admin/tickets.php')) ?>"><?= icon('tickets') ?>Tickets</a><?php endif; ?>
             <?php endif; ?>
-            <span class="admin-nav-group">HR &amp; Time</span>
+            <span class="admin-nav-group">Attendance &amp; pay</span>
             <?php if (page_open('admin/hr.php')): ?>
             <a href="<?= e(url('admin/hr.php?view=attendance')) ?>"><?= icon('attendance') ?>Attendance</a>
             <a href="<?= e(url('admin/hr.php?view=leave')) ?>"><?= icon('leave') ?>Leave</a>
             <a href="<?= e(url('admin/hr.php?view=timesheets')) ?>"><?= icon('timesheets') ?>Timesheets</a>
             <?php endif; ?>
             <a href="<?= e(url('my-payslips.php')) ?>"><?= icon('wallet') ?>My Payslips</a>
-            <span class="admin-nav-group">System</span>
-            <a href="<?= e(url('staff/profile.php')) ?>"><?= icon('profile') ?>My Profile</a>
-            <a href="<?= e(url('logout.php')) ?>"><?= icon('logout') ?>Logout</a>
+            <div class="admin-nav-foot">
+                <a href="<?= e(url('staff/profile.php')) ?>"><?= icon('profile') ?>My Profile</a>
+                <a href="<?= e(url('logout.php')) ?>"><?= icon('logout') ?>Logout</a>
+            </div>
         </nav>
     </aside>
     <section class="admin-main">
