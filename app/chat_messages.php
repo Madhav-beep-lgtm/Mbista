@@ -131,8 +131,8 @@ function chat_message_can(array $message, array $rules, int $userId): array
         return [];
     }
     $mine = (int) $message['sender_id'] === $userId;
-    // A task notice and a permission request were written by the portal, not typed.
-    $typed = empty($message['task_id']) && empty($message['view_request_id']);
+    // A task notice, a request to approve and a permission request were written by the portal, not typed.
+    $typed = empty($message['task_id']) && empty($message['view_request_id']) && empty($message['approval_ref']);
 
     return array_keys(array_filter([
         'reply' => true,
@@ -170,6 +170,7 @@ function chat_load_messages(int $threadId, int $userId, int $after = 0, ?string 
     $names = chat_mention_names(array_column($rows, 'id'));
     foreach ($rows as &$row) {
         $row['tagged'] = $names[(int) $row['id']] ?? [];
+        $row['approval'] = chat_approval_state($row, $userId);
         $row['can'] = $ready ? chat_message_can($row, $rules, $userId) : [];
         $row['two'] = $ready && $rules['people'] <= 2;
     }

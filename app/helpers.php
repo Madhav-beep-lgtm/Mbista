@@ -1064,6 +1064,7 @@ function site_for_path(string $path): string
         'message-reply.php' => true,
         'message-permission.php' => true,
         'approve-leave.php' => true,
+        'approve-request.php' => true,
         'approve-attendance.php' => true,
     ];
     // Served by both the accounting and the work site, so a link stays put.

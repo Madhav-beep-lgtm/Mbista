@@ -622,6 +622,7 @@ function attendance_request_rows(array $request): array
 
 function attendance_request_email(int $id): void
 {
+    chat_approval_ask('attendance:' . $id);
     try {
         action_email_load();
         $request = attendance_request_detail($id);
@@ -700,6 +701,7 @@ function attendance_request_decide(int $id, string $decision, string $remarks, i
 
 function attendance_request_result_email(int $id): void
 {
+    chat_approval_told('attendance:' . $id, (int) (attendance_request_detail($id)['reviewed_by'] ?? 0));
     try {
         action_email_load();
         $request = attendance_request_detail($id);

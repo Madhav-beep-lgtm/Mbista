@@ -213,9 +213,11 @@ function approval_email_queue(int $voucherId): void
                     return;
                 }
                 action_email_load();
+                ignore_user_abort(true);
+                @set_time_limit(180);
+                // In Messages always; by email when that switch is on.
+                chat_approval_ask_vouchers(array_keys($queue));
                 if (approval_email_on()) {
-                    ignore_user_abort(true);
-                    @set_time_limit(180);
                     approval_email_new(array_keys($queue));
                 }
             } catch (Throwable $exception) {
@@ -226,9 +228,10 @@ function approval_email_queue(int $voucherId): void
     $queue[$voucherId] = true;
 }
 
-/** Tell whoever entered a voucher what was decided. */
+/** Tell whoever entered a voucher what was decided, in Messages and by email. */
 function approval_email_result(int $voucherId, int $actorId): void
 {
+    chat_approval_told('voucher:' . $voucherId, $actorId);
     try {
         action_email_load();
         if (!approval_email_on()) {
@@ -359,9 +362,10 @@ function leave_summary_rows(array $leave): array
     return $rows;
 }
 
-/** Email a new leave request to every approval address. */
+/** A new leave request: a message to the Super Admins, and an email to every approval address. */
 function leave_email_request(int $requestId): void
 {
+    chat_approval_ask('leave:' . $requestId);
     try {
         if (!leave_email_on()) {
             return;
@@ -421,17 +425,32 @@ function leave_decide_by_email(array $link, string $decision, string $remarks): 
     if (!$leave || $actorId <= 0 || !in_array(strtolower((string) $link['email']), staff_request_email_addresses(), true)) {
         return 'This request can no longer be decided by email.';
     }
+    $problem = leave_decide((int) $leave['id'], $decision, $remarks, $actorId, 'email by ' . $link['email']);
+    if ($problem === null) {
+        db()->prepare('UPDATE leave_approval_links SET used_at = NOW(), used_action = :a WHERE id = :id')
+            ->execute(['a' => $decision, 'id' => (int) $link['id']]);
+    }
+
+    return $problem;
+}
+
+/** Decide a leave request that is still waiting, away from the leave list. Returns an error, or null. */
+function leave_decide(int $requestId, string $decision, string $remarks, int $actorId, string $via): ?string
+{
+    action_email_load();
+    $leave = leave_request_detail($requestId);
+    if (!$leave || !in_array($decision, ['approved', 'rejected'], true)) {
+        return 'Nothing done.';
+    }
     $remarks = mb_substr(trim($remarks), 0, 500);
     $stmt = db()->prepare("UPDATE leave_requests SET status = :s, reviewer_remarks = :r, reviewed_by = :u, reviewed_at = NOW()
         WHERE id = :id AND status = 'pending'");
-    $stmt->execute(['s' => $decision, 'r' => $remarks !== '' ? $remarks : null, 'u' => $actorId, 'id' => (int) $leave['id']]);
+    $stmt->execute(['s' => $decision, 'r' => $remarks !== '' ? $remarks : null, 'u' => $actorId, 'id' => $requestId]);
     if ($stmt->rowCount() !== 1) {
         return 'This request has already been decided.';
     }
-    db()->prepare('UPDATE leave_approval_links SET used_at = NOW(), used_action = :a WHERE id = :id')
-        ->execute(['a' => $decision, 'id' => (int) $link['id']]);
-    approval_log('leave_request', (int) $leave['id'], $decision, 'Leave request ' . $decision . ' (email by ' . $link['email'] . ').', $actorId, (int) $leave['company_id']);
-    leave_email_result((int) $leave['id']);
+    approval_log('leave_request', $requestId, $decision, 'Leave request ' . $decision . ' (' . $via . ').', $actorId, (int) $leave['company_id']);
+    leave_email_result($requestId);
 
     return null;
 }
@@ -439,6 +458,7 @@ function leave_decide_by_email(array $link, string $decision, string $remarks): 
 /** Tell the staff member what was decided. */
 function leave_email_result(int $requestId): void
 {
+    chat_approval_told('leave:' . $requestId, (int) (leave_request_detail($requestId)['reviewed_by'] ?? 0));
     try {
         if (!leave_email_on()) {
             return;

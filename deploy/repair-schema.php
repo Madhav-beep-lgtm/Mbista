@@ -71,6 +71,8 @@ work_review_ensure_schema();
 chat_app_ensure_schema();
 // Replies, edits, deleted messages kept for the Super Admin, delivered and read.
 chat_messages_ensure_schema();
+// Which leave, attendance or voucher request a message is about.
+chat_approvals_ensure_schema();
 // A client may have no sign-in: user_id may be empty, two new empty columns.
 client_records_ensure_schema();
 echo 'company names: cleaned ' . company_name_cleanup(db()) . " company(ies).\n";

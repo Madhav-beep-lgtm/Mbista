@@ -2512,6 +2512,10 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   .chat-msg.is-waiting .chat-bubble { opacity: .7; }
   .chat-task { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 0 4px; padding: 8px 12px; border-radius: 10px; background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; font-size: .88rem; text-decoration: none; }
   .chat-task svg { width: 17px; height: 17px; }
+  .chat-asked { display: block; width: fit-content; margin: 8px 0 4px; padding: 3px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; background: #eef0f3; color: #374151; }
+  .chat-asked.is-amber { background: #fdf0d5; color: #7a4b00; }
+  .chat-asked.is-green { background: #dcf5e6; color: #14532d; }
+  .chat-asked.is-red { background: #fde4e4; color: #8f1d1d; }
   .chat-msg.is-mine .chat-task { background: rgba(255,255,255,.18); color: #fff; }
   .chat-more { float: right; display: inline-grid; place-items: center; width: 26px; height: 26px; min-height: 0; margin: -3px -7px 0 6px; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; color: inherit; opacity: .65; cursor: pointer; }
   .chat-more svg { width: 16px; height: 16px; }
