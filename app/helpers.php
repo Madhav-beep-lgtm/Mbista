@@ -6440,6 +6440,16 @@ function user_can(string $capability, ?string $level = null): bool
         return true;
     }
 
+    // Chosen for this person on the staff access screen: approving in the
+    // firm's own books, which their access level alone would not allow.
+    if ($level === null && in_array($capability, ['approve', 'post'], true)
+        && (string) (current_user()['role'] ?? '') === 'staff' && function_exists('staff_permission_keys')) {
+        $chosen = staff_permission_keys((int) current_user()['id']);
+        if (isset($chosen['accounting.firm'], $chosen['accounting.' . $capability])) {
+            return true;
+        }
+    }
+
     $level = $level ?? current_access_level();
     $matrix = access_level_capabilities();
     return (bool) ($matrix[$level][$capability] ?? false);

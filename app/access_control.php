@@ -1026,7 +1026,7 @@ function login_is_throttled(?string $email = null, string $eventType = 'login_fa
 function rbac_modules(): array
 {
     return [
-        'accounting' => ['label' => 'Accounting & Vouchers', 'actions' => ['view', 'create', 'edit', 'approve', 'post', 'export']],
+        'accounting' => ['label' => 'Accounting & Vouchers', 'actions' => ['view', 'create', 'edit', 'approve', 'post', 'export', 'firm']],
         'opening_balance' => ['label' => 'Opening Balances', 'actions' => ['view', 'generate', 'adjust', 'finalize']],
         'sales'      => ['label' => 'Sales & Invoices',      'actions' => ['view', 'create', 'edit', 'export']],
         'purchases'  => ['label' => 'Purchases',             'actions' => ['view', 'create', 'edit', 'export']],
@@ -1046,7 +1046,7 @@ function rbac_modules(): array
         // and reports; edit = ingredients/menu items/recipes/mappings/settings;
         // create = generate daily costing; adjust = controlled recalculation;
         // export = report downloads.
-        'hospitality' => ['label' => 'Hospitality Costing',  'actions' => ['view', 'create', 'edit', 'adjust', 'export']],
+        'hospitality' => ['label' => 'Hospitality Costing',  'actions' => ['view', 'create', 'edit', 'adjust', 'post', 'export']],
         // Jewellery vertical. view = pages and reports; edit = masters, rates,
         // items, karigars and mappings; create = sales/purchases/orders/refinery
         // entries; post = releasing those entries to the ledger; adjust =
@@ -1066,7 +1066,7 @@ function rbac_action_labels(): array
         'view' => 'View', 'create' => 'Create', 'edit' => 'Edit',
         'approve' => 'Approve', 'post' => 'Post', 'export' => 'Export',
         'generate' => 'Generate', 'adjust' => 'Adjust', 'finalize' => 'Finalize',
-        'review' => 'Review', 'issue' => 'Issue', 'manage' => 'Manage',
+        'review' => 'Review', 'issue' => 'Issue', 'manage' => 'Manage', 'firm' => 'Firm\'s own books',
     ];
 }
 
@@ -1115,7 +1115,7 @@ function access_level_capability_for_action(string $action): string
         'view' => 'view',
         'create', 'generate' => 'create',
         'edit', 'adjust' => 'edit',
-        'approve', 'review' => 'approve',
+        'approve', 'review', 'firm' => 'approve',
         'post', 'finalize', 'issue' => 'post',
         'export' => 'report',
         'manage' => 'admin',

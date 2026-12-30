@@ -131,8 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !in_array((string) ($_POST['action'
         $role = $action === 'create' ? 'staff' : (string) ($_POST['role'] ?? 'staff');
         $status = (string) ($_POST['status'] ?? 'active');
         $accessLevel = $hasAccessLevels ? (string) ($_POST['access_level'] ?? '') : '';
-        $permissionMode = !empty($_POST['use_custom_permissions']) ? 'custom' : 'default';
-        $initialGrants = array_values(array_filter((array) ($_POST['perm'] ?? []), 'is_string'));
+        $initialGrants = access_posted_grants();
         $phone = trim((string) ($_POST['phone'] ?? ''));
         $selectedCompanyId = $action === 'create' ? $companyId : (int) ($_POST['company_id'] ?? $companyId);
 
@@ -173,10 +172,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !in_array((string) ($_POST['action'
         if ($hasAccessLevels && !in_array($accessLevel, $assignableAccessLevels($role), true)) {
             $accessLevel = $assignableAccessLevels($role)[0];
         }
-        if ($action === 'create' && $role === 'staff' && $permissionMode === 'custom' && $initialGrants === []) {
-            flash('error', 'Select at least one custom module permission, or leave custom permissions unticked to use the access-level default.');
-            redirect('admin/users.php');
-        }
 
         if ($action === 'create') {
             try {
@@ -192,8 +187,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !in_array((string) ($_POST['action'
                     'access_level' => $accessLevel,
                 ]);
 
-                if ($role === 'staff' && $permissionMode === 'custom') {
-                    set_staff_permissions($newUserId, $initialGrants, (int) ($currentAdmin['id'] ?? 0));
+                if ($role === 'staff' && $initialGrants !== []) {
+                    access_save($newUserId, $initialGrants, $companyId, (int) ($currentAdmin['id'] ?? 0));
                 }
 
                 log_activity('user', $newUserId, 'created', 'User profile created from admin workflow.', (int) ($currentAdmin['id'] ?? 0));
@@ -455,14 +450,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array((string) ($_POST['action']
             flash('error', 'Granular permissions apply to staff accounts only.');
             redirect('admin/users.php?view=' . $targetUserId);
         }
-        $grants = array_values(array_filter((array) ($_POST['perm'] ?? []), 'is_string'));
-        set_staff_permissions($targetUserId, $grants, (int) ($currentAdmin['id'] ?? 0));
+        $grants = access_posted_grants();
+        $levelNote = access_save($targetUserId, $grants, $companyId, (int) ($currentAdmin['id'] ?? 0));
         // New permissions take effect immediately: force a re-login so an open
         // session cannot keep the old scope.
         revoke_user_sessions($targetUserId);
         security_event('permission_change', 'success', 'Set ' . count($grants) . ' grants for staff #' . $targetUserId . '.', $companyId, (int) ($currentAdmin['id'] ?? 0));
         log_activity('user', $targetUserId, 'permission_change', 'Granular permissions updated (' . count($grants) . ' grants).', (int) ($currentAdmin['id'] ?? 0));
-        flash('success', 'Permissions updated. The staff member will sign in again to pick up the new access.');
+        flash('success', 'Access saved. This person has to sign in again.' . $levelNote);
         redirect('admin/users.php?view=' . $targetUserId);
     }
 
@@ -829,6 +824,14 @@ if ($viewUser && in_array(($viewUser['role'] ?? ''), ['staff', 'admin'], true)) 
         $viewKycDocuments = $kycStmt->fetchAll();
     }
 }
+
+// Other staff whose access can be copied.
+$accessStaff = static function (int $exceptId) use ($companyId, $hasAccessLevels): array {
+    $stmt = db()->prepare('SELECT id, name' . ($hasAccessLevels ? ', access_level' : '') . " FROM users WHERE company_id = ? AND role = 'staff' AND status = 'active' AND id <> ? ORDER BY name");
+    $stmt->execute([$companyId, $exceptId]);
+
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+};
 
 $editUserId = (int) ($_GET['edit'] ?? 0);
 $editUser = null;
@@ -1200,55 +1203,15 @@ $userCards = [
                 $viewUserConfigured = $viewUserPermKeys !== [];
                 ?>
                 <div class="form-card">
-                    <h3>Module permissions</h3>
-                    <p class="muted">
-                        Tick the actions this staff member may perform. With nothing ticked the account follows
-                        <strong>the default for its access level</strong>; once you tick anything it may do <strong>only what is ticked</strong>.
-                        Admins are not restricted here.
-                        <?php if ($viewUserConfigured): ?>
-                            <span class="mbw-pill tone-amber">Only what is ticked: <?= e((string) count($viewUserPermKeys)) ?></span>
-                        <?php else: ?>
-                            <span class="mbw-pill tone-gray">Follows its access level</span>
-                        <?php endif; ?>
-                    </p>
+                    <h3>What this person may do</h3>
                     <form method="post">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                         <input type="hidden" name="action" value="save_permissions">
                         <input type="hidden" name="user_id" value="<?= e((int) $viewUser['id']) ?>">
-                        <div class="rc-table-scroll">
-                            <table class="rc-table role-matrix-table perm-matrix-table">
-                                <thead>
-                                    <tr>
-                                        <th>Module</th>
-                                        <?php foreach (rbac_action_labels() as $actLabel): ?>
-                                            <th class="align-center"><?= e($actLabel) ?></th>
-                                        <?php endforeach; ?>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php foreach (rbac_modules() as $modKey => $mod): ?>
-                                        <tr>
-                                            <td><strong><?= e($mod['label']) ?></strong></td>
-                                            <?php foreach (array_keys(rbac_action_labels()) as $actKey): ?>
-                                                <td class="align-center">
-                                                    <?php if (in_array($actKey, $mod['actions'], true)): ?>
-                                                        <?php $pk = $modKey . '.' . $actKey; ?>
-                                                        <input type="checkbox" name="perm[]" value="<?= e($pk) ?>" aria-label="<?= e($mod['label'] . ' ' . $actKey) ?>" <?= isset($viewUserPermKeys[$pk]) ? 'checked' : '' ?>>
-                                                    <?php else: ?>
-                                                        <span class="matrix-no">–</span>
-                                                    <?php endif; ?>
-                                                </td>
-                                            <?php endforeach; ?>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
-                        <div class="actions" style="margin-top:12px;">
-                            <button type="submit" class="button">Save permissions</button>
-                            <?php if ($viewUserConfigured): ?>
-                                <span class="muted">Untick everything and save to go back to the default for this access level.</span>
-                            <?php endif; ?>
+                        <?= access_fields($viewUserPermKeys, $viewUserConfigured, (string) ($viewUser['access_level'] ?? 'accountant'), $companyId, $accessStaff((int) $viewUser['id']), []) ?>
+                        <div class="actions acc-save">
+                            <button type="submit" class="button">Save access</button>
+                            <span class="muted">They have to sign in again after this.</span>
                         </div>
                     </form>
                 </div>
@@ -1276,7 +1239,7 @@ $userCards = [
                         <p class="muted">
                             Assign this staff member to one, several, or all clients shown below. Inside an assigned
                             client's books, they enter vouchers and <strong>approve and post them themselves</strong> —
-                            no client approval is needed. Everything else follows the permission matrix.
+                            no client approval is needed. Everything else follows the choices above.
                             <?php if ($grantedClientIds !== []): ?>
                                 <span class="mbw-pill tone-amber"><?= e((string) count($grantedClientIds)) ?> client(s) granted</span>
                             <?php else: ?>
@@ -1579,24 +1542,9 @@ $userCards = [
                     <label class="users-full">Company portal<input type="text" value="<?= e($company['name'] ?? 'Current company') ?><?= !empty($company['code']) ? ' (' . e($company['code']) . ')' : '' ?>" readonly></label>
                 </div>
 
-                <details class="users-permission-template">
-                    <summary>Set custom module permissions instead of the access-level default</summary>
-                    
-                    <label class="users-full"><input type="checkbox" name="use_custom_permissions" value="1"> Use the selected custom permissions for this user</label>
-                    <div class="rc-table-scroll">
-                        <table class="rc-table role-matrix-table perm-matrix-table">
-                            <thead><tr><th>Module</th><?php foreach (rbac_action_labels() as $actionLabel): ?><th class="align-center"><?= e($actionLabel) ?></th><?php endforeach; ?></tr></thead>
-                            <tbody>
-                            <?php foreach (rbac_modules() as $moduleKey => $module): ?>
-                                <tr><td><strong><?= e($module['label']) ?></strong></td>
-                                <?php foreach (array_keys(rbac_action_labels()) as $actionKey): ?>
-                                    <td class="align-center"><?php if (in_array($actionKey, $module['actions'], true)): ?><input type="checkbox" name="perm[]" value="<?= e($moduleKey . '.' . $actionKey) ?>" aria-label="<?= e($module['label'] . ' ' . $actionKey) ?>"><?php else: ?><span class="matrix-no">–</span><?php endif; ?></td>
-                                <?php endforeach; ?>
-                                </tr>
-                            <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
+                <details class="acc-new" open>
+                    <summary>What this person may do</summary>
+                    <?= access_fields([], false, 'accountant', $companyId, $accessStaff(0), $assignableAccessLevels('staff')) ?>
                 </details>
 
                 <div class="actions">
