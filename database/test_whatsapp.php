@@ -169,7 +169,12 @@ try {
     inbound(STAFF, 'hello');
     check(str_contains((string) last_out(STAFF)['body'], 'T' . $task), 'a message without a task gets their open task list');
     inbound(STAFF, 'Done', $assign['wa_message_id']);
-    check($pdo->query("SELECT status FROM client_tasks WHERE id = $task")->fetchColumn() === 'completed', 'DONE completes the task');
+    check($pdo->query("SELECT status FROM client_tasks WHERE id = $task")->fetchColumn() === 'in_progress' && !empty(work_task_row($task)['submitted_at']), 'DONE submits the task for review');
+    wa_dispatch();
+    check(str_contains((string) last_out(ADMIN)['body'], 'Submitted for review'), 'the admin hears that it waits for review');
+    $_SESSION['user_id'] = $superAdmin;
+    check(work_task_approve($task, $superAdmin)[0] === 'success', 'the Super Admin marks it reviewed');
+    unset($_SESSION['user_id']);
     wa_dispatch();
     check(str_contains((string) last_out(CLIENT)['body'], 'is completed'), 'the client is told the work is completed');
     inbound(STAFF, '80%', $assign['wa_message_id']);
@@ -182,6 +187,25 @@ try {
     check($notice['related_type'] === 'contact' && str_contains($notice['body'], 'Company registration'), 'the admin gets the enquiry');
     inbound(ADMIN, 'It starts at Rs 15,000. Please visit us.', $notice['wa_message_id']);
     check($pdo->query("SELECT status FROM contacts WHERE id = $contact")->fetchColumn() === 'replied', 'the reply is emailed and the enquiry marked replied');
+    $emails = static fn (): int => count(glob(__DIR__ . '/../storage/mail/*Website-enquiry-from-*') ?: []);
+    if (mail_transport() === 'log') {
+        $before = $emails();
+        $contact = save_contact(['name' => 'Hari', 'email' => 'zz-wa-hari@example.com', 'subject' => 'Audit', 'message' => 'Do you audit schools?']);
+        wa_dispatch();
+        $notice = last_out(ADMIN);
+        check($emails() === $before, 'no email while WhatsApp takes the enquiry');
+        $failed = ['entry' => [['changes' => [['value' => ['statuses' => [['id' => $notice['wa_message_id'], 'status' => 'failed', 'errors' => [['title' => 'Re-engagement message']]]]]]]]]];
+        wa_handle_webhook($failed);
+        $after = $emails();
+        check($after > $before && str_contains((string) last_out(ADMIN)['error'], 'Sent by email instead'), 'an enquiry WhatsApp could not deliver is emailed');
+        wa_handle_webhook($failed);
+        check($emails() === $after, 'the same failure reported twice sends one email');
+        wa_setting_put('whatsapp_admin_numbers', '');
+        save_contact(['name' => 'Gita', 'email' => 'zz-wa-gita@example.com', 'subject' => 'Tax', 'message' => 'Help with tax.']);
+        wa_dispatch();
+        check($emails() > $after, 'an enquiry nobody could get on WhatsApp is emailed');
+        wa_setting_put('whatsapp_admin_numbers', '9800000001');
+    }
 
     echo "8. Tickets\n";
     $pdo->prepare("INSERT INTO support_tickets (company_id, client_id, ticket_no, subject, category, priority, description, status) VALUES (?, ?, 'ZZ-T-1', 'PAN certificate', 'document', 'high', 'I lost my PAN certificate.', 'open')")->execute([$firm, $profile]);

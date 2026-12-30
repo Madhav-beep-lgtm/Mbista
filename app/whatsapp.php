@@ -365,15 +365,18 @@ function wa_send(string $to, string $text, ?string $relatedType = null, ?int $re
     return $result;
 }
 
-/** One notice to every admin number. */
-function wa_send_admins(string $text, string $relatedType, int $relatedId, ?string $exceptPhone = null): void
+/** One notice to every admin number. Returns how many WhatsApp accepted. */
+function wa_send_admins(string $text, string $relatedType, int $relatedId, ?string $exceptPhone = null): int
 {
+    $accepted = 0;
     foreach (wa_admin_numbers() as $phone) {
         if ($exceptPhone !== null && $phone === wa_phone($exceptPhone)) {
             continue;
         }
-        wa_send($phone, $text, $relatedType, $relatedId, null, 'notice');
+        $accepted += wa_send($phone, $text, $relatedType, $relatedId, null, 'notice')['ok'] ? 1 : 0;
     }
+
+    return $accepted;
 }
 
 /**
@@ -633,13 +636,46 @@ function wa_dispatch_contacts(): int
     $rows = wa_new_rows('contacts', 'SELECT id, name, email, subject, message FROM contacts WHERE id > :after ORDER BY id LIMIT 100');
     foreach ($rows as $row) {
         if (wa_notify_on('contacts')) {
-            wa_send_admins(wa_tag('enquiry') . "Website enquiry from {$row['name']} <{$row['email']}>\n{$row['subject']}\n\n" . wa_clip((string) $row['message']) . "\n\nSwipe-reply to answer by email.", 'contact', (int) $row['id']);
+            $accepted = wa_send_admins(wa_tag('enquiry') . "Website enquiry from {$row['name']} <{$row['email']}>\n{$row['subject']}\n\n" . wa_clip((string) $row['message']) . "\n\nSwipe-reply to answer by email.", 'contact', (int) $row['id']);
+            wa_cursor_put('contacts', (int) $row['id']);
+            if ($accepted === 0) {
+                wa_email_enquiry((int) $row['id']);
+            }
             $count++;
         }
         wa_cursor_put('contacts', (int) $row['id']);
     }
 
     return $count;
+}
+
+/**
+ * WhatsApp did not take an enquiry (key expired, 24-hour rule, no network):
+ * it goes by email instead, so nobody who writes to the firm is missed.
+ * To the approval addresses, or the Super Admins when there are none.
+ */
+function wa_email_enquiry(int $contactId): void
+{
+    $stmt = db()->prepare('SELECT name, email, subject, message FROM contacts WHERE id = :id LIMIT 1');
+    $stmt->execute(['id' => $contactId]);
+    $contact = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$contact) {
+        return;
+    }
+    $to = approval_email_addresses() ?: db()->query("SELECT email FROM users WHERE role = 'admin' AND access_level = 'super_admin' AND status = 'active'")->fetchAll(PDO::FETCH_COLUMN);
+    $html = '<p><strong>' . e((string) $contact['name']) . '</strong> (<a href="mailto:' . e((string) $contact['email']) . '">' . e((string) $contact['email']) . '</a>) wrote on the website:</p>'
+        . '<p><strong>' . e((string) $contact['subject']) . '</strong></p><p>' . nl2br(e((string) $contact['message'])) . '</p>'
+        . '<p>This enquiry could not be sent to you on WhatsApp. To answer, write to the address above.</p>'
+        . '<p>' . action_email_button('See all enquiries', site_url('admin', 'platform/website-messages.php')) . '</p>';
+    $sent = false;
+    foreach ($to as $email) {
+        $result = action_email_send((string) $email, 'Website enquiry from ' . $contact['name'], 'Website enquiry', $html);
+        $sent = !empty($result['ok']) || $sent;
+    }
+    if ($sent) {
+        db()->prepare("UPDATE whatsapp_messages SET error = LEFT(CONCAT(COALESCE(error, 'Not sent'), '. Sent by email instead.'), 500)
+            WHERE related_type = 'contact' AND related_id = :id AND direction = 'out' AND status = 'failed' AND kind LIKE 'notice:%'")->execute(['id' => $contactId]);
+    }
 }
 
 /** Progress, notes and completions staff record on a task. */
@@ -655,7 +691,7 @@ function wa_dispatch_task_updates(): int
         LEFT JOIN client_profiles cp ON cp.id = t.client_id
         WHERE a.id > :after AND a.entity_type = 'client_task' ORDER BY a.id LIMIT 200");
     foreach ($rows as $row) {
-        $isUpdate = in_array($row['action'], ['progress_updated', 'completed', 'whatsapp_note', 'started'], true);
+        $isUpdate = in_array($row['action'], ['progress_updated', 'submitted', 'completed', 'whatsapp_note', 'started'], true);
         if ($isUpdate && $row['title'] !== null) {
             if ($row['actor_role'] === 'staff' && wa_notify_on('tasks')) {
                 wa_send_admins(wa_tag('staff') . "Task update - {$row['title']} ({$row['organization_name']})\n{$row['actor_name']}: " . wa_clip((string) $row['details'], 800) . "\n\nSwipe-reply to answer {$row['actor_name']}.", 'task', (int) $row['task_id']);
@@ -779,8 +815,23 @@ function wa_record_status(array $status): void
     if ($state === 'failed') {
         $error = mb_substr((string) ($status['errors'][0]['title'] ?? $status['errors'][0]['message'] ?? 'Failed'), 0, 500);
     }
-    db()->prepare('UPDATE whatsapp_messages SET status = :s, error = COALESCE(:e, error) WHERE wa_message_id = :id AND direction = \'out\'')
-        ->execute(['s' => $state, 'e' => $error, 'id' => $id]);
+    // Meta may report the same failure twice; only the first one counts.
+    $update = db()->prepare("UPDATE whatsapp_messages SET status = :s, error = COALESCE(:e, error) WHERE wa_message_id = :id AND direction = 'out' AND status <> 'failed'");
+    $update->execute(['s' => $state, 'e' => $error, 'id' => $id]);
+    if ($state !== 'failed' || $update->rowCount() === 0) {
+        return;
+    }
+    // An enquiry WhatsApp accepted first and then failed to deliver to every admin.
+    $stmt = db()->prepare("SELECT related_id FROM whatsapp_messages WHERE wa_message_id = :id AND related_type = 'contact' AND kind LIKE 'notice:%'");
+    $stmt->execute(['id' => $id]);
+    $contactId = (int) $stmt->fetchColumn();
+    if ($contactId > 0) {
+        $stmt = db()->prepare("SELECT COUNT(*) FROM whatsapp_messages WHERE related_type = 'contact' AND related_id = :c AND direction = 'out' AND kind LIKE 'notice:%' AND status <> 'failed'");
+        $stmt->execute(['c' => $contactId]);
+        if ((int) $stmt->fetchColumn() === 0) {
+            wa_email_enquiry($contactId);
+        }
+    }
 }
 
 /** The words of a message, whatever kind it is. */
