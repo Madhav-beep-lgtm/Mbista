@@ -432,6 +432,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array((string) ($_POST['action']
     verify_csrf();
     $action = (string) $_POST['action'];
     $targetUserId = (int) ($_POST['user_id'] ?? 0);
+    // Back to the tab of the popup it was saved from.
+    $savedTab = ['save_permissions' => 'access', 'save_client_accounting_access' => 'clients', 'save_staff_profile' => 'profile'][$action] ?? 'kyc';
 
     $targetStmt = db()->prepare("SELECT id, role FROM users WHERE id = :id AND company_id = :company_id AND role IN ('staff', 'admin') LIMIT 1");
     $targetStmt->execute(['id' => $targetUserId, 'company_id' => $companyId]);
@@ -448,7 +450,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array((string) ($_POST['action']
         // constrained by staff_permissions, so we only persist for staff rows.
         if ((string) ($targetStaff['role'] ?? '') !== 'staff') {
             flash('error', 'Granular permissions apply to staff accounts only.');
-            redirect('admin/users.php?view=' . $targetUserId);
+            redirect('admin/users.php?view=' . $targetUserId . '&tab=' . $savedTab);
         }
         $grants = access_posted_grants();
         $levelNote = access_save($targetUserId, $grants, $companyId, (int) ($currentAdmin['id'] ?? 0));
@@ -458,7 +460,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array((string) ($_POST['action']
         security_event('permission_change', 'success', 'Set ' . count($grants) . ' grants for staff #' . $targetUserId . '.', $companyId, (int) ($currentAdmin['id'] ?? 0));
         log_activity('user', $targetUserId, 'permission_change', 'Granular permissions updated (' . count($grants) . ' grants).', (int) ($currentAdmin['id'] ?? 0));
         flash('success', 'Access saved. This person has to sign in again.' . $levelNote);
-        redirect('admin/users.php?view=' . $targetUserId);
+        redirect('admin/users.php?view=' . $targetUserId . '&tab=' . $savedTab);
     }
 
     if ($action === 'save_client_accounting_access') {
@@ -467,7 +469,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array((string) ($_POST['action']
         // every voucher they enter there waits for client/admin approval.
         if ((string) ($targetStaff['role'] ?? '') !== 'staff') {
             flash('error', 'Client accounting access applies to staff accounts only.');
-            redirect('admin/users.php?view=' . $targetUserId);
+            redirect('admin/users.php?view=' . $targetUserId . '&tab=' . $savedTab);
         }
         $requestedClientIds = array_values(array_unique(array_filter(array_map('intval', (array) ($_POST['client_ids'] ?? [])), static fn (int $id): bool => $id > 0)));
         $validClientIds = [];
@@ -492,7 +494,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array((string) ($_POST['action']
         security_event('permission_change', 'success', 'Client accounting access set to ' . count($validClientIds) . ' client(s) for staff #' . $targetUserId . '.', $companyId, (int) ($currentAdmin['id'] ?? 0));
         log_activity('user', $targetUserId, 'client_accounting_access', 'Client accounting access updated (' . count($validClientIds) . ' clients).', (int) ($currentAdmin['id'] ?? 0));
         flash('success', 'Client accounting access updated. The staff member will sign in again to pick up the new scope.');
-        redirect('admin/users.php?view=' . $targetUserId);
+        redirect('admin/users.php?view=' . $targetUserId . '&tab=' . $savedTab);
     }
 
     if ($action === 'save_staff_profile' && table_exists('staff_profiles')) {
@@ -520,7 +522,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array((string) ($_POST['action']
             $photoResult = handle_staff_photo_upload($_FILES['photo']);
             if (!$photoResult['ok']) {
                 flash('error', $photoResult['error']);
-                redirect('admin/users.php?view=' . $targetUserId);
+                redirect('admin/users.php?view=' . $targetUserId . '&tab=' . $savedTab);
             }
             $photoPath = $photoResult['file_path'];
         }
@@ -558,20 +560,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array((string) ($_POST['action']
 
         log_activity('user', $targetUserId, 'profile_updated', 'Staff public profile updated.', (int) ($currentAdmin['id'] ?? 0));
         flash('success', 'Staff profile saved.');
-        redirect('admin/users.php?view=' . $targetUserId);
+        redirect('admin/users.php?view=' . $targetUserId . '&tab=' . $savedTab);
     }
 
     if ($action === 'upload_kyc_document' && table_exists('staff_kyc_documents')) {
         $documentType = (string) ($_POST['document_type'] ?? '');
         if (!in_array($documentType, ['citizenship', 'national_id', 'passport', 'pan'], true)) {
             flash('error', 'Choose a valid document type.');
-            redirect('admin/users.php?view=' . $targetUserId);
+            redirect('admin/users.php?view=' . $targetUserId . '&tab=' . $savedTab);
         }
 
         $uploadResult = handle_kyc_upload($_FILES['kyc_file'] ?? []);
         if (!$uploadResult['ok']) {
             flash('error', $uploadResult['error']);
-            redirect('admin/users.php?view=' . $targetUserId);
+            redirect('admin/users.php?view=' . $targetUserId . '&tab=' . $savedTab);
         }
 
         db()->prepare('INSERT INTO staff_kyc_documents (staff_user_id, document_type, stored_filename, original_filename, mime_type, file_size, uploaded_by)
@@ -588,7 +590,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array((string) ($_POST['action']
 
         log_activity('user', $targetUserId, 'kyc_uploaded', 'KYC document uploaded (' . $documentType . ').', (int) ($currentAdmin['id'] ?? 0));
         flash('success', 'KYC document stored securely.');
-        redirect('admin/users.php?view=' . $targetUserId);
+        redirect('admin/users.php?view=' . $targetUserId . '&tab=' . $savedTab);
     }
 
     if ($action === 'review_kyc_document' && table_exists('staff_kyc_documents')) {
@@ -598,18 +600,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array((string) ($_POST['action']
 
         if (!in_array($decision, ['verified', 'rejected', 'requires_update'], true)) {
             flash('error', 'Choose a valid verification decision.');
-            redirect('admin/users.php?view=' . $targetUserId);
+            redirect('admin/users.php?view=' . $targetUserId . '&tab=' . $savedTab);
         }
         if (in_array($decision, ['rejected', 'requires_update'], true) && $remarks === '') {
             flash('error', 'Remarks are required when rejecting or requesting an update.');
-            redirect('admin/users.php?view=' . $targetUserId);
+            redirect('admin/users.php?view=' . $targetUserId . '&tab=' . $savedTab);
         }
 
         $docCheck = db()->prepare('SELECT id FROM staff_kyc_documents WHERE id = :id AND staff_user_id = :staff_user_id LIMIT 1');
         $docCheck->execute(['id' => $documentId, 'staff_user_id' => $targetUserId]);
         if (!$docCheck->fetch()) {
             flash('error', 'KYC document not found for this staff member.');
-            redirect('admin/users.php?view=' . $targetUserId);
+            redirect('admin/users.php?view=' . $targetUserId . '&tab=' . $savedTab);
         }
 
         db()->prepare('UPDATE staff_kyc_documents SET verification_status = :status, verified_by = :verified_by, verified_at = NOW(), remarks = :remarks WHERE id = :id')
@@ -622,7 +624,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array((string) ($_POST['action']
 
         log_activity('user', $targetUserId, 'kyc_reviewed', 'KYC document #' . $documentId . ' marked ' . $decision . '.', (int) ($currentAdmin['id'] ?? 0));
         flash('success', 'KYC verification recorded.');
-        redirect('admin/users.php?view=' . $targetUserId);
+        redirect('admin/users.php?view=' . $targetUserId . '&tab=' . $savedTab);
     }
 }
 
@@ -1077,7 +1079,7 @@ $userCards = [
                     <tr<?= $rowStatus !== 'active' ? ' class="is-off"' : '' ?>>
                         <td>
                             <div class="uw-user-identity">
-                                <span class="uw-avatar <?= $rowIsClient ? 'is-client' : '' ?>" aria-hidden="true"><?= e($rowInitials !== '' ? $rowInitials : 'U') ?></span>
+                                <span class="uw-avatar <?= $rowIsClient ? 'is-client' : '' ?>" aria-hidden="true"><?= user_face($rowId, $rowInitials !== '' ? $rowInitials : 'U') ?></span>
                                 <span class="uw-user-details">
                                     <a href="<?= e($buildUsersUrl(['view' => $rowId])) ?>"><?= e($user['name']) ?></a>
                                     <small><?= e($user['email']) ?></small>
@@ -1144,10 +1146,36 @@ $userCards = [
 
 <?php if ($viewUser): ?>
     <div class="modal-overlay is-open" data-modal="user-view-modal" role="dialog" aria-modal="true" aria-labelledby="user-view-title">
-        <div class="modal-card">
-            <div class="modal-head">
-                <h3 id="user-view-title"><?= e($viewUser['name']) ?></h3>
-                <a class="button secondary" href="<?= e($buildUsersUrl(['view' => null])) ?>">Close</a>
+        <div class="modal-card uw-person">
+            <?php
+            $viewIsStaff = ($viewUser['role'] ?? '') === 'staff';
+            $viewTabs = ['overview' => 'Overview'];
+            if ($viewIsStaff) {
+                $viewTabs['access'] = 'Access';
+                if (table_exists('staff_client_accounting_access')) {
+                    $viewTabs['clients'] = 'Client books';
+                }
+            }
+            if (in_array(($viewUser['role'] ?? ''), ['staff', 'admin'], true)) {
+                $viewTabs += ['profile' => 'Profile', 'kyc' => 'KYC'];
+            }
+            $viewTabs['activity'] = 'Activity';
+            $viewTab = isset($viewTabs[$_GET['tab'] ?? '']) ? (string) $_GET['tab'] : 'overview';
+            $viewPanel = static fn (string $name): string => 'data-person-panel="' . $name . '"' . ($viewTab === $name ? '' : ' hidden');
+            ?>
+            <div class="uw-person-top">
+                <div class="modal-head">
+                    <div class="uw-person-name">
+                        <span class="admin-profile-avatar" aria-hidden="true"><?= user_face((int) $viewUser['id'], team_member_initials((string) $viewUser['name'])) ?></span>
+                        <h3 id="user-view-title"><?= e($viewUser['name']) ?></h3>
+                    </div>
+                    <a class="button secondary" href="<?= e($buildUsersUrl(['view' => null])) ?>">Close</a>
+                </div>
+                <nav class="mbw-tabbar" aria-label="<?= e($viewUser['name']) ?>">
+                    <?php foreach ($viewTabs as $tabKey => $tabName): ?>
+                        <a class="mbw-tab<?= $viewTab === $tabKey ? ' is-active' : '' ?>" href="<?= e($buildUsersUrl(['view' => (int) $viewUser['id'], 'tab' => $tabKey])) ?>" data-person-tab="<?= $tabKey ?>"><?= e($tabName) ?></a>
+                    <?php endforeach; ?>
+                </nav>
             </div>
 
             <?php
@@ -1162,7 +1190,7 @@ $userCards = [
                 'Created' => app_date((string) $viewUser['created_at']),
             ];
             ?>
-            <div class="uw-profile">
+            <div class="uw-profile" <?= $viewPanel('overview') ?>>
                 <dl class="uw-profile-list">
                     <?php foreach ($viewDetails as $detailLabel => $detailValue): ?>
                         <?php if (trim($detailValue) !== ''): ?><div><dt><?= e($detailLabel) ?></dt><dd><?= e($detailValue) ?></dd></div><?php endif; ?>
@@ -1202,8 +1230,7 @@ $userCards = [
                 $viewUserPermKeys = staff_permission_keys((int) $viewUser['id']);
                 $viewUserConfigured = $viewUserPermKeys !== [];
                 ?>
-                <div class="form-card">
-                    <h3>What this person may do</h3>
+                <div class="form-card" <?= $viewPanel('access') ?>>
                     <form method="post">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                         <input type="hidden" name="action" value="save_permissions">
@@ -1234,7 +1261,7 @@ $userCards = [
                     $accessClients = $accessClientsStmt->fetchAll();
                     $grantedClientIds = staff_accounting_client_ids((int) $viewUser['id']);
                     ?>
-                    <div class="form-card">
+                    <div class="form-card" <?= $viewPanel('clients') ?>>
                         <h3>Client accounting access</h3>
                         <p class="muted">
                             Assign this staff member to one, several, or all clients shown below. Inside an assigned
@@ -1287,7 +1314,7 @@ $userCards = [
             <?php endif; ?>
 
             <?php if (in_array(($viewUser['role'] ?? ''), ['staff', 'admin'], true)): ?>
-                <div class="form-card">
+                <div class="form-card" <?= $viewPanel('profile') ?>>
                     <h3>Public profile</h3>
                     
                     <form method="post" enctype="multipart/form-data">
@@ -1327,7 +1354,7 @@ $userCards = [
                     </form>
                 </div>
 
-                <div class="form-card">
+                <div class="form-card" <?= $viewPanel('kyc') ?>>
                     <h3>KYC documents
                         <?php if ($viewKycStatus === 'verified'): ?>
                             <span class="mbw-pill tone-green">KYC verified</span>
@@ -1410,8 +1437,7 @@ $userCards = [
                 </div>
             <?php endif; ?>
 
-            <div class="table-card">
-                <h3>Activity logs</h3>
+            <div class="table-card" <?= $viewPanel('activity') ?>>
                 <table>
                     <thead>
                         <tr>
@@ -1440,6 +1466,24 @@ $userCards = [
             </div>
         </div>
     </div>
+<?php endif; ?>
+
+<?php if ($viewUser): ?>
+<script>
+(function () {
+  const card = document.querySelector('.uw-person');
+  card.addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-person-tab]');
+    if (!tab) return;
+    // Changing tab keeps what was typed on the other ones.
+    event.preventDefault();
+    card.querySelectorAll('[data-person-tab]').forEach((one) => one.classList.toggle('is-active', one === tab));
+    card.querySelectorAll('[data-person-panel]').forEach((panel) => { panel.hidden = panel.dataset.personPanel !== tab.dataset.personTab; });
+    card.scrollTop = 0;
+    history.replaceState(null, '', tab.href);
+  });
+})();
+</script>
 <?php endif; ?>
 
 <?php if ($editUser): ?>

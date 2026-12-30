@@ -8,7 +8,7 @@
 <a href="<?= e(url('admin/voucher-view.php?id=' . (int) $voucher['id'] . '&document=1')) ?>">Invoice / note</a>
 <?php endif; ?></nav>
 <main class="voucher-document">
-    <header><h1><?= e((string) $company['name']) ?></h1><p><?= nl2br(e(trim((string) ($company['address'] ?? '')) ?: 'Address not recorded')) ?></p><h2><?= e($voucherLabel) ?></h2></header>
+    <header><?= document_logo_html((int) ($company['id'] ?? 0)) ?><h1><?= e((string) $company['name']) ?></h1><p><?= nl2br(e(trim((string) ($company['address'] ?? '')) ?: 'Address not recorded')) ?></p><h2><?= e($voucherLabel) ?></h2></header>
     <section class="voucher-meta">
         <div><strong>Voucher no.:</strong> <?= e((string) $voucher['voucher_no']) ?></div>
         <div><strong>Voucher date (<?= e(strtoupper(date_mode())) ?>):</strong> <?= e(app_date((string) ($voucher['voucher_date'] ?? ''), 'Y-m-d')) ?></div>

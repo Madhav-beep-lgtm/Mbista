@@ -308,6 +308,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'record_purchase') {
         require_permission('purchases', 'create');
+        require_voucher_type('purchase');
         $partyId = (int) ($_POST['party_id'] ?? 0);
         $expenseLedgerId = (int) ($_POST['expense_ledger_id'] ?? 0);
         $amount = round((float) ($_POST['amount'] ?? 0), 2);
@@ -382,6 +383,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'record_supplier_payment') {
         require_permission('purchases', 'create');
+        require_voucher_type('payment');
         $partyId = (int) ($_POST['party_id'] ?? 0);
         $amount = round((float) ($_POST['amount'] ?? 0), 2);
         $paidOn = trim((string) ($_POST['paid_on'] ?? date('Y-m-d')));
@@ -1313,6 +1315,7 @@ if (isset($_GET['statement']) && $selectedParty) {
     <body>
         <div class="statement-head">
             <div>
+                <?= document_logo_html((int) ($company['id'] ?? 0)) ?>
                 <h1><?= e($company['name'] ?? app_name()) ?></h1>
                 <div class="muted">Party statement · Generated <?= e(date('d M Y')) ?> · Period <?= e(app_date((string) $fromDate)) ?> to <?= e(app_date((string) $toDate)) ?></div>
             </div>
@@ -1623,10 +1626,10 @@ $partyPicked = $partyExplicitlySelected && $selectedParty !== null && (int) ($se
 <?php if ($panel !== 'party' && !$editParty): ?>
 <div class="reference-toolbar">
     <div class="reference-toolbar-actions">
-        <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=sales')) ?>"><?= icon('receipt-voucher') ?>Sales Voucher</a>
-        <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=purchase')) ?>"><?= icon('documents') ?>Purchase Voucher</a>
-        <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=debit_note')) ?>"><?= icon('trend-down') ?>Debit Note</a>
-        <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=credit_note')) ?>"><?= icon('trend-up') ?>Credit Note</a>
+        <?php if (page_open('admin/voucher-form.php?type=sales')): ?><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=sales')) ?>"><?= icon('receipt-voucher') ?>Sales Voucher</a><?php endif; ?>
+        <?php if (page_open('admin/voucher-form.php?type=purchase')): ?><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=purchase')) ?>"><?= icon('documents') ?>Purchase Voucher</a><?php endif; ?>
+        <?php if (page_open('admin/voucher-form.php?type=debit_note')): ?><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=debit_note')) ?>"><?= icon('trend-down') ?>Debit Note</a><?php endif; ?>
+        <?php if (page_open('admin/voucher-form.php?type=credit_note')): ?><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=credit_note')) ?>"><?= icon('trend-up') ?>Credit Note</a><?php endif; ?>
         <?php if ($partyPicked): ?>
             <a class="button secondary" target="_blank" href="<?= e(parties_page_url(['statement' => 1, 'party_id' => (int) $selectedParty['id']])) ?>"><?= icon('documents') ?>Print Statement</a>
             <a class="button secondary" href="<?= e(parties_page_url(['ptab' => 'ledger', 'party_id' => (int) $selectedParty['id'], 'panel' => null, 'edit_id' => null])) ?>"><?= icon('accounting') ?>View Party Ledger</a>

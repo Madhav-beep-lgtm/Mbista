@@ -215,7 +215,7 @@ function voucher_billing_approve(int $id,int $companyId,int $actor,bool $fromDra
         $q = $pdo->prepare("SELECT * FROM vouchers WHERE id=? AND company_id=? AND status='draft' AND approval_state IN ('pending_approval'" . ($fromDraft ? ",'draft'" : '') . ") FOR UPDATE");
         $q->execute([$id,$companyId]); $v=$q->fetch();
         if (!$v) throw new RuntimeException('Voucher is no longer pending approval.');
-        $blocker = client_mirror_admin_approval_blocker($v);
+        $blocker = voucher_type_blocker((string)$v['voucher_type']) ?? client_mirror_admin_approval_blocker($v);
         if ($blocker !== null) throw new RuntimeException($blocker);
         $neverSubmitted = $v['approval_state'] === 'draft';
         if ($neverSubmitted) {

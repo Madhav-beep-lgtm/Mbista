@@ -3233,7 +3233,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     </section>
 
 <?php else: ?>
-    <div><a class="button" data-head-action href="<?= e(url('admin/voucher-form.php?type=journal')) ?>">New journal voucher</a></div>
+    <div><?php if (page_open('admin/voucher-form.php?type=journal')): ?><a class="button" data-head-action href="<?= e(url('admin/voucher-form.php?type=journal')) ?>">New journal voucher</a><?php endif; ?></div>
 
     <?php
     // Every acquisition entry this company has prepared or posted, drafts at

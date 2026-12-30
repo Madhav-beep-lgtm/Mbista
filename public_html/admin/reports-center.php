@@ -341,6 +341,7 @@ $unposted = in_array($reportId, ['trial-balance', 'profit-loss', 'balance-sheet'
 $hasHierarchy = (bool) array_filter($report['rows'] ?? [], static fn (array $row): bool => isset($row['meta']['level']));
 
 $reportMeta = [
+    'company_id' => $scopeCompanyId,
     'report_label' => $reportLabel,
     'company_name' => (string) ($generatorContext['company_name'] ?: ($company['name'] ?? app_name())),
     'from' => $fromDate,

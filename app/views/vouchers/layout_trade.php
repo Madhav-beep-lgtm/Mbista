@@ -91,7 +91,7 @@ $settledLabel = $partyIsDebit ? 'Received' : 'Paid';
     <div class="mbw-card-head">
         <h2><?= icon((string) $spec['icon']) ?><?= ['sales' => 'Sales details', 'purchase' => 'Purchase details', 'debit_note' => 'Return details', 'credit_note' => 'Return details'][$spec['key']] ?? 'Details' ?></h2>
         <?php if ($spec['key'] === 'debit_note' && $editVoucher === null): ?>
-            <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=debit_note&entry=return')) ?>">Return original purchase</a>
+            <?php if (voucher_type_open('debit_note')): ?><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=debit_note&entry=return')) ?>">Return original purchase</a><?php endif; ?>
         <?php endif; ?>
         <?php if ($spec['key'] === 'purchase'): ?>
             <details class="purchase-item-import" data-goods-field>

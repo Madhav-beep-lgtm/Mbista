@@ -1057,6 +1057,9 @@ function rbac_modules(): array
         // templates, lifecycle overrides (terminate/supersede/archive) and the
         // controlled self-approval override.
         'agreements' => ['label' => 'Service Agreements',    'actions' => ['view', 'create', 'edit', 'review', 'approve', 'issue', 'manage', 'export']],
+        // The other way round: a row here takes a voucher type AWAY from this
+        // person. Lists saved before it existed therefore allow every type.
+        'voucher_off' => ['label' => 'Voucher types not allowed', 'actions' => ['sales', 'purchase', 'receipt', 'payment', 'contra', 'journal', 'debit_note', 'credit_note']],
     ];
 }
 
@@ -1228,6 +1231,34 @@ function user_can_do(string $module, string $action, ?array $user = null): bool
     $baseline = access_level_capabilities(current_company_id());
     return !empty($baseline[$level][access_level_capability_for_action($action)]);
 }
+/**
+ * May the signed-in person enter, change, approve and delete this type of
+ * voucher? Only staff can be limited (staff access screen). Reading is not
+ * limited: registers, ledgers and reports still show every type.
+ */
+function voucher_type_open(string $type): bool
+{
+    $user = current_user();
+
+    return !$user || (string) ($user['role'] ?? '') !== 'staff'
+        || !isset(staff_permission_keys((int) $user['id'])['voucher_off.' . $type]);
+}
+
+/** Why not, or null when the type is open to this person. */
+function voucher_type_blocker(string $type): ?string
+{
+    return voucher_type_open($type) ? null
+        : 'Your login cannot enter or change ' . ucwords(str_replace('_', ' ', $type)) . ' vouchers. Ask the Super Admin if you need it.';
+}
+
+function require_voucher_type(string $type): void
+{
+    $blocker = voucher_type_blocker($type);
+    if ($blocker !== null) {
+        deny_access('Voucher type ' . $type . ' is not allowed for this login.', null, 'You cannot use this voucher', $blocker);
+    }
+}
+
 /**
  * Page/endpoint gate. Admins pass; a configured staff member without the grant
  * gets a 403 (and the attempt is logged). Because admins always pass, adding

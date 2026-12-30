@@ -607,6 +607,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('admin/hospitality.php?view=recipes&recipe=' . $recipeId);
     }
 
+    if (in_array($action, ['delete_sales_vouchers', 'sales_upload_file', 'sales_upload_commit', 'sheet_editor_post'], true)) require_voucher_type('sales');
+
     if ($action === 'delete_sales_vouchers') {
         // Removing a posting is an accounting act, not a housekeeping one, so
         // it needs the permission that posts as well as the one that runs this

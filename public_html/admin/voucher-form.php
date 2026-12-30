@@ -44,6 +44,13 @@ if ($businessType === 'conflict') deny_access('Select one business type in Platf
 $requestedType = (string)($_GET['type'] ?? $_POST['type'] ?? $_POST['voucher_type'] ?? 'journal');
 $expenseEntry=$businessType==='jewellery' && in_array($requestedType,['purchase','debit_note'],true) && ($_GET['entry'] ?? '')==='expense';
 if (empty($_GET['edit']) && empty($_POST['voucher_id'])) {
+    // "New voucher" without a type opens the first one this person may enter.
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST' && !isset($_GET['type']) && !voucher_type_open($requestedType)) {
+        foreach (array_keys(voucher_type_catalog()) as $openType) {
+            if (voucher_type_open($openType) && company_voucher_type_allowed($businessType, $openType)) redirect(voucher_type_url($openType));
+        }
+    }
+    require_voucher_type($requestedType);
     $sourceReturn=$requestedType==='debit_note' && ($_GET['entry'] ?? '')==='return';
     if (!$expenseEntry && (($businessType==='jewellery' && in_array($requestedType,['credit_note','debit_note'],true)) || ($businessType==='hospitality' && in_array($requestedType,['credit_note','debit_note'],true) && ($_GET['entry'] ?? '')!=='adjustment') || $sourceReturn)) {
         require __DIR__.'/../../app/views/vouchers/business_note.php';
@@ -159,6 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('error', 'Select a valid voucher type.');
         redirect('admin/voucher-form.php');
     }
+    require_voucher_type($voucherType);
     $spec = voucher_type_spec($voucherType);
     if ($existingVoucher===null && ($spec['layout'] ?? '')==='trade') {
         if ($businessType==='jewellery' && (!$expenseEntry || !in_array($voucherType,['purchase','debit_note'],true))) {

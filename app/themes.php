@@ -153,6 +153,6 @@ function sidebar_logo(): string
     if (!APP_THEMES[current_theme()]['dark_menu']) {
         return brand_logo('dark', 'mbw-logo mbw-logo-sidebar');
     }
-    $needsPlate = (string) setting('platform_logo_light_path', '') === '' && (string) setting('platform_logo_path', '') !== '';
+    $needsPlate = uploaded_picture((string) setting('platform_logo_light_path', '')) === '' && firm_logo_path() !== '';
     return brand_logo('light', 'mbw-logo mbw-logo-sidebar' . ($needsPlate ? ' has-plate' : ''));
 }

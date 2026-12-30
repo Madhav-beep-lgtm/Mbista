@@ -70,6 +70,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['grid_action'] ?? $_POST['action'] ?? '');
     $back = 'admin/jewellery-trade.php?view=' . urlencode((string) ($_POST['back_view'] ?? $view));
 
+    if (str_contains($action, '_purchase')) require_voucher_type('purchase');
+    if (str_contains($action, '_sale')) require_voucher_type('sales');
+
     if ($action === 'save_purchase') {
         require_permission('jewellery', 'edit');
         try {

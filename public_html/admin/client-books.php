@@ -230,7 +230,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <input type="hidden" name="action" value="post_client_voucher">
             <input type="hidden" name="client_id" value="<?= (int) $clientId ?>">
             <label>Type
-                <select name="voucher_type"><option value="journal">Journal</option><option value="receipt">Receipt</option><option value="payment">Payment</option><option value="sales">Sales</option><option value="purchase">Purchase</option><option value="contra">Contra</option></select>
+                <select name="voucher_type"><?php foreach (['journal', 'receipt', 'payment', 'sales', 'purchase', 'contra'] as $oneType): if (voucher_type_open($oneType)): ?><option value="<?= $oneType ?>"><?= ucfirst($oneType) ?></option><?php endif; endforeach; ?></select>
             </label>
             <label>Date<input type="date" name="voucher_date" value="<?= e(date('Y-m-d')) ?>"></label>
             <label class="frm-span-3" style="grid-column:span 2">Narration<input type="text" name="narration" maxlength="255" placeholder="Description for this entry"></label>
@@ -301,6 +301,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
     $to = (string) ($booksFy['end_date'] ?? date('Y-12-31'));
     $report = rc_generate($reportId, $booksCompanyId, $from, $to, ['currency' => $currency, 'vtype' => '', 'group_id' => 0, 'ledger_id' => 0, 'item_id' => 0, 'biz' => $booksBusinessType, 'org_default' => $booksBusinessType, 'company_id' => $booksCompanyId, 'company_name' => (string) $client['organization_name'], 'subsidiaries' => []]);
     $reportMeta = [
+        'company_id' => $booksCompanyId,
         'company_name' => (string) $client['organization_name'],
         'fiscal_label' => (string) ($booksFy['label'] ?? ''),
         'from' => $from, 'to' => $to,

@@ -44,6 +44,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('error', 'That voucher is not awaiting approval.');
         redirect('admin/audit-trail.php');
     }
+    if (($blocker = voucher_type_blocker((string) $voucher['voucher_type'])) !== null) {
+        flash('error', $blocker);
+        redirect('admin/audit-trail.php');
+    }
 
     if ($action === 'approve_voucher') {
         if (($blocker = client_mirror_admin_approval_blocker($voucher)) !== null) {
@@ -235,7 +239,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                         <td><?= e($voucher['submitter_name'] ?? '–') ?></td>
                         <td><?= e(app_date_time((string) $voucher['created_at'])) ?></td>
                         <td>
-                            <?php if ($canApprove): ?>
+                            <?php if ($canApprove && voucher_type_open((string) $voucher['voucher_type'])): ?>
                                 <div class="audit-approve-actions">
                                     <form method="post">
                                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">

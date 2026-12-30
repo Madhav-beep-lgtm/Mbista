@@ -207,7 +207,7 @@ include __DIR__.'/partials/admin_header.php';
     <div class="mbw-card-head"><h2><?= e($selected['asset_code'].' - '.$selected['name']) ?> <?= $fabStatus((string)$selected['status']) ?></h2>
         <div class="tk-tools"><?php if($fabCanAdd && $fabActive): ?>
             <?php if((float)$selected['carrying_amount']>(float)$selected['residual_value']): ?><a class="button tk-soft-violet" href="<?= e($fabUrl(['legacy'=>1,'view'=>$selected['id']])) ?>"><?= icon('trend-down') ?>Charge depreciation</a><?php endif; ?>
-            <a class="button tk-soft-green" href="<?= e(url('admin/voucher-form.php?type=journal&asset_id='.(int)$selected['id'])) ?>"><?= icon('plus') ?>Add cost</a>
+            <?php if (voucher_type_open('journal')): ?><a class="button tk-soft-green" href="<?= e(url('admin/voucher-form.php?type=journal&asset_id='.(int)$selected['id'])) ?>"><?= icon('plus') ?>Add cost</a><?php endif; ?>
             <a class="button tk-soft-red" href="<?= e($fabJournal?url('admin/voucher-form.php?type=journal&asset_id='.(int)$selected['id']):$fabUrl(['legacy'=>1,'view'=>$selected['id']])) ?>"><?= icon('handshake') ?>Sell or write off</a><?php endif; ?>
             <a class="button tk-soft-blue" href="<?= e($fabUrl(['legacy'=>1,'view'=>$selected['id']])) ?>#edit-asset"><?= icon('edit') ?>Edit details</a>
         </div>

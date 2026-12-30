@@ -105,7 +105,7 @@ function work_task_avatar(int $userId, string $name, bool $lead = false): string
         $letters .= mb_strtoupper(mb_substr($word, 0, 1));
     }
 
-    return '<span class="tk-face f' . ($userId % 8) . '" title="' . e($name . ($lead ? ' (lead)' : '')) . '">' . e($letters !== '' ? $letters : '?') . '</span>';
+    return '<span class="tk-face f' . ($userId % 8) . '" title="' . e($name . ($lead ? ' (lead)' : '')) . '">' . user_face($userId, $letters !== '' ? $letters : '?') . '</span>';
 }
 
 function work_task_pill(string $colour, string $text, string $icon = ''): string

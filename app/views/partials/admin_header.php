@@ -709,11 +709,11 @@ remember_theme_here(current_theme());
                     ?>
                     <details class="admin-profile-menu">
                         <summary aria-label="Open user menu" title="<?= e($headerUserName) ?>">
-                            <span class="admin-profile-avatar"><?= e($headerUserInitials) ?></span>
+                            <span class="admin-profile-avatar"><?= user_face((int) ($currentUser['id'] ?? 0), $headerUserInitials) ?></span>
                         </summary>
                         <div class="admin-profile-dropdown">
                             <div class="admin-profile-dropdown-head">
-                                <span class="admin-profile-avatar is-large"><?= e($headerUserInitials) ?></span>
+                                <span class="admin-profile-avatar is-large"><?= user_face((int) ($currentUser['id'] ?? 0), $headerUserInitials) ?></span>
                                 <strong><?= e($headerUserName) ?></strong>
                             </div>
                             <a href="<?= e(url(!empty($platformShell) ? 'platform/profile.php' : 'admin/profile.php')) ?>"><?= icon('profile') ?><strong>My profile</strong></a>

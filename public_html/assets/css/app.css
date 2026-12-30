@@ -630,7 +630,7 @@ body.admin-layout .vch-table, body.admin-layout .frm-entries { width: auto; min-
 .modal-head { display: flex; padding: var(--space-4); align-items: center; justify-content: space-between; border-bottom: 1px solid var(--color-border); }
 .admin-profile-menu { position: relative; }
 .admin-profile-menu summary { display: flex; min-height: 42px; align-items: center; gap: 8px; list-style: none; cursor: pointer; }
-.admin-profile-avatar { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary); font-weight: 750; }
+.admin-profile-avatar { display: grid; flex: none; width: 34px; height: 34px; overflow: hidden; place-items: center; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary); font-weight: 750; }
 .admin-profile-identity { display: grid; line-height: 1.2; }
 .admin-profile-identity small { font-size: 10px; }
 .admin-profile-dropdown { position: absolute; z-index: 100; top: calc(100% + 8px); right: 0; width: 280px; padding: 8px; border: 1px solid var(--color-border); border-radius: var(--radius-panel); background: var(--color-surface); box-shadow: var(--shadow-menu); }
@@ -1043,6 +1043,9 @@ body:has(.ov-kpis) .admin-content { display: grid; gap: var(--space-4); }
   padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-panel); background: var(--color-surface);
 }
 .admin-self-photo, .uw-avatar { display: grid; width: 64px; height: 64px; place-items: center; overflow: hidden; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary); }
+.face-photo { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.brand-logo { display: block; width: auto; max-width: 150px; height: 48px; object-fit: contain; }
+.stc-logo-now { display: block; max-width: 150px; max-height: 44px; margin-top: 6px; padding: 4px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--tone-300); object-fit: contain; }
 .admin-self-photo img, .uw-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .rc2-save-btn, .rc2-apply { border-color: var(--color-primary); background: var(--color-primary); color: #fff; }
 .rc2-collapse, .rc2-caret { display: inline-grid; }
@@ -2667,7 +2670,11 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
 
 /* ---- Staff access: one choice for each area ---- */
 @media all {
-  .acc h4 { margin: 18px 0 10px; font-size: 14px; }
+  .acc [hidden] { display: none; }
+  .acc-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .acc .acc-steps button { min-height: 0; height: auto; padding: 7px 14px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); box-shadow: none; color: var(--color-text-muted); font-size: 13px; font-weight: 600; }
+  .acc .acc-steps button:hover { color: var(--color-text); }
+  .acc .acc-steps button[aria-selected="true"] { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary-hover); }
   .acc-jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
   .acc .acc-job { display: grid; align-content: start; justify-items: start; gap: 3px; height: auto; min-height: 76px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); color: var(--color-text); text-align: left; white-space: normal; box-shadow: none; }
   .acc .acc-job strong { font-size: 13.5px; } .acc .acc-job small { color: var(--color-text-muted); font-size: 12px; font-weight: 400; line-height: 1.4; }
@@ -2693,9 +2700,20 @@ svg.ui-icon[viewBox="0 0 256 256"] { fill: currentColor; stroke: none; }
   .acc-rights { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 16px; padding: 8px 0 4px; } .acc-rights[hidden], .acc [data-acc-mix][hidden] { display: none; }
   .acc-rights label { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 13px; font-weight: 400; }
   .acc-rights input { flex: none; width: 17px; height: 17px; min-height: 0; margin: 1px 0 0; }
+  .acc-types { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 6px; } .acc-types[hidden] { display: none; }
+  .acc-types strong { margin-right: 4px; font-size: 12.5px; } .acc-types small { flex-basis: 100%; color: var(--color-text-muted); font-size: 12px; }
+  .acc-types label { position: relative; margin: 0; cursor: pointer; }
+  .acc-types input[type="checkbox"] { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .acc-types span { display: block; padding: 4px 11px; border: 1px solid var(--color-border); border-radius: 999px; background: var(--color-surface); color: var(--color-text-muted); font-size: 12.5px; font-weight: 600; text-decoration: line-through; }
+  .acc-types input:checked + span { border-color: var(--color-primary); background: var(--color-primary-soft); color: var(--color-primary-hover); text-decoration: none; }
+  .acc-types input:focus-visible + span { outline: 2px solid var(--color-focus); outline-offset: 1px; }
   .acc-save { position: sticky; bottom: 0; z-index: 2; margin: 0 -4px; padding: 10px 4px; background: var(--color-surface); border-top: 1px solid var(--color-border); }
   .acc-new { margin: 16px 0; } .acc-new > summary { cursor: pointer; font-weight: 650; }
-  .modal-card:has(.acc) { width: min(100%, 860px); }
+  .modal-card:has(.acc), .uw-person { width: min(100%, 860px); }
+  /* One person: the name and the tabs stay, the page under them changes. */
+  .uw-person { height: min(720px, calc(100vh - 32px)); }
+  .uw-person-top { position: sticky; top: 0; z-index: 3; background: var(--color-surface); } .uw-person-top .modal-head { border-bottom: 0; padding-bottom: 6px; } .uw-person-top .mbw-tabbar { padding: 0 12px; scrollbar-width: none; } .uw-person-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .uw-person > .form-card, .uw-person > .table-card { margin: 0; border: 0; border-radius: 0; box-shadow: none; } .uw-person > [hidden] { display: none; } .uw-person > .form-card button[type="submit"] { margin-top: 10px; }
 }
 @media screen and (max-width: 640px) { .acc-jobs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .acc-row { grid-template-columns: minmax(0, 1fr) auto; } .acc-row .acc-pick { grid-column: 1 / -1; grid-row: 2; } }
 

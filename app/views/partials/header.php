@@ -73,7 +73,8 @@ if ($navSection === '') {
 <header class="site-header" data-site-header>
     <div class="container header-main">
         <a class="brand" href="<?= e(site_url('website')) ?>">
-            <span class="brand-mark">MB</span>
+            <?php $headerLogo = firm_logo_path(); ?>
+            <?php if ($headerLogo !== ''): ?><img class="brand-logo" src="<?= e(url($headerLogo)) ?>" alt=""><?php else: ?><span class="brand-mark">MB</span><?php endif; ?>
             <span class="brand-text">
                 <strong><?= e(setting('brand_name', 'M.Bista & Associates')) ?></strong>
                 <span class="brand-designation"><?= e(setting('brand_designation', 'Chartered Accountants')) ?></span>

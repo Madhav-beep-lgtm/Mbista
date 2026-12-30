@@ -2873,6 +2873,7 @@ function rc_render_letterhead(array $report, array $meta): void
     ?>
     <div class="rpt-letterhead">
         <div>
+            <?= document_logo_html((int) ($meta['company_id'] ?? 0)) ?>
             <div class="rpt-company"><?= e(mb_strtoupper(statement_company_name((string) $meta['company_name']))) ?></div>
             <div class="rpt-title"><?= e($title) ?></div>
             <?php if (!empty($report['entity_line'])): ?>

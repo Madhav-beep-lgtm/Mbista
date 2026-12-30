@@ -2079,7 +2079,7 @@ if (defined('INVENTORY_PAGE') && in_array(INVENTORY_PAGE, ['purchase', 'sale', '
                 <a class="button secondary" href="<?= e(url(inv_back_url(http_build_query($registerFilters + ['export' => 'xlsx'])))) ?>">Excel</a>
                 <a class="button secondary" target="_blank" rel="noopener" href="<?= e(url(inv_back_url(http_build_query($registerFilters + ['export' => 'print'])))) ?>">Print</a>
             <?php endif; ?>
-            <?php if (user_can_do($invTask === 'transfer' ? 'inventory' : 'accounting', 'create')): foreach (array_reverse($registerButtons) as [$buttonLabel, $buttonUrl]): ?>
+            <?php if (user_can_do($invTask === 'transfer' ? 'inventory' : 'accounting', 'create')): foreach (array_reverse($registerButtons) as [$buttonLabel, $buttonUrl]): if (!page_open($buttonUrl)) continue; ?>
                 <a class="button<?= str_starts_with($buttonLabel, '+') ? '' : ' secondary' ?>" href="<?= e(url($buttonUrl)) ?>"><?= e($buttonLabel) ?></a>
             <?php endforeach; endif; ?>
         </div>

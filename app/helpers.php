@@ -794,18 +794,11 @@ function brand_logo(string $variant = 'dark', string $class = 'mbw-logo', ?strin
 {
     $alt = $alt ?? platform_brand_name();
 
-    // Prefer an admin-uploaded platform logo (Settings → Branding); the light
-    // variant falls back to the general upload, then to the built-in SVG.
-    $uploaded = '';
-    if (function_exists('setting')) {
-        if ($variant === 'light') {
-            $uploaded = (string) setting('platform_logo_light_path', '');
-            if ($uploaded === '') {
-                $uploaded = (string) setting('platform_logo_path', '');
-            }
-        } else {
-            $uploaded = (string) setting('platform_logo_path', '');
-        }
+    // Prefer an uploaded logo (Settings → Branding); the light variant falls
+    // back to the general upload, then to the built-in SVG.
+    $uploaded = $variant === 'light' ? uploaded_picture((string) setting('platform_logo_light_path', '')) : '';
+    if ($uploaded === '') {
+        $uploaded = firm_logo_path();
     }
 
     if ($uploaded !== '') {
@@ -815,6 +808,76 @@ function brand_logo(string $variant = 'dark', string $class = 'mbw-logo', ?strin
     }
 
     return '<img src="' . e(url($file)) . '" alt="' . e($alt) . '" class="' . e($class) . '" loading="lazy">';
+}
+
+/** The path of an uploaded picture when its file is really there, otherwise ''. */
+function uploaded_picture(?string $path): string
+{
+    $path = trim((string) $path, '/');
+
+    return $path !== '' && !str_contains($path, '..') && is_file(__DIR__ . '/../public_html/' . $path) ? $path : '';
+}
+
+/**
+ * The firm's uploaded logo, or ''. Settings has separate boxes for the menu,
+ * the documents and the firm's own portal. One upload is enough: a box left
+ * empty uses the others, so the logo does not show in one place only.
+ */
+function firm_logo_path(string $place = 'menu'): string
+{
+    $boxes = ['platform_logo_path', 'company_logo_path'];
+    foreach ($place === 'document' ? array_reverse($boxes) : $boxes as $box) {
+        if (($found = uploaded_picture((string) setting($box, ''))) !== '') {
+            return $found;
+        }
+    }
+
+    return uploaded_picture(company_by_code('MBAACA')['logo_path'] ?? '');
+}
+
+/**
+ * One company's own logo, or ''. A client's books use the logo saved on the
+ * company or on the client's record, never the firm's.
+ */
+function company_logo_path(int $companyId): string
+{
+    $company = company_by_id($companyId);
+    if (!$company) {
+        return '';
+    }
+    if ((string) ($company['code'] ?? '') === 'MBAACA') {
+        return firm_logo_path('document');
+    }
+    $own = uploaded_picture($company['logo_path'] ?? '');
+    if ($own !== '' || !table_exists('client_profiles') || !column_exists('client_profiles', 'company_logo_path') || !column_exists('client_profiles', 'books_company_id')) {
+        return $own;
+    }
+
+    return uploaded_picture((string) DbRequestCache::get('client_profiles', 'logo:' . $companyId, static function () use ($companyId): string {
+        $stmt = db()->prepare("SELECT company_logo_path FROM client_profiles WHERE books_company_id = :id AND company_logo_path <> '' ORDER BY id LIMIT 1");
+        $stmt->execute(['id' => $companyId]);
+
+        return (string) $stmt->fetchColumn();
+    }));
+}
+
+/** A company's logo at the top of a printed page, or nothing when it has none. */
+function document_logo_html(int $companyId): string
+{
+    $path = company_logo_path($companyId);
+
+    return $path === '' ? '' : '<div style="margin:0 0 8px"><img src="' . e(url($path)) . '" alt="Logo" style="display:inline-block;max-width:200px;max-height:56px;object-fit:contain"></div>';
+}
+
+/** What goes inside a person's round badge: their photo when there is one, otherwise their letters. */
+function user_face(int $userId, string $letters): string
+{
+    $photos = $userId > 0 && table_exists('staff_profiles')
+        ? DbRequestCache::get('staff_profiles', 'photos', static fn (): array => db()->query("SELECT user_id, photo_path FROM staff_profiles WHERE photo_path <> ''")->fetchAll(PDO::FETCH_KEY_PAIR))
+        : [];
+    $photo = uploaded_picture((string) ($photos[$userId] ?? ''));
+
+    return $photo !== '' ? '<img class="face-photo" src="' . e(url($photo)) . '" alt="">' : e($letters);
 }
 
 /**
@@ -4168,6 +4231,14 @@ function create_voucher_with_entries(array $voucher, array $entries): int
             throw new RuntimeException('Refusing to post voucher: fiscal year #' . (int) $voucher['fiscal_year_id'] . ' does not belong to company #' . $voucherCompanyId . '.');
         }
     }
+    // Voucher types this person may not enter (staff access screen). Entries a
+    // module posts for its own work (payroll, stock, assets) are not typed
+    // vouchers and follow the rights of that module.
+    if (in_array((string) ($voucher['source_type'] ?? ''), ['', 'voucher_form', 'voucher_import', 'client_books', 'purchase_bill', 'supplier_payment',
+        'supplier_advance', 'business_return', 'hospitality_sales_upload', 'jewellery_purchase', 'jewellery_sale', 'jewellery_settlement'], true)
+        && ($typeBlocker = voucher_type_blocker((string) $voucher['voucher_type'])) !== null) {
+        throw new RuntimeException($typeBlocker);
+    }
     // The transaction DATE decides the fiscal year — never a submitted
     // fiscal_year_id alone (which the browser, an import file, or a stale
     // session could get wrong). Recalculate the year from the date, then
@@ -4519,6 +4590,8 @@ function voucher_prime_mutation_checks(array $voucherIds): void
  */
 function voucher_mutation_blocker(array $voucher, array $allowModuleSources = []): ?string
 {
+    // A module correcting its own posting names its source; everybody else is changing a voucher.
+    if ($allowModuleSources === [] && ($typeBlocker = voucher_type_blocker((string) ($voucher['voucher_type'] ?? ''))) !== null) return $typeBlocker;
     if (function_exists('faj_blocker') && ($assetBlock=faj_blocker((int)($voucher['id'] ?? 0)))) return $assetBlock;
     if (function_exists('business_note_blocker') && ($noteBlocker=business_note_blocker((int)($voucher['id'] ?? 0)))) return $noteBlocker;
     if (function_exists('voucher_billing_link') && !empty(voucher_billing_link((int)($voucher['id'] ?? 0))['document_id'])) {
@@ -4643,7 +4716,7 @@ function delete_voucher_with_entries(int $voucherId, int $companyId, ?int $actor
     $cascadableSources = ['task_invoice', 'invoice_payment_request'];
     $sourceType = (string) ($voucher['source_type'] ?? '');
     $sourceId = (int) ($voucher['source_id'] ?? 0);
-    $blocker = voucher_mutation_blocker($voucher, $cascadableSources);
+    $blocker = voucher_type_blocker((string) $voucher['voucher_type']) ?? voucher_mutation_blocker($voucher, $cascadableSources);
     if ($blocker !== null) {
         return ['ok' => false, 'error' => $blocker, 'voucher_no' => (string) $voucher['voucher_no']];
     }
@@ -6878,13 +6951,14 @@ function export_invoice_html(array $invoice): string
     // Only reference brand images whose files actually exist, so a missing
     // upload never prints a broken-image icon on the invoice.
     $assetIfExists = static function (string $settingKey): string {
-        $path = trim((string) setting($settingKey, ''), '/');
-        if ($path === '') {
-            return '';
-        }
-        return is_file(__DIR__ . '/../public_html/' . $path) ? $path : '';
+        return uploaded_picture((string) setting($settingKey, ''));
     };
-    $logoPath = $assetIfExists('company_logo_path');
+    // The company that issues the invoice; a client's own invoice never
+    // carries the firm's logo.
+    $logoPath = company_logo_path($companyId);
+    if ($logoPath === '' && empty($company['is_client_company'])) {
+        $logoPath = firm_logo_path('document');
+    }
     $signaturePath = $assetIfExists('company_signature_path');
     $stampPath = $assetIfExists('company_stamp_path');
     $qrPath = $assetIfExists('company_qr_path');
@@ -9024,6 +9098,7 @@ function export_payment_receipt_html(array $receipt): string
     <div class="sheet">
         <div class="head">
             <div>
+                ' . document_logo_html((int) ($receipt['company_id'] ?? current_company_id())) . '
                 <h1>Payment Receipt</h1>
                 <p><strong>' . e($companyName) . '</strong></p>
             </div>

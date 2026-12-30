@@ -20,7 +20,7 @@ $activeMethod = in_array($orderMethod, ['stripe', 'paypal'], true)
 $canPayOnline = in_array($activeMethod, ['stripe', 'paypal'], true);
 $onlineCheckoutUrl = $activeMethod === 'stripe' ? $payment['stripe_checkout_url'] : $payment['paypal_checkout_url'];
 $onlineCheckoutRoute = url('checkout.php?id=' . (int) $order['id'] . '&method=' . rawurlencode($activeMethod));
-$companyLogoPath = (string) setting('company_logo_path', '');
+$companyLogoPath = firm_logo_path('document');
 $companySignaturePath = (string) setting('company_signature_path', '');
 $companyStampPath = (string) setting('company_stamp_path', '');
 include __DIR__ . '/../app/views/partials/header.php';

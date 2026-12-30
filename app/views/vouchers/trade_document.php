@@ -12,7 +12,7 @@ $documentTax = 0.0;
 <?php if (!empty($voucher['id'])): ?><a href="<?= e(url('admin/voucher-view.php?id=' . (int) $voucher['id'])) ?>">Journal entries</a><?php endif; ?>
 <a href="<?= e(url('admin/invoice.php')) ?>">Invoice list</a></nav>
 <main class="voucher-document">
-<header><h1><?= e((string) $company['name']) ?></h1><p><?= nl2br(e((string) ($company['address'] ?? ''))) ?></p>
+<header><?= document_logo_html((int) ($company['id'] ?? 0)) ?><h1><?= e((string) $company['name']) ?></h1><p><?= nl2br(e((string) ($company['address'] ?? ''))) ?></p>
 <h2><?= e($documentTitle) ?><?= $voucher['status'] !== 'posted' ? ' - ' . e(strtoupper((string) $voucher['status'])) : '' ?></h2></header>
 <section class="voucher-meta">
 <div><strong>Document no.:</strong> <?= e((string) $voucher['voucher_no']) ?></div>

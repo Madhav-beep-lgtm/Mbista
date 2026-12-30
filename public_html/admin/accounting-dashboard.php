@@ -863,18 +863,18 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
 <section class="mbw-card" data-collapsible aria-label="Quick actions">
     <div class="mbw-card-head"><h2>Quick Actions</h2></div>
     <div class="mbw-qa-grid">
-        <a class="mbw-qa" href="<?= e(url('admin/voucher-form.php?type=journal')) ?>">
+        <?php if (page_open('admin/voucher-form.php?type=journal')): ?><a class="mbw-qa" href="<?= e(url('admin/voucher-form.php?type=journal')) ?>">
             <span class="mbw-chip is-square tone-green"><?= icon('journal') ?></span>
             <div><strong>Journal Voucher</strong></div>
-        </a>
-        <a class="mbw-qa" href="<?= e(url('admin/voucher-form.php?type=receipt')) ?>">
+        </a><?php endif; ?>
+        <?php if (page_open('admin/voucher-form.php?type=receipt')): ?><a class="mbw-qa" href="<?= e(url('admin/voucher-form.php?type=receipt')) ?>">
             <span class="mbw-chip is-square tone-blue"><?= icon('receipt-voucher') ?></span>
             <div><strong>Receipt Voucher</strong></div>
-        </a>
-        <a class="mbw-qa" href="<?= e(url('admin/voucher-form.php?type=payment')) ?>">
+        </a><?php endif; ?>
+        <?php if (page_open('admin/voucher-form.php?type=payment')): ?><a class="mbw-qa" href="<?= e(url('admin/voucher-form.php?type=payment')) ?>">
             <span class="mbw-chip is-square tone-amber"><?= icon('card') ?></span>
             <div><strong>Payment Voucher</strong></div>
-        </a>
+        </a><?php endif; ?>
         <a class="mbw-qa" href="<?= e(url('admin/reconciliation.php')) ?>">
             <span class="mbw-chip is-square tone-purple"><?= icon('reconcile') ?></span>
             <div><strong>Bank Reconciliation</strong></div>

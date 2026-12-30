@@ -10,6 +10,9 @@ declare(strict_types=1);
  * every choice does something. Saved as before, in staff_permissions.
  */
 
+/** The voucher types somebody can be limited to, in the order people think of them. */
+const ACCESS_VOUCHER_TYPES = ['sales' => 'Sales', 'purchase' => 'Purchase', 'receipt' => 'Receipt', 'payment' => 'Payment', 'contra' => 'Contra', 'journal' => 'Journal', 'debit_note' => 'Debit note', 'credit_note' => 'Credit note'];
+
 const ACCESS_LEVEL_WORDS = ['none' => 'None', 'view' => 'View', 'work' => 'Work', 'full' => 'Full'];
 
 /**
@@ -152,6 +155,13 @@ function access_posted_grants(): array
     }
     $grants = array_values(array_intersect(array_filter((array) ($_POST['perm'] ?? []), 'is_string'), access_shown_keys()));
 
+    // Types left unticked are taken away; without the boxes on the form nothing is.
+    if (!empty($_POST['voucher_types_shown'])) {
+        foreach (array_diff(array_keys(ACCESS_VOUCHER_TYPES), array_filter((array) ($_POST['voucher_types'] ?? []), 'is_string')) as $type) {
+            $grants[] = 'voucher_off.' . $type;
+        }
+    }
+
     return array_merge($grants, ['messages.view', 'messages.create']);
 }
 
@@ -192,15 +202,23 @@ function access_fields(array $keys, bool $own, string $level, int $companyId, ar
     $now = $own ? array_keys($keys) : ($usual[$level] ?? []);
     $jobs = access_jobs();
     $copy = [];
+    $copyOff = [];
+    $offTypes = static fn (array $all): array => array_values(array_filter(array_keys(ACCESS_VOUCHER_TYPES), static fn (string $type): bool => in_array('voucher_off.' . $type, $all, true)));
+    $off = $own ? $offTypes(array_keys($keys)) : [];
     foreach ($others as $other) {
         $theirs = array_keys(staff_permission_keys((int) $other['id']));
         $copy[(int) $other['id']] = $theirs !== [] ? array_values(array_intersect($theirs, access_shown_keys())) : access_usual_keys((string) ($other['access_level'] ?? 'accountant'), $companyId);
+        $copyOff[(int) $other['id']] = $offTypes($theirs);
     }
-    $data = ['usual' => $usual, 'jobs' => array_map(static fn (array $job): array => $job[2], $jobs), 'copy' => (object) $copy];
+    $data = ['usual' => $usual, 'jobs' => array_map(static fn (array $job): array => $job[2], $jobs), 'copy' => (object) $copy, 'copyOff' => (object) $copyOff];
 
     $html = '<div class="acc" data-acc="' . e((string) json_encode($data, JSON_UNESCAPED_UNICODE)) . '" data-acc-level="' . e($level) . '">'
         . '<input type="hidden" name="access_mode" value="' . ($own ? 'own' : 'usual') . '">'
-        . '<h4>1. Choose the kind of work</h4><div class="acc-jobs">'
+        . '<div class="acc-steps" role="tablist">';
+    foreach (array_merge(['Kind of work'], array_keys(access_areas())) as $step => $name) {
+        $html .= '<button type="button" role="tab" data-acc-step="' . $step . '" aria-selected="' . ($step === 0 ? 'true' : 'false') . '">' . e($name) . '</button>';
+    }
+    $html .= '</div><div data-acc-page="0"><p class="acc-key">Choose what fits this person and save. To change a single area, open the next pages.</p><div class="acc-jobs">'
         . '<button type="button" class="acc-job" data-acc-job="usual"><strong>Usual</strong><small>Follows the access level: <span data-acc-levelname>' . e(ACCESS_LEVELS[$level] ?? $level) . '</span></small></button>';
     foreach ($jobs as $key => [$name, $text]) {
         $html .= '<button type="button" class="acc-job" data-acc-job="' . e($key) . '"><strong>' . e($name) . '</strong><small>' . e($text) . '</small></button>';
@@ -213,10 +231,10 @@ function access_fields(array $keys, bool $own, string $level, int $companyId, ar
         }
         $html .= '</select></label>';
     }
-    $html .= '<h4>2. Change an area if you need to</h4>'
-        . '<p class="acc-key"><b>View</b> only looks. <b>Work</b> enters and changes. <b>Full</b> also approves and posts. Everybody can use Messages. In the books of clients given to them, staff approve what they enter.</p>';
+    $html .= '</div><p class="acc-key" data-acc-page="areas" hidden><b>View</b> only looks. <b>Work</b> enters and changes. <b>Full</b> also approves and posts. Everybody can use Messages. In the books of clients given to them, staff approve what they enter.</p>';
+    $page = 0;
     foreach (access_areas() as $group => $areas) {
-        $html .= '<section class="acc-group"><header><strong>' . e($group) . '</strong><span class="acc-all">Set all:';
+        $html .= '<section class="acc-group" data-acc-page="' . (++$page) . '" hidden><header><strong>' . e($group) . '</strong><span class="acc-all">Set all:';
         foreach (ACCESS_LEVEL_WORDS as $key => $word) {
             $html .= ' <button type="button" data-acc-all="' . $key . '">' . $word . '</button>';
         }
@@ -236,7 +254,15 @@ function access_fields(array $keys, bool $own, string $level, int $companyId, ar
             foreach ($rights as $right => [$from, $reads]) {
                 $html .= '<label><input type="checkbox" name="perm[]" value="' . e($right) . '" data-from="' . e($from) . '"' . (in_array($right, $now, true) ? ' checked' : '') . '><span>' . e($reads) . '</span></label>';
             }
-            $html .= '</div></div>';
+            $html .= '</div>';
+            if ($area === 'accounting') {
+                $html .= '<div class="acc-types" data-acc-types><input type="hidden" name="voucher_types_shown" value="1"><strong>Voucher types</strong>';
+                foreach (ACCESS_VOUCHER_TYPES as $type => $name) {
+                    $html .= '<label><input type="checkbox" name="voucher_types[]" value="' . $type . '"' . (in_array($type, $off, true) ? '' : ' checked') . '><span>' . e($name) . '</span></label>';
+                }
+                $html .= '<button type="button" class="acc-more" data-acc-alltypes>All</button><small>Untick a type to stop this person entering, changing and approving it. They can still see it in registers and reports.</small></div>';
+            }
+            $html .= '</div>';
         }
         $html .= '</section>';
     }
@@ -258,6 +284,8 @@ function access_script(): string
     const rows = Array.from(box.querySelectorAll('[data-acc-area]'));
     const ticks = (row) => Array.from(row.querySelectorAll('.acc-rights input'));
     const wanted = (tick, level) => order.indexOf(tick.dataset.from) <= order.indexOf(level);
+    const types = Array.from(box.querySelectorAll('[data-acc-types] input[type="checkbox"]'));
+    const setOff = (off) => types.forEach((type) => { type.checked = !off.includes(type.value); });
     const level = () => (levelPick ? levelPick.value : box.dataset.accLevel);
     const setRow = (row, to) => ticks(row).forEach((tick) => { tick.checked = to !== 'none' && wanted(tick, to); });
     // The choice a row's ticks add up to, or '' when they match none of them.
@@ -280,17 +308,22 @@ function access_script(): string
         row.querySelector('[data-acc-mix]').hidden = to !== '';
         row.dataset.level = to;
       });
+      // Types matter only to somebody who enters, changes or approves.
+      box.querySelector('[data-acc-types]').hidden = !ticks(rows.find((row) => row.dataset.accArea === 'accounting'))
+        .some((tick) => tick.checked && ['accounting.create', 'accounting.edit', 'accounting.approve', 'accounting.post', 'purchases.create'].includes(tick.value));
       const all = now();
+      const everyType = types.every((type) => type.checked);
       let marked = false;
       box.querySelectorAll('[data-acc-job]').forEach((button) => {
         const job = button.dataset.accJob;
-        const on = !marked && (mode.value === 'usual' ? job === 'usual' : job !== 'usual' && jobKeys(job) === all);
+        const on = !marked && (mode.value === 'usual' ? job === 'usual' : job !== 'usual' && everyType && jobKeys(job) === all);
         marked = marked || on;
         button.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
     };
     const usual = () => {
       mode.value = 'usual';
+      setOff([]);
       const keys = data.usual[level()] || [];
       rows.flatMap(ticks).forEach((tick) => { tick.checked = keys.includes(tick.value); });
     };
@@ -301,10 +334,19 @@ function access_script(): string
         usual();
       } else if (button.dataset.accJob) {
         mode.value = 'own';
+        setOff([]);
         rows.forEach((row) => setRow(row, data.jobs[button.dataset.accJob][row.dataset.accArea] || 'none'));
       } else if (button.dataset.accAll) {
         mode.value = 'own';
         button.closest('.acc-group').querySelectorAll('[data-acc-area]').forEach((row) => setRow(row, button.dataset.accAll));
+      } else if ('accStep' in button.dataset) {
+        box.querySelectorAll('[data-acc-step]').forEach((step) => step.setAttribute('aria-selected', step === button ? 'true' : 'false'));
+        box.querySelectorAll('[data-acc-page]').forEach((page) => {
+          page.hidden = page.dataset.accPage === 'areas' ? button.dataset.accStep === '0' : page.dataset.accPage !== button.dataset.accStep;
+        });
+        return;
+      } else if ('accAlltypes' in button.dataset) {
+        setOff([]);
       } else if ('accMore' in button.dataset) {
         const rights = button.parentNode.querySelector('.acc-rights');
         rights.hidden = !rights.hidden;
@@ -323,10 +365,13 @@ function access_script(): string
         if (!input.value) return;
         mode.value = 'own';
         const keys = data.copy[input.value] || [];
+        setOff(data.copyOff[input.value] || []);
         rows.flatMap(ticks).forEach((tick) => { tick.checked = keys.includes(tick.value); });
       } else if (input.type === 'radio') {
         mode.value = 'own';
         setRow(input.closest('[data-acc-area]'), input.value);
+      } else if (input.name === 'voucher_types[]') {
+        mode.value = 'own';
       } else if (input.type === 'checkbox') {
         mode.value = 'own';
         // Nothing works in an area that cannot be opened.

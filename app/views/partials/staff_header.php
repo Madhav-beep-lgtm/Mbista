@@ -100,6 +100,7 @@ remember_theme_here(current_theme());
 
                 <?php include __DIR__ . '/theme_picker.php'; ?>
                 <?php include __DIR__ . '/attention_bell.php'; ?>
+                <a class="admin-profile-avatar" href="<?= e(url('staff/profile.php')) ?>" title="My profile" aria-label="My profile"><?= user_face((int) ($currentUser['id'] ?? 0), team_member_initials((string) ($currentUser['name'] ?? ''))) ?></a>
             </div>
         </header>
         <div class="admin-content">

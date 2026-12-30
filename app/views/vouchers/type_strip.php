@@ -16,7 +16,7 @@ $pickerWorkflow = company_business_workflow($pickerBusiness);
 <label class="vch-type-picker"><span>Voucher type <em>*</em></span>
     <select id="vch-type-picker" aria-label="Voucher type">
         <?php foreach (voucher_entry_type_catalog() as $pickerKey => $pickerSpec): ?>
-            <?php if (!company_voucher_type_allowed($pickerBusiness,$pickerKey)) continue; ?>
+            <?php if (!company_voucher_type_allowed($pickerBusiness,$pickerKey) || !voucher_type_open($pickerKey)) continue; ?>
             <?php
             $pickerLabel=match($pickerKey) {'sales'=>$pickerWorkflow['sales_label'],'purchase'=>$pickerBusiness === 'hospitality' ? 'Purchase' : $pickerWorkflow['purchase_label'],default=>(string)$pickerSpec['short']}; ?>
             <option value="<?= e(url(voucher_type_url($pickerKey))) ?>" <?= $pickerKey === (string) $spec['key'] ? 'selected' : '' ?>><?= e($pickerLabel) ?></option>

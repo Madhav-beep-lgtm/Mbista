@@ -419,7 +419,7 @@ body.admin-layout .vch-table, body.admin-layout .frm-entries { width: auto; min-
 .modal-head { display: flex; padding: var(--space-4); align-items: center; justify-content: space-between; border-bottom: 1px solid var(--color-border); }
 .admin-profile-menu { position: relative; }
 .admin-profile-menu summary { display: flex; min-height: 42px; align-items: center; gap: 8px; list-style: none; cursor: pointer; }
-.admin-profile-avatar { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary); font-weight: 750; }
+.admin-profile-avatar { display: grid; flex: none; width: 34px; height: 34px; overflow: hidden; place-items: center; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary); font-weight: 750; }
 .admin-profile-identity { display: grid; line-height: 1.2; }
 .admin-profile-identity small { font-size: 10px; }
 .admin-profile-dropdown { position: absolute; z-index: 100; top: calc(100% + 8px); right: 0; width: 280px; padding: 8px; border: 1px solid var(--color-border); border-radius: var(--radius-panel); background: var(--color-surface); box-shadow: var(--shadow-menu); }
@@ -832,6 +832,9 @@ body:has(.ov-kpis) .admin-content { display: grid; gap: var(--space-4); }
   padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-panel); background: var(--color-surface);
 }
 .admin-self-photo, .uw-avatar { display: grid; width: 64px; height: 64px; place-items: center; overflow: hidden; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary); }
+.face-photo { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.brand-logo { display: block; width: auto; max-width: 150px; height: 48px; object-fit: contain; }
+.stc-logo-now { display: block; max-width: 150px; max-height: 44px; margin-top: 6px; padding: 4px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--tone-300); object-fit: contain; }
 .admin-self-photo img, .uw-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .rc2-save-btn, .rc2-apply { border-color: var(--color-primary); background: var(--color-primary); color: #fff; }
 .rc2-collapse, .rc2-caret { display: inline-grid; }

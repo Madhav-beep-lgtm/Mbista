@@ -49,6 +49,7 @@ function page_open(string $path): bool
 {
     parse_str((string)parse_url($path, PHP_URL_QUERY), $query);
     $module = company_route_module((string)parse_url($path, PHP_URL_PATH), $query);
+    if (basename((string)parse_url($path, PHP_URL_PATH)) === 'voucher-form.php' && !voucher_type_open((string)($query['type'] ?? ''))) return false;
     if ($module === null) return true;
     return in_array($module, ['documents', 'compliance', 'tickets', 'messages'], true) ? user_can_do($module, 'view') : company_module_open($module);
 }

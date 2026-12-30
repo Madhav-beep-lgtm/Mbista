@@ -77,6 +77,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $voucherStmt = db()->prepare("SELECT * FROM vouchers WHERE id = :id AND company_id = :company_id AND fiscal_year_id = :fiscal_year_id LIMIT 1");
         $voucherStmt->execute(['id' => $voucherId, 'company_id' => $companyId, 'fiscal_year_id' => $fiscalYearId]);
         $voucher = $voucherStmt->fetch();
+        if ($voucher && ($blocker = voucher_type_blocker((string) $voucher['voucher_type'])) !== null) {
+            flash('error', $blocker);
+            redirect($approvalReturn);
+        }
         if (!$voucher || (string) $voucher['status'] !== 'draft' || !in_array((string) ($voucher['approval_state'] ?? ''), ['pending_approval', 'draft'], true)) {
             flash('error', 'This voucher has already been approved or rejected.');
             redirect($approvalReturn);
@@ -309,10 +313,10 @@ $fiscalYears = table_exists('fiscal_years') ? fiscal_years_for_company((int) $co
 $bodyClass = 'admin-layout accounting-module-page';
 ob_start(); ?>
     <?php $entryWorkflow=company_business_workflow(company_business_type($companyId)); ?>
-    <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=sales')) ?>"><?= e($entryWorkflow['sales_label']) ?></a>
-    <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=purchase')) ?>"><?= e($entryWorkflow['purchase_label']) ?></a>
+    <?php if (page_open('admin/voucher-form.php?type=sales')): ?><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=sales')) ?>"><?= e($entryWorkflow['sales_label']) ?></a><?php endif; ?>
+    <?php if (page_open('admin/voucher-form.php?type=purchase')): ?><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=purchase')) ?>"><?= e($entryWorkflow['purchase_label']) ?></a><?php endif; ?>
     <?php if (company_business_type($companyId)==='jewellery'): ?>
-    <a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=purchase&entry=expense')) ?>">Expense purchase</a>
+    <?php if (page_open('admin/voucher-form.php?type=purchase')): ?><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=purchase&entry=expense')) ?>">Expense purchase</a><?php endif; ?>
     <?php endif; ?>
     <a class="button" href="<?= e(url('admin/voucher-form.php')) ?>">＋ New Voucher</a>
 <?php $pageHeadActions = ob_get_clean();
@@ -383,6 +387,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
             <?php $canApproveVouchers = user_can('approve') && user_can_do('accounting', 'approve'); ?>
             <?php $draftModulePages = ['inventory_movement' => ['Inventory', 'admin/accounting-inventory.php'], 'fixed_asset_acquisition' => ['Fixed Assets', 'admin/fixed-assets.php']]; ?>
             <?php foreach ($vouchers as $voucher): ?>
+                <?php $rowTypeOpen = voucher_type_open((string) $voucher['voucher_type']); ?>
                 <tr>
                     <td><?= e(app_date_short((string) (($voucher['voucher_date'] ?? '') ?: substr((string) ($voucher['posted_at'] ?? ''), 0, 10)))) ?></td>
                     <td><a href="<?= e(url('admin/voucher-view.php?id=' . (int) $voucher['id'])) ?>" data-voucher-preview><?= e($voucher['voucher_no']) ?></a></td>
@@ -399,7 +404,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                 $approvalState = (string) ($voucher['approval_state'] ?? 'approved');
                                 $isUnapproved = (string) $voucher['status'] === 'draft';
                                 $draftModule = $draftModulePages[(string) ($voucher['source_type'] ?? '')] ?? null;
-                                $draftBlocker = $isUnapproved && $approvalState === 'draft' ? voucher_mutation_blocker($voucher) : null;
+                                $draftBlocker = $rowTypeOpen && $isUnapproved && $approvalState === 'draft' ? voucher_mutation_blocker($voucher) : null;
                             ?>
                             <?php if (!$isUnapproved): ?>
                                 <?php if ($approvalState === 'rejected'): ?>
@@ -413,7 +418,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                                 <?php else: ?>
                                     <small class="muted"><?= e($draftBlocker) ?></small>
                                 <?php endif; ?>
-                            <?php elseif (!$canApproveVouchers): ?>
+                            <?php elseif (!$canApproveVouchers || !$rowTypeOpen): ?>
                                 <small class="muted">Waiting for an approver</small>
                             <?php else: ?>
                                 <form method="post" class="inline-action-form">
@@ -442,7 +447,7 @@ include __DIR__ . '/../../app/views/partials/admin_header.php';
                     <?php endif; ?>
                     <td class="voucher-actions-cell">
                         <?php $canForceDeleteVoucher = ($currentAdmin['role'] ?? '') === 'admin' && voucher_mutation_blocker($voucher) !== null; ?>
-                        <?php if ($canEditVouchers || $canDeleteVouchers || $canForceDeleteVoucher): ?>
+                        <?php if ($rowTypeOpen && ($canEditVouchers || $canDeleteVouchers || $canForceDeleteVoucher)): ?>
                         <button type="button" class="button secondary voucher-actions-toggle" popovertarget="voucher-actions-<?= (int) $voucher['id'] ?>" aria-label="Actions for <?= e($voucher['voucher_no']) ?>">Actions <span aria-hidden="true">⌄</span></button>
                         <div id="voucher-actions-<?= (int) $voucher['id'] ?>" class="voucher-action-menu" popover="auto" role="group" aria-label="Actions for <?= e($voucher['voucher_no']) ?>">
                         <?php if ($canEditVouchers): ?>

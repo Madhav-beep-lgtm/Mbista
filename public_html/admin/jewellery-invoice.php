@@ -195,6 +195,7 @@ header('Content-Type: text/html; charset=utf-8');
 
   <div class="head">
     <div class="org">
+      <?= document_logo_html($companyId) ?>
       <h1><?= $esc($company['name'] ?? '') ?></h1>
       <div class="tag"><?= $esc(setting('company_tagline', '')) ?></div>
       <div class="addr"><?= $esc($company['address'] ?? setting('company_address', '')) ?></div>

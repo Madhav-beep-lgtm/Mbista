@@ -43,6 +43,18 @@ function voucher_import_prepare_dir(string $importDir): void
     }
 }
 
+/** A voucher of a type this person may not enter is an error in the sheet, like any other. */
+function voucher_import_mark_types(array $parsed): array
+{
+    foreach ($parsed['vouchers'] ?? [] as $index => $voucher) {
+        if (($blocker = voucher_type_blocker((string) $voucher['type'])) !== null) {
+            $parsed['vouchers'][$index]['errors'][] = $blocker;
+        }
+    }
+
+    return $parsed;
+}
+
 function voucher_import_stored_file(string $importDir, string $token): ?array
 {
     if (!preg_match('/^[a-f0-9]{40}$/', $token)) {
@@ -139,7 +151,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         try {
             $rows = voucher_import_read_rows($stored['path'], $stored['extension']);
-            $parsed = voucher_import_parse($rows, $companyId, $fiscalYearId);
+            $parsed = voucher_import_mark_types(voucher_import_parse($rows, $companyId, $fiscalYearId));
         } catch (Throwable $exception) {
             flash('error', 'Could not read the sheet: ' . $exception->getMessage());
             redirect('admin/voucher-import.php');
@@ -263,7 +275,7 @@ if ($previewToken !== '') {
     }
     try {
         $rows = voucher_import_read_rows($stored['path'], $stored['extension']);
-        $preview = voucher_import_parse($rows, $companyId, $fiscalYearId);
+        $preview = voucher_import_mark_types(voucher_import_parse($rows, $companyId, $fiscalYearId));
     } catch (Throwable $exception) {
         @unlink($stored['path']);
         flash('error', 'Could not read the sheet: ' . $exception->getMessage());

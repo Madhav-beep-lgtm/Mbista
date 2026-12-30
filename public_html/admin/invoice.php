@@ -58,7 +58,7 @@ $q->execute([$companyId]); $invoices=$q->fetchAll(); $hasNext=count($invoices)>5
 include __DIR__ . '/../../app/views/partials/admin_header.php';
 ?>
 <section class="mbw-card">
- <div class="actions"><a class="button" href="<?= e(url('admin/voucher-form.php?type=sales')) ?>">Sales voucher</a><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=receipt')) ?>">Receipt voucher</a></div>
+ <div class="actions"><?php if (page_open('admin/voucher-form.php?type=sales')): ?><a class="button" href="<?= e(url('admin/voucher-form.php?type=sales')) ?>">Sales voucher</a><?php endif; ?><?php if (page_open('admin/voucher-form.php?type=receipt')): ?><a class="button secondary" href="<?= e(url('admin/voucher-form.php?type=receipt')) ?>">Receipt voucher</a><?php endif; ?></div>
  <div class="table-responsive"><table><thead><tr><th>Invoice</th><th>Client / task</th><th>Issued</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead><tbody>
  <?php foreach ($invoices as $invoice): ?><tr><td><?= e($invoice['invoice_no']) ?></td><td><?= e($invoice['party_name'] ?? '') ?><br><?= e($invoice['task_title'] ?? $invoice['description'] ?? '') ?></td><td><?= e(app_date($invoice['issued_on'])) ?></td><td><?= e(number_format((float)($invoice['total_amount'] ?: $invoice['amount']),2)) ?></td><td><?= e(ucfirst($invoice['status'])) ?></td><td><a class="button secondary" target="_blank" rel="noopener" href="?action=view&amp;id=<?= (int)$invoice['id'] ?>">Print preview</a></td></tr><?php endforeach; ?>
  <?php if (!$invoices): ?><tr><td colspan="6">No invoices yet.</td></tr><?php endif; ?>

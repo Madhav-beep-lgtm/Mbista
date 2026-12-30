@@ -942,13 +942,26 @@ if (table_exists('company_shareholdings')) {
             <label>PAN number<input type="text" name="company_pan" value="<?= e($settings['company_pan'] ?? '') ?>"></label>
             <label>VAT registration no.<input type="text" name="company_vat_no" value="<?= e($settings['company_vat_no'] ?? '') ?>" placeholder="Same as PAN if unified"></label>
             <label>Currency symbol<input type="text" name="currency_symbol" value="<?= e($settings['currency_symbol'] ?? '$') ?>"></label>
-            <label>Company logo<input type="file" name="company_logo" accept="image/png,image/jpeg,image/webp,image/gif"><?= ($settings['company_logo_path'] ?? '') !== '' ? '<small style="color:var(--mbw-green)">Uploaded ✓</small>' : '' ?></label>
+            <?php
+            // Shows the picture itself, and says so when a box borrows another one.
+            $logoNote = static function (string $path, string $optional): string {
+                if (($own = uploaded_picture($path)) !== '') {
+                    return '<img src="' . e(url($own)) . '" alt="Logo now" class="stc-logo-now">';
+                }
+                if ($path !== '') {
+                    return '<small>The picture file is missing. Please upload it again.</small>';
+                }
+
+                return '<small>' . ($optional !== '' ? $optional : (firm_logo_path() !== '' ? 'Empty, so your other logo is used' : 'One upload here is used everywhere')) . '</small>';
+            };
+            ?>
+            <label>Logo for invoices and printed papers<input type="file" name="company_logo" accept="image/png,image/jpeg,image/webp,image/gif"><?= $logoNote((string) ($settings['company_logo_path'] ?? ''), '') ?></label>
             <label>Authorized signature<input type="file" name="company_signature" accept="image/png,image/jpeg,image/webp,image/gif"><?= ($settings['company_signature_path'] ?? '') !== '' ? '<small style="color:var(--mbw-green)">Uploaded ✓</small>' : '' ?></label>
             <label>Company stamp<input type="file" name="company_stamp" accept="image/png,image/jpeg,image/webp,image/gif"><?= ($settings['company_stamp_path'] ?? '') !== '' ? '<small style="color:var(--mbw-green)">Uploaded ✓</small>' : '' ?></label>
             <label>Payment QR code<input type="file" name="company_qr" accept="image/png,image/jpeg,image/webp,image/gif"><?= ($settings['company_qr_path'] ?? '') !== '' ? '<small style="color:var(--mbw-green)">Uploaded ✓</small>' : '' ?></label>
-            <label>M.B. World platform logo <input type="file" name="platform_logo" accept="image/png,image/jpeg,image/webp,image/gif"><?= ($settings['platform_logo_path'] ?? '') !== '' ? '<small style="color:var(--mbw-green)">Uploaded ✓</small>' : '<small style="color:var(--mbw-muted)">Using built-in logo</small>' ?></label>
-            <label>Platform logo — light/inverse <small style="color:var(--mbw-muted)">(for dark sidebars)</small><input type="file" name="platform_logo_light" accept="image/png,image/jpeg,image/webp,image/gif"><?= ($settings['platform_logo_light_path'] ?? '') !== '' ? '<small style="color:var(--mbw-green)">Uploaded ✓</small>' : '<small style="color:var(--mbw-muted)">Falls back to built-in</small>' ?></label>
-            <label>This company's portal logo <small style="color:var(--mbw-muted)">(shown inside <?= e($settingsCompany['name'] ?? 'this company') ?>'s own portal)</small><input type="file" name="company_portal_logo" accept="image/png,image/jpeg,image/webp,image/gif"><?= (($settingsCompany['logo_path'] ?? '') !== '') ? '<small style="color:var(--mbw-green)">Uploaded ✓</small>' : '<small style="color:var(--mbw-muted)">Optional</small>' ?></label>
+            <label>Logo for the menu and sign-in page<input type="file" name="platform_logo" accept="image/png,image/jpeg,image/webp,image/gif"><?= $logoNote((string) ($settings['platform_logo_path'] ?? ''), '') ?></label>
+            <label>Light logo, for a dark menu<input type="file" name="platform_logo_light" accept="image/png,image/jpeg,image/webp,image/gif"><?= $logoNote((string) ($settings['platform_logo_light_path'] ?? ''), 'Optional') ?></label>
+            <label>Logo of <?= e($settingsCompany['name'] ?? 'this company') ?><input type="file" name="company_portal_logo" accept="image/png,image/jpeg,image/webp,image/gif"><?= $logoNote((string) ($settingsCompany['logo_path'] ?? ''), 'Optional. Shown in its own books and papers') ?></label>
         </div>
     </details>
 

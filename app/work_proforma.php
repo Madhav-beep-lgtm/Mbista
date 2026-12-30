@@ -232,6 +232,9 @@ function work_proforma_html(array $proforma): string
 function work_invoice_button(int $taskId, int $stageId = 0, string $class = 'button tk-green', string $label = 'Issue invoice'): string
 {
     $path = 'admin/voucher-form.php?type=sales&billing_task=' . $taskId . ':' . $stageId;
+    if (!voucher_type_open('sales')) {
+        return '';
+    }
     $inside = icon('invoices') . e($label);
     if (user_is_super_admin() && site_url('account') !== site_url(current_site())) {
         return '<form method="post" action="' . e(url('open-site.php')) . '"><input type="hidden" name="csrf_token" value="' . e(csrf_token()) . '"><input type="hidden" name="site" value="account"><input type="hidden" name="company" value="' . (int) current_company_id() . '"><input type="hidden" name="path" value="' . e($path) . '"><button class="' . $class . '">' . $inside . '</button></form>';
