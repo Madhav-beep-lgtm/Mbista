@@ -1167,7 +1167,13 @@ $userCards = [
                 <div class="modal-head">
                     <div class="uw-person-name">
                         <span class="admin-profile-avatar" aria-hidden="true"><?= user_face((int) $viewUser['id'], team_member_initials((string) $viewUser['name'])) ?></span>
-                        <h3 id="user-view-title"><?= e($viewUser['name']) ?></h3>
+                        <div>
+                            <h3 id="user-view-title"><?= e($viewUser['name']) ?></h3>
+                            <p>
+                                <span class="mbw-pill <?= ($viewUser['status'] ?? '') === 'active' ? 'tone-green' : 'tone-red' ?>"><?= e(ucfirst((string) $viewUser['status'])) ?></span>
+                                <?= $viewUser['role'] === 'customer' ? 'Client' : e(ucfirst((string) $viewUser['role'])) ?><?php if ($hasAccessLevels && $viewUser['role'] !== 'customer'): ?> · <?= e((string) (ACCESS_LEVELS[$viewUser['access_level']] ?? $viewUser['access_level'])) ?><?php endif; ?>
+                            </p>
+                        </div>
                     </div>
                     <a class="button secondary" href="<?= e($buildUsersUrl(['view' => null])) ?>">Close</a>
                 </div>
@@ -1181,24 +1187,86 @@ $userCards = [
             <?php
             $viewActive = ($viewUser['status'] ?? '') === 'active';
             $viewIsSelf = (int) $viewUser['id'] === (int) ($currentAdmin['id'] ?? 0);
+            $viewLevelName = $hasAccessLevels && $viewUser['role'] !== 'customer' ? (string) (ACCESS_LEVELS[$viewUser['access_level']] ?? $viewUser['access_level']) : '';
+            $viewTabUrl = static fn (string $tab): string => $buildUsersUrl(['view' => (int) $viewUser['id'], 'tab' => $tab]);
+            $viewLastLogin = '';
+            if (table_exists('security_events')) {
+                $lastLoginStmt = db()->prepare("SELECT MAX(created_at) FROM security_events WHERE user_id = ? AND event_type = 'login' AND outcome = 'success'");
+                $lastLoginStmt->execute([(int) $viewUser['id']]);
+                $viewLastLogin = (string) $lastLoginStmt->fetchColumn();
+            }
             $viewDetails = [
                 'Email' => (string) $viewUser['email'],
                 'Phone' => (string) ($viewUser['phone'] ?? ''),
-                'Type' => $viewUser['role'] === 'customer' ? 'Client' : ucfirst((string) $viewUser['role']),
-                'Access level' => $hasAccessLevels && $viewUser['role'] !== 'customer' ? (string) (ACCESS_LEVELS[$viewUser['access_level']] ?? $viewUser['access_level']) : '',
+                'Job title' => (string) ($viewStaffProfile['job_title'] ?? ''),
+                'Department' => (string) ($viewStaffProfile['department'] ?? ''),
                 'Company' => (string) ($viewUser['company'] ?? ''),
-                'Created' => app_date((string) $viewUser['created_at']),
+                'Added on' => app_date((string) $viewUser['created_at']),
             ];
+
+            $viewCards = [];
+            if ($viewIsStaff) {
+                $viewUserPermKeys = staff_permission_keys((int) $viewUser['id']);
+                $viewUserConfigured = $viewUserPermKeys !== [];
+                $viewRights = $viewUserConfigured ? array_keys($viewUserPermKeys) : access_usual_keys((string) ($viewUser['access_level'] ?? 'accountant'), $companyId);
+                $viewCards[] = ['access', 'lock', 'Access', $viewUserConfigured ? access_job_name($viewRights) : 'Usual', $viewUserConfigured ? 'Set for this person' : 'Follows the access level'];
+            }
+            if (isset($viewTabs['clients'])) {
+                $accessScopeCompanyIds = user_is_super_admin($currentAdmin) ? [] : authorized_company_ids($currentAdmin);
+                $accessClientsSql = 'SELECT cp.id, cp.organization_name, cp.client_code, cp.books_company_id, c.name AS serving_company
+                    FROM client_profiles cp LEFT JOIN companies c ON c.id = cp.company_id WHERE cp.is_active = 1';
+                $accessClientBindings = [];
+                if ($accessScopeCompanyIds !== []) {
+                    $accessClientsSql .= ' AND cp.company_id IN (' . implode(',', array_fill(0, count($accessScopeCompanyIds), '?')) . ')';
+                    $accessClientBindings = $accessScopeCompanyIds;
+                } elseif (!user_is_super_admin($currentAdmin)) {
+                    $accessClientsSql .= ' AND 0 = 1';
+                }
+                $accessClientsSql .= ' ORDER BY cp.organization_name ASC, cp.id ASC';
+                $accessClientsStmt = db()->prepare($accessClientsSql);
+                $accessClientsStmt->execute($accessClientBindings);
+                $accessClients = $accessClientsStmt->fetchAll();
+                $grantedClientIds = staff_accounting_client_ids((int) $viewUser['id']);
+                $accessChosen = count(array_intersect(array_map(static fn (array $row): int => (int) $row['id'], $accessClients), $grantedClientIds));
+                $viewCards[] = ['clients', 'accounting', 'Client books', $accessChosen . ' of ' . count($accessClients), $accessChosen > 0 ? 'Clients they can open' : 'No client given yet'];
+            }
+            if (isset($viewTabs['kyc'])) {
+                $viewCards[] = ['kyc', 'badge-check', 'KYC', ucfirst((string) ($viewKycStatus ?: 'pending')), count($viewKycDocuments) === 1 ? '1 document' : count($viewKycDocuments) . ' documents'];
+            }
+            $viewCards[] = ['activity', 'login', 'Last sign-in', $viewLastLogin !== '' ? app_date($viewLastLogin) : 'Not yet', $viewLastLogin !== '' ? date('g:i A', strtotime($viewLastLogin)) : 'No sign-in recorded'];
             ?>
-            <div class="uw-profile" <?= $viewPanel('overview') ?>>
-                <dl class="uw-profile-list">
-                    <?php foreach ($viewDetails as $detailLabel => $detailValue): ?>
-                        <?php if (trim($detailValue) !== ''): ?><div><dt><?= e($detailLabel) ?></dt><dd><?= e($detailValue) ?></dd></div><?php endif; ?>
+            <div class="uw-pane" <?= $viewPanel('overview') ?>>
+                <div class="uw-cards">
+                    <?php foreach ($viewCards as [$cardTab, $cardIcon, $cardName, $cardValue, $cardNote]): ?>
+                        <a class="uw-card" href="<?= e($viewTabUrl($cardTab)) ?>" data-person-tab="<?= e($cardTab) ?>">
+                            <span class="uw-card-icon"><?= icon($cardIcon) ?></span>
+                            <span><small><?= e($cardName) ?></small><strong><?= e($cardValue) ?></strong><em><?= e($cardNote) ?></em></span>
+                        </a>
                     <?php endforeach; ?>
-                    <div><dt>Status</dt><dd><span class="mbw-pill <?= $viewActive ? 'tone-green' : 'tone-red' ?>"><?= e(ucfirst((string) $viewUser['status'])) ?></span></dd></div>
-                </dl>
-                <div class="actions uw-profile-actions">
-                    <a class="button" href="<?= e($buildUsersUrl(['edit' => (int) $viewUser['id'], 'view' => null])) ?>">Edit</a>
+                </div>
+
+                <section class="uw-block">
+                    <header><h4>Details</h4></header>
+                    <dl class="uw-profile-list">
+                        <?php foreach ($viewDetails as $detailLabel => $detailValue): ?>
+                            <?php if (trim($detailValue) !== ''): ?><div><dt><?= e($detailLabel) ?></dt><dd><?= e($detailValue) ?></dd></div><?php endif; ?>
+                        <?php endforeach; ?>
+                    </dl>
+                </section>
+
+                <?php if ($viewIsStaff): ?>
+                    <section class="uw-block">
+                        <header><h4>What they can do</h4><a href="<?= e($viewTabUrl('access')) ?>" data-person-tab="access">Change</a></header>
+                        <ul class="uw-can">
+                            <?php foreach (access_levels_now($viewRights) as [$canName, $canLevel]): ?>
+                                <li><span><?= e($canName) ?></span><b class="is-<?= e($canLevel) ?>"><?= e(ACCESS_LEVEL_WORDS[$canLevel] ?? 'Mixed') ?></b></li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </section>
+                <?php endif; ?>
+
+                <div class="uw-save">
+                    <a class="button" href="<?= e($buildUsersUrl(['edit' => (int) $viewUser['id'], 'view' => null])) ?>"><?= icon('edit') ?>Edit details</a>
                     <?php if (($viewUser['status'] ?? 'active') === 'inactive'): ?>
                         <form method="post">
                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
@@ -1215,7 +1283,7 @@ $userCards = [
                         </form>
                     <?php endif; ?>
                     <?php if (($viewUser['role'] ?? 'customer') !== 'admin' && !$viewIsSelf): ?>
-                        <form method="post" onsubmit="return confirm('Delete this user account?');">
+                        <form method="post" class="uw-end" onsubmit="return confirm('Delete this user account?');">
                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                             <input type="hidden" name="action" value="delete">
                             <input type="hidden" name="delete_id" value="<?= e((int) $viewUser['id']) ?>">
@@ -1225,244 +1293,179 @@ $userCards = [
                 </div>
             </div>
 
-            <?php if (($viewUser['role'] ?? '') === 'staff'): ?>
-                <?php
-                $viewUserPermKeys = staff_permission_keys((int) $viewUser['id']);
-                $viewUserConfigured = $viewUserPermKeys !== [];
-                ?>
-                <div class="form-card" <?= $viewPanel('access') ?>>
+            <?php if ($viewIsStaff): ?>
+                <div class="uw-pane" <?= $viewPanel('access') ?>>
                     <form method="post">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                         <input type="hidden" name="action" value="save_permissions">
                         <input type="hidden" name="user_id" value="<?= e((int) $viewUser['id']) ?>">
                         <?= access_fields($viewUserPermKeys, $viewUserConfigured, (string) ($viewUser['access_level'] ?? 'accountant'), $companyId, $accessStaff((int) $viewUser['id']), []) ?>
-                        <div class="actions acc-save">
+                        <div class="uw-save">
                             <button type="submit" class="button">Save access</button>
                             <span class="muted">They have to sign in again after this.</span>
                         </div>
                     </form>
                 </div>
+            <?php endif; ?>
 
-                <?php if (table_exists('staff_client_accounting_access')): ?>
-                    <?php
-                    $accessScopeCompanyIds = user_is_super_admin($currentAdmin) ? [] : authorized_company_ids($currentAdmin);
-                    $accessClientsSql = 'SELECT cp.id, cp.organization_name, cp.client_code, cp.books_company_id, c.name AS serving_company
-                        FROM client_profiles cp LEFT JOIN companies c ON c.id = cp.company_id WHERE cp.is_active = 1';
-                    $accessClientBindings = [];
-                    if ($accessScopeCompanyIds !== []) {
-                        $accessClientsSql .= ' AND cp.company_id IN (' . implode(',', array_fill(0, count($accessScopeCompanyIds), '?')) . ')';
-                        $accessClientBindings = $accessScopeCompanyIds;
-                    } elseif (!user_is_super_admin($currentAdmin)) {
-                        $accessClientsSql .= ' AND 0 = 1';
-                    }
-                    $accessClientsSql .= ' ORDER BY cp.organization_name ASC, cp.id ASC';
-                    $accessClientsStmt = db()->prepare($accessClientsSql);
-                    $accessClientsStmt->execute($accessClientBindings);
-                    $accessClients = $accessClientsStmt->fetchAll();
-                    $grantedClientIds = staff_accounting_client_ids((int) $viewUser['id']);
-                    ?>
-                    <div class="form-card" <?= $viewPanel('clients') ?>>
-                        <h3>Client accounting access</h3>
-                        <p class="muted">
-                            Assign this staff member to one, several, or all clients shown below. Inside an assigned
-                            client's books, they enter vouchers and <strong>approve and post them themselves</strong> —
-                            no client approval is needed. Everything else follows the choices above.
-                            <?php if ($grantedClientIds !== []): ?>
-                                <span class="mbw-pill tone-amber"><?= e((string) count($grantedClientIds)) ?> client(s) granted</span>
-                            <?php else: ?>
-                                <span class="mbw-pill tone-gray">No client books access</span>
-                            <?php endif; ?>
-                        </p>
-                        <form method="post">
-                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                            <input type="hidden" name="action" value="save_client_accounting_access">
-                            <input type="hidden" name="user_id" value="<?= e((int) $viewUser['id']) ?>">
-                            <?php if ($accessClients === []): ?>
-                                
-                            <?php else: ?>
-                                <div class="actions" style="margin-bottom:12px;">
-                                    <button type="button" class="button secondary" data-client-grants="all">Select all</button>
-                                    <button type="button" class="button secondary" data-client-grants="none">Clear all</button>
-                                    <span class="muted"><?= e((string) count($accessClients)) ?> active client(s) available</span>
-                                </div>
-                                <div class="users-edit-grid">
-                                    <?php foreach ($accessClients as $accessClient): ?>
-                                        <label class="checkbox-line">
-                                            <input type="checkbox" name="client_ids[]" value="<?= e((int) $accessClient['id']) ?>" <?= in_array((int) $accessClient['id'], $grantedClientIds, true) ? 'checked' : '' ?>>
-                                            <?= e($accessClient['organization_name']) ?>
-                                            <small>(<?= e($accessClient['client_code'] ?? 'no code') ?> · <?= e($accessClient['serving_company'] ?? 'No serving company') ?><?= (int) ($accessClient['books_company_id'] ?? 0) > 0 ? '' : ' · books not set up yet' ?>)</small>
-                                        </label>
-                                    <?php endforeach; ?>
-                                </div>
-                            <?php endif; ?>
-                            <div class="actions" style="margin-top:12px;">
-                                <button type="submit" class="button">Save client accounting access</button>
+            <?php if (isset($viewTabs['clients'])): ?>
+                <?php $accessServers = count(array_unique(array_column($accessClients, 'serving_company'))); ?>
+                <div class="uw-pane" <?= $viewPanel('clients') ?>>
+                    <form method="post" data-clients>
+                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                        <input type="hidden" name="action" value="save_client_accounting_access">
+                        <input type="hidden" name="user_id" value="<?= e((int) $viewUser['id']) ?>">
+                        <p class="uw-note">Tick the clients whose books this person may open. In those books they enter vouchers and <b>approve them themselves</b>.</p>
+                        <?php if ($accessClients === []): ?>
+                            <p class="uw-empty">There are no active clients yet.</p>
+                        <?php else: ?>
+                            <div class="uw-tools">
+                                <input type="search" placeholder="Search clients" aria-label="Search clients" data-client-search>
+                                <span class="uw-count"><b data-client-count><?= $accessChosen ?></b> of <?= count($accessClients) ?> chosen</span>
+                                <button type="button" class="uw-link" data-client-grants="all">Select all</button>
+                                <button type="button" class="uw-link" data-client-grants="none">Clear all</button>
                             </div>
-                        </form>
-                        <script>
-                        document.addEventListener('click', function (event) {
-                            const trigger = event.target.closest('[data-client-grants]');
-                            if (!trigger) return;
-                            const form = trigger.closest('form');
-                            if (!form) return;
-                            const checked = trigger.dataset.clientGrants === 'all';
-                            form.querySelectorAll('input[name="client_ids[]"]').forEach(function (input) { input.checked = checked; });
-                        });
-                        </script>
-                    </div>
-                <?php endif; ?>
+                            <div class="uw-clients">
+                                <?php foreach ($accessClients as $accessClient): ?>
+                                    <?php $accessNote = trim((string) ($accessClient['client_code'] ?? '')) ?: 'No code'; ?>
+                                    <label class="uw-client" data-find="<?= e(mb_strtolower($accessClient['organization_name'] . ' ' . $accessNote)) ?>">
+                                        <input type="checkbox" name="client_ids[]" value="<?= e((int) $accessClient['id']) ?>" <?= in_array((int) $accessClient['id'], $grantedClientIds, true) ? 'checked' : '' ?>>
+                                        <span>
+                                            <strong><?= e($accessClient['organization_name']) ?></strong>
+                                            <small><?= e($accessNote) ?><?= $accessServers > 1 ? ' · ' . e($accessClient['serving_company'] ?? 'No serving company') : '' ?></small>
+                                        </span>
+                                        <?php if ((int) ($accessClient['books_company_id'] ?? 0) <= 0): ?><em>No books yet</em><?php endif; ?>
+                                    </label>
+                                <?php endforeach; ?>
+                                <p class="uw-empty" data-client-none hidden>No client found.</p>
+                            </div>
+                        <?php endif; ?>
+                        <div class="uw-save">
+                            <button type="submit" class="button">Save client books</button>
+                        </div>
+                    </form>
+                </div>
             <?php endif; ?>
 
             <?php if (in_array(($viewUser['role'] ?? ''), ['staff', 'admin'], true)): ?>
-                <div class="form-card" <?= $viewPanel('profile') ?>>
-                    <h3>Public profile</h3>
-                    
+                <div class="uw-pane" <?= $viewPanel('profile') ?>>
                     <form method="post" enctype="multipart/form-data">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                         <input type="hidden" name="action" value="save_staff_profile">
                         <input type="hidden" name="user_id" value="<?= e((int) $viewUser['id']) ?>">
-                        <div class="users-edit-grid">
-                            <label>Job title<input type="text" name="job_title" maxlength="150" value="<?= e($viewStaffProfile['job_title'] ?? '') ?>"></label>
-                            <label>Department<input type="text" name="department" maxlength="150" value="<?= e($viewStaffProfile['department'] ?? '') ?>"></label>
-                            <label>Education<input type="text" name="education" maxlength="255" value="<?= e($viewStaffProfile['education'] ?? '') ?>"></label>
-                            <label>Professional qualifications<input type="text" name="qualifications" maxlength="255" value="<?= e($viewStaffProfile['qualifications'] ?? '') ?>"></label>
-                            <label>Areas of expertise<input type="text" name="expertise" maxlength="255" value="<?= e($viewStaffProfile['expertise'] ?? '') ?>"></label>
-                            <label>Team category
-                                <select name="team_category">
-                                    <option value="leadership" <?= ($viewStaffProfile['team_category'] ?? '') === 'leadership' ? 'selected' : '' ?>>Leadership</option>
-                                    <option value="management" <?= ($viewStaffProfile['team_category'] ?? '') === 'management' ? 'selected' : '' ?>>Management</option>
-                                    <option value="professional" <?= ($viewStaffProfile['team_category'] ?? 'professional') === 'professional' ? 'selected' : '' ?>>Professional</option>
-                                </select>
-                            </label>
-                            <label>Display order<input type="number" name="display_order" value="<?= e((int) ($viewStaffProfile['display_order'] ?? 0)) ?>"></label>
-                            <label>Employment status
-                                <select name="employment_status">
-                                    <option value="active" <?= ($viewStaffProfile['employment_status'] ?? 'active') === 'active' ? 'selected' : '' ?>>Active</option>
-                                    <option value="inactive" <?= ($viewStaffProfile['employment_status'] ?? '') === 'inactive' ? 'selected' : '' ?>>Inactive</option>
-                                </select>
-                            </label>
-                            <label>Profile photo (JPG/PNG/WEBP, max 3 MB)<input type="file" name="photo" accept=".jpg,.jpeg,.png,.webp"></label>
-                            <label class="checkbox-line users-full">
-                                <input type="checkbox" name="show_on_public_team" value="1" <?= (int) ($viewStaffProfile['show_on_public_team'] ?? 0) === 1 ? 'checked' : '' ?>>
-                                Show on public team page
-                            </label>
-                            <label class="users-full">Short biography<textarea name="bio" rows="3"><?= e($viewStaffProfile['bio'] ?? '') ?></textarea></label>
-                        </div>
-                        <div class="actions">
-                            <button type="submit">Save profile</button>
+                        <section class="uw-block uw-photo">
+                            <span class="admin-self-photo"><?= user_face((int) $viewUser['id'], team_member_initials((string) $viewUser['name'])) ?></span>
+                            <label>Photo <small>JPG, PNG or WEBP, up to 3 MB</small><input type="file" name="photo" accept=".jpg,.jpeg,.png,.webp"></label>
+                        </section>
+                        <section class="uw-block">
+                            <header><h4>Work</h4></header>
+                            <div class="uw-fields">
+                                <label>Job title<input type="text" name="job_title" maxlength="150" value="<?= e($viewStaffProfile['job_title'] ?? '') ?>"></label>
+                                <label>Department<input type="text" name="department" maxlength="150" value="<?= e($viewStaffProfile['department'] ?? '') ?>"></label>
+                                <label>Employment status
+                                    <select name="employment_status">
+                                        <option value="active" <?= ($viewStaffProfile['employment_status'] ?? 'active') === 'active' ? 'selected' : '' ?>>Active</option>
+                                        <option value="inactive" <?= ($viewStaffProfile['employment_status'] ?? '') === 'inactive' ? 'selected' : '' ?>>Inactive</option>
+                                    </select>
+                                </label>
+                                <label>Education<input type="text" name="education" maxlength="255" value="<?= e($viewStaffProfile['education'] ?? '') ?>"></label>
+                                <label>Qualifications<input type="text" name="qualifications" maxlength="255" value="<?= e($viewStaffProfile['qualifications'] ?? '') ?>"></label>
+                                <label>Areas of expertise<input type="text" name="expertise" maxlength="255" value="<?= e($viewStaffProfile['expertise'] ?? '') ?>"></label>
+                            </div>
+                        </section>
+                        <section class="uw-block">
+                            <header><h4>Team page on the website</h4></header>
+                            <label class="uw-tick"><input type="checkbox" name="show_on_public_team" value="1" <?= (int) ($viewStaffProfile['show_on_public_team'] ?? 0) === 1 ? 'checked' : '' ?>><span>Show this person on the website's team page</span></label>
+                            <div class="uw-fields is-two">
+                                <label>Group
+                                    <select name="team_category">
+                                        <option value="leadership" <?= ($viewStaffProfile['team_category'] ?? '') === 'leadership' ? 'selected' : '' ?>>Leadership</option>
+                                        <option value="management" <?= ($viewStaffProfile['team_category'] ?? '') === 'management' ? 'selected' : '' ?>>Management</option>
+                                        <option value="professional" <?= ($viewStaffProfile['team_category'] ?? 'professional') === 'professional' ? 'selected' : '' ?>>Professional</option>
+                                    </select>
+                                </label>
+                                <label>Place in the list<input type="number" name="display_order" value="<?= e((int) ($viewStaffProfile['display_order'] ?? 0)) ?>"></label>
+                                <label class="is-wide">Short biography<textarea name="bio" rows="3"><?= e($viewStaffProfile['bio'] ?? '') ?></textarea></label>
+                            </div>
+                        </section>
+                        <div class="uw-save">
+                            <button type="submit" class="button">Save profile</button>
                         </div>
                     </form>
                 </div>
 
-                <div class="form-card" <?= $viewPanel('kyc') ?>>
-                    <h3>KYC documents
-                        <?php if ($viewKycStatus === 'verified'): ?>
-                            <span class="mbw-pill tone-green">KYC verified</span>
-                        <?php elseif ($viewKycStatus === 'submitted'): ?>
-                            <span class="mbw-pill tone-blue">KYC submitted</span>
-                        <?php else: ?>
-                            <span class="mbw-pill tone-amber">KYC pending</span>
+                <div class="uw-pane" <?= $viewPanel('kyc') ?>>
+                    <section class="uw-block">
+                        <header>
+                            <h4>Add a document</h4>
+                            <span class="mbw-pill <?= ['verified' => 'tone-green', 'submitted' => 'tone-blue'][$viewKycStatus] ?? 'tone-amber' ?>">KYC <?= e($viewKycStatus ?: 'pending') ?></span>
+                        </header>
+                        <form method="post" enctype="multipart/form-data" class="uw-upload">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="upload_kyc_document">
+                            <input type="hidden" name="user_id" value="<?= e((int) $viewUser['id']) ?>">
+                            <label>Type
+                                <select name="document_type" required>
+                                    <option value="">Choose</option>
+                                    <?php foreach ($kycTypeLabels as $typeKey => $typeLabel): ?>
+                                        <option value="<?= e($typeKey) ?>"><?= e($typeLabel) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                            <label>File, PDF or picture<input type="file" name="kyc_file" accept=".pdf,.jpg,.jpeg,.png" required></label>
+                            <button type="submit" class="button"><?= icon('upload') ?>Upload</button>
+                        </form>
+                    </section>
+                    <section class="uw-block">
+                        <header><h4>Documents</h4></header>
+                        <?php if ($viewKycDocuments === []): ?>
+                            <p class="uw-empty">No document uploaded yet.</p>
                         <?php endif; ?>
-                    </h3>
-                    <?php if ($viewKycStatus !== 'verified'): ?>
-                        
-                    <?php endif; ?>
-
-                    <form method="post" enctype="multipart/form-data" class="inline-action-form" style="flex-wrap: wrap;">
-                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                        <input type="hidden" name="action" value="upload_kyc_document">
-                        <input type="hidden" name="user_id" value="<?= e((int) $viewUser['id']) ?>">
-                        <select name="document_type" required>
-                            <option value="">Document type</option>
-                            <?php foreach ($kycTypeLabels as $typeKey => $typeLabel): ?>
-                                <option value="<?= e($typeKey) ?>"><?= e($typeLabel) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <input type="file" name="kyc_file" accept=".pdf,.jpg,.jpeg,.png" required>
-                        <button type="submit">Upload document</button>
-                    </form>
-
-                    <?php if ($viewKycDocuments !== []): ?>
-                        <table style="margin-top: 10px;">
-                            <thead>
-                                <tr>
-                                    <th>Type</th>
-                                    <th>File</th>
-                                    <th>Status</th>
-                                    <th>Reviewed by</th>
-                                    <th>Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($viewKycDocuments as $kycDoc): ?>
-                                    <tr>
-                                        <td><?= e($kycTypeLabels[$kycDoc['document_type']] ?? $kycDoc['document_type']) ?></td>
-                                        <td>
-                                            <a href="<?= e(url('admin/kyc-document.php?id=' . (int) $kycDoc['id'])) ?>" target="_blank" rel="noopener"><?= e($kycDoc['original_filename'] ?? 'Document') ?></a>
-                                            <br><small class="muted"><?= e(number_format(((int) $kycDoc['file_size']) / 1024, 0)) ?> KB &middot; uploaded <?= e(app_date_time((string) $kycDoc['uploaded_at'])) ?></small>
-                                        </td>
-                                        <td>
-                                            <?php $kycTone = $kycDoc['verification_status'] === 'verified' ? 'tone-green' : ($kycDoc['verification_status'] === 'rejected' ? 'tone-red' : 'tone-amber'); ?>
-                                            <span class="mbw-pill <?= $kycTone ?>"><?= e(str_replace('_', ' ', $kycDoc['verification_status'])) ?></span>
-                                            <?php if (!empty($kycDoc['remarks'])): ?>
-                                                <br><small class="muted"><?= e($kycDoc['remarks']) ?></small>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td>
-                                            <?= e($kycDoc['verified_by_name'] ?? '–') ?>
-                                            <?php if (!empty($kycDoc['verified_at'])): ?><br><small class="muted"><?= e(app_date_time((string) $kycDoc['verified_at'])) ?></small><?php endif; ?>
-                                        </td>
-                                        <td>
-                                            <form method="post" style="display: grid; gap: 6px; max-width: 220px; margin: 0;">
-                                                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-                                                <input type="hidden" name="action" value="review_kyc_document">
-                                                <input type="hidden" name="user_id" value="<?= e((int) $viewUser['id']) ?>">
-                                                <input type="hidden" name="document_id" value="<?= e((int) $kycDoc['id']) ?>">
-                                                <select name="decision" required>
-                                                    <option value="verified">Verify</option>
-                                                    <option value="rejected">Reject</option>
-                                                    <option value="requires_update">Requires update</option>
-                                                </select>
-                                                <input type="text" name="remarks" placeholder="Remarks (required for reject)">
-                                                <button type="submit" class="secondary">Record decision</button>
-                                            </form>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    <?php else: ?>
-                        
-                    <?php endif; ?>
+                        <?php foreach ($viewKycDocuments as $kycDoc): ?>
+                            <?php $kycTone = $kycDoc['verification_status'] === 'verified' ? 'tone-green' : ($kycDoc['verification_status'] === 'rejected' ? 'tone-red' : 'tone-amber'); ?>
+                            <article class="uw-doc">
+                                <span class="uw-card-icon"><?= icon('documents') ?></span>
+                                <div>
+                                    <strong><?= e($kycTypeLabels[$kycDoc['document_type']] ?? $kycDoc['document_type']) ?></strong>
+                                    <span class="mbw-pill <?= $kycTone ?>"><?= e(ucfirst(str_replace('_', ' ', $kycDoc['verification_status']))) ?></span>
+                                    <a href="<?= e(url('admin/kyc-document.php?id=' . (int) $kycDoc['id'])) ?>" target="_blank" rel="noopener"><?= e($kycDoc['original_filename'] ?? 'Document') ?></a>
+                                    <small><?= e(number_format(((int) $kycDoc['file_size']) / 1024, 0)) ?> KB, uploaded <?= e(app_date_time((string) $kycDoc['uploaded_at'])) ?></small>
+                                    <?php if (!empty($kycDoc['verified_by_name'])): ?><small>Checked by <?= e($kycDoc['verified_by_name']) ?><?= !empty($kycDoc['verified_at']) ? ', ' . e(app_date_time((string) $kycDoc['verified_at'])) : '' ?></small><?php endif; ?>
+                                    <?php if (!empty($kycDoc['remarks'])): ?><small>Remarks: <?= e($kycDoc['remarks']) ?></small><?php endif; ?>
+                                </div>
+                                <form method="post">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                    <input type="hidden" name="action" value="review_kyc_document">
+                                    <input type="hidden" name="user_id" value="<?= e((int) $viewUser['id']) ?>">
+                                    <input type="hidden" name="document_id" value="<?= e((int) $kycDoc['id']) ?>">
+                                    <label>Decision<select name="decision" required>
+                                        <option value="verified">Verify</option>
+                                        <option value="rejected">Reject</option>
+                                        <option value="requires_update">Ask for a new one</option>
+                                    </select></label>
+                                    <label>Remarks, needed to reject<input type="text" name="remarks"></label>
+                                    <button type="submit" class="button secondary">Save decision</button>
+                                </form>
+                            </article>
+                        <?php endforeach; ?>
+                    </section>
                 </div>
             <?php endif; ?>
 
-            <div class="table-card" <?= $viewPanel('activity') ?>>
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Action</th>
-                            <th>Details</th>
-                            <th>Actor</th>
-                            <th>Created</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if ($viewUserActivity === []): ?>
-                            <tr>
-                                <td colspan="4">No activity logs available for this user.</td>
-                            </tr>
-                        <?php endif; ?>
+            <div class="uw-pane" <?= $viewPanel('activity') ?>>
+                <?php if ($viewUserActivity === []): ?>
+                    <p class="uw-empty">Nothing recorded for this person yet.</p>
+                <?php else: ?>
+                    <ol class="uw-log">
                         <?php foreach ($viewUserActivity as $log): ?>
-                            <tr>
-                                <td><?= e($log['action']) ?></td>
-                                <td><?= e($log['details'] ?? '') ?></td>
-                                <td><?= e($log['actor_name'] ?? 'System') ?></td>
-                                <td><?= e(app_date_time((string) $log['created_at'])) ?></td>
-                            </tr>
+                            <li>
+                                <strong><?= e(ucfirst(str_replace(['_', 'kyc'], [' ', 'KYC'], (string) $log['action']))) ?></strong>
+                                <?php if (trim((string) ($log['details'] ?? '')) !== ''): ?><span><?= e($log['details']) ?></span><?php endif; ?>
+                                <small><?= e(app_date_time((string) $log['created_at'])) ?> by <?= e($log['actor_name'] ?? 'System') ?></small>
+                            </li>
                         <?php endforeach; ?>
-                    </tbody>
-                </table>
+                    </ol>
+                <?php endif; ?>
             </div>
         </div>
     </div>
@@ -1477,10 +1480,35 @@ $userCards = [
     if (!tab) return;
     // Changing tab keeps what was typed on the other ones.
     event.preventDefault();
-    card.querySelectorAll('[data-person-tab]').forEach((one) => one.classList.toggle('is-active', one === tab));
+    card.querySelectorAll('.mbw-tab').forEach((one) => one.classList.toggle('is-active', one.dataset.personTab === tab.dataset.personTab));
     card.querySelectorAll('[data-person-panel]').forEach((panel) => { panel.hidden = panel.dataset.personPanel !== tab.dataset.personTab; });
     card.scrollTop = 0;
     history.replaceState(null, '', tab.href);
+  });
+  const clients = card.querySelector('[data-clients]');
+  if (!clients) return;
+  const rows = Array.from(clients.querySelectorAll('.uw-client'));
+  const count = () => {
+    const shown = clients.querySelector('[data-client-count]');
+    if (shown) shown.textContent = rows.filter((row) => row.querySelector('input').checked).length;
+  };
+  clients.addEventListener('change', count);
+  clients.addEventListener('input', (event) => {
+    if (!event.target.matches('[data-client-search]')) return;
+    const words = event.target.value.trim().toLowerCase();
+    rows.forEach((row) => { row.hidden = !row.dataset.find.includes(words); });
+    clients.querySelector('[data-client-none]').hidden = rows.some((row) => !row.hidden);
+  });
+  // Enter in the search box must not save the list.
+  clients.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target.matches('[data-client-search]')) event.preventDefault();
+  });
+  clients.addEventListener('click', (event) => {
+    const all = event.target.closest('[data-client-grants]');
+    if (!all) return;
+    // Only the clients on screen, so a search can be used to pick a few.
+    rows.filter((row) => !row.hidden).forEach((row) => { row.querySelector('input').checked = all.dataset.clientGrants === 'all'; });
+    count();
   });
 })();
 </script>

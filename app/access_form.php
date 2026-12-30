@@ -122,6 +122,53 @@ function access_jobs(): array
     ];
 }
 
+/** Drawings beside the areas. */
+const ACCESS_ICONS = ['accounting' => 'journal', 'inventory' => 'inventory', 'payroll' => 'wallet', 'reports' => 'reports', 'clients' => 'clients', 'documents' => 'documents', 'compliance' => 'compliance', 'tickets' => 'tickets', 'hr' => 'attendance', 'agreements' => 'contracts', 'hospitality' => 'home', 'jewellery' => 'award'];
+
+/** Each area with the level these rights add up to; 'mixed' when they match none. */
+function access_levels_now(array $keys): array
+{
+    $order = array_keys(ACCESS_LEVEL_WORDS);
+    $found = [];
+    foreach (access_areas() as $areas) {
+        foreach ($areas as $area => [$label, , $rights]) {
+            $level = 'mixed';
+            foreach ($order as $place => $word) {
+                $fits = true;
+                foreach ($rights as $right => [$from]) {
+                    // An area that is always open counts its first right as given.
+                    $has = in_array($right, $keys, true) || $right === 'reports.view';
+                    $fits = $fits && $has === (array_search($from, $order, true) <= $place);
+                }
+                if ($fits) {
+                    $level = $word;
+                    break;
+                }
+            }
+            $found[$area] = [$label, $level];
+        }
+    }
+
+    return $found;
+}
+
+/** The job type these rights belong to, or 'Own choice'. */
+function access_job_name(array $keys): string
+{
+    if (preg_grep('/^voucher_off\./', $keys)) {
+        return 'Own choice';
+    }
+    $now = array_map(static fn (array $row): string => $row[1], access_levels_now($keys));
+    foreach (access_jobs() as [$name, , $levels]) {
+        $job = array_map(static fn (string $area): string => $levels[$area] ?? ($area === 'reports' ? 'view' : 'none'), array_combine(array_keys($now), array_keys($now)));
+        if ($job === $now) {
+            return $name;
+        }
+    }
+
+    return 'Own choice';
+}
+
 /** Every right shown on the screen. */
 function access_shown_keys(): array
 {
@@ -241,14 +288,12 @@ function access_fields(array $keys, bool $own, string $level, int $companyId, ar
         $html .= '</span></header>';
         foreach ($areas as $area => [$label, $text, $rights]) {
             $has = array_unique(array_column($rights, 0));
-            $html .= '<div class="acc-row" data-acc-area="' . e($area) . '"><div class="acc-name"><strong>' . e($label) . '</strong> <span class="mbw-pill tone-amber" data-acc-mix hidden>Mixed, see Details</span><small>' . e($text) . '</small></div>'
+            $html .= '<div class="acc-row" data-acc-area="' . e($area) . '"><span class="acc-icon">' . icon(ACCESS_ICONS[$area] ?? 'layers') . '</span><div class="acc-name"><strong>' . e($label) . '</strong> <span class="mbw-pill tone-amber" data-acc-mix hidden>Mixed, see Details</span><small>' . e($text) . '</small></div>'
                 . '<div class="acc-pick" role="radiogroup" aria-label="' . e($label) . '">';
             foreach (ACCESS_LEVEL_WORDS as $key => $word) {
                 // Reports open with the books, so there is no "None" to choose there.
                 $offered = $key === 'none' ? $area !== 'reports' : in_array($key, $has, true);
-                $html .= $offered
-                    ? '<label class="is-' . $key . '"><input type="radio" name="' . $id . '_' . e($area) . '" value="' . $key . '"><span>' . $word . '</span></label>'
-                    : '<i></i>';
+                $html .= $offered ? '<label class="is-' . $key . '"><input type="radio" name="' . $id . '_' . e($area) . '" value="' . $key . '"><span>' . $word . '</span></label>' : '';
             }
             $html .= '</div><button type="button" class="acc-more" data-acc-more aria-expanded="false">Details</button><div class="acc-rights" hidden>';
             foreach ($rights as $right => [$from, $reads]) {
