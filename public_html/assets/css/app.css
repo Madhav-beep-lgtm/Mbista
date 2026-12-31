@@ -1651,6 +1651,9 @@ body.sidebar-collapsed .admin-nav-group { height: 1px; margin: 7px 12px; overflo
 body.sidebar-collapsed .mbw-nav-parent:has(.mbw-subnav a.is-active) > a { background: var(--menu-hover, var(--color-primary-soft)); }
 body.sidebar-collapsed .admin-nav { margin-inline: -8px; padding-inline: 8px; scrollbar-width: none; scrollbar-gutter: auto; }
 body.sidebar-collapsed .brand-admin { justify-content: center; padding-inline: 0; }
+/* Narrow menu: only the MB square of our own logo; an uploaded logo is made small and shown whole. */
+body.sidebar-collapsed .brand-admin img:not(.company-shell-logo) { width: 48px; min-width: 0; height: 40px; padding: 0; flex: 0 0 48px; object-fit: contain; object-position: center; }
+body.sidebar-collapsed .brand-admin img[src*="mbworld-logo"] { width: 40px; flex-basis: 40px; object-fit: cover; object-position: left center; }
 body.sidebar-collapsed .admin-nav a .ui-icon { width: 18px; height: 18px; }
 .admin-foot { padding: var(--space-3); border-top: 1px solid var(--color-border); color: var(--color-text-muted); font-size: var(--font-size-xs); }
 
